@@ -73,8 +73,10 @@ Backend commands run inside WSL2 Ubuntu 24.04, in `~/cad-factory`.
 3. Python: `uv` project pinned to 3.12; install build123d, agentcad, trimesh, fastapi,
    claude-agent-sdk, google-genai; `runout[boolean,step]` as the optional extra `[runout]`.
 4. CAD spike script: build two boxes, export GLB + STEP, compute boolean intersection
-   volume, render a PNG headlessly (via agentcad). Pin the GLB axis convention (DESIGN §7.4).
-5. Frontend scaffold (FE): Vite + React + TS + R3F app that loads the spike GLB.
+   volume, render a PNG headlessly (via agentcad). GLB export follows DESIGN §7.5 (own
+   trimesh exporter, not `export_gltf`).
+5. Frontend scaffold (FE): Vite + React + TS + R3F app that loads the spike GLB under the
+   §7.5 root group (rotation +90° about X, scale 1000), camera up = +Z.
 6. Write the verified setup steps into `README.md`.
 
 Already verified (2026-12-05): runout works on CUDA in WSL with the `LD_LIBRARY_PATH` fix

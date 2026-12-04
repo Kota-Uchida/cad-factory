@@ -306,11 +306,53 @@ fixed early (milestone M0.5) and changed only by a PR that updates both sides.
 | `POST` | `/api/intent` | Annotation payload (§8) → IntentSpec, without starting a run (for clarification UI) |
 | `GET` | `/assets/...` | GLB / STL / PNG files produced by the runner |
 
-- **Units and frames:** millimetres, Z-up, X-forward, Y-left (as in `project.md`). All
-  coordinates in events (bboxes, centroids, raycast hits) use this frame. glTF is Y-up by
-  convention, so the exact GLB axis handling (exporter flag vs. a viewer root transform) is
-  pinned during the M0 spike and recorded here; the rule is that a point the viewer reports
-  equals the point the backend uses, with no conversion on either side.
+- **Units and frames:** see §7.5. Every coordinate in the API and events is in the
+  backend frame (mm, Z-up).
+
+### 7.5 Coordinate frames and GLB convention
+
+**Backend frame (the "design frame")** — used by build123d scripts, spec notes, the gate, and
+every coordinate in the API and events (bboxes, centroids, `focus`, raycast `hits`):
+millimetres, right-handed, **Z-up, X-forward, Y-left**, origin = chassis bottom centre.
+
+**GLB files are standard glTF 2.0: metres, Y-up.** This lets any glTF viewer (Windows 3D
+Viewer, gltf-viewer, Blender) show them the right way up at the right size, which helps
+debugging. The mapping is fixed:
+
+```
+design (x, y, z) [mm]  →  glTF (X, Y, Z) [m] = (x, z, −y) / 1000
+glTF (X, Y, Z) [m]     →  design (x, y, z) [mm] = (X, −Z, Y) · 1000
+```
+
+So design +X (forward) = glTF +X, design +Z (up) = glTF +Y, design +Y (left) = glTF −Z.
+
+**Backend export rule:** the runner tessellates each solid, applies the mapping above to the
+vertices, and writes the GLB with trimesh. All placement is baked into the vertices; every
+node has an identity transform. We do **not** use build123d's `export_gltf`: verified on
+2026-12-05 (build123d + OCCT 8.0) that it rotates the mesh to Y-up but writes the part's
+`Location` translation still in Z-up, so a part built with `Pos(100, 0, 50)` lands at the
+wrong place.
+
+**Viewer rule (frontend):** the three.js scene's **world frame is the design frame**. All
+loaded GLBs go under one root group that undoes the mapping:
+
+```tsx
+// rotation +90° about X turns glTF Y-up into Z-up; scale converts m → mm
+<group rotation={[Math.PI / 2, 0, 0]} scale={1000}>{/* all GLB content */}</group>
+// camera.up = (0, 0, 1); OrbitControls work in world (mm) units
+```
+
+Consequences: raycast `intersection.point` is already in design-frame mm and is sent as is;
+`focus.bbox`, clash centroids and labels from events are placed directly in world
+coordinates (outside the root group), with no conversion. Camera near/far must suit mm
+(e.g. near 1, far 20 000).
+
+**Node naming in GLBs:** `<part>/solid`, `<part>/ghost`, `<part>/keepout/<i>`,
+`<part>/tool_clearance/<i>`, `<part>/feature/<name>`. Clash meshes are separate files
+named `clash_<part_a>__<part_b>.glb`. The frontend picks a part by its node-name prefix.
+
+**Check:** the M0 spike exports a 10×20×30 mm box centred at (100, 0, 50) mm; in the viewer
+its world-space bounding box must be x 95..105, y −10..10, z 35..65.
 
 ---
 

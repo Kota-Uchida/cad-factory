@@ -22,3 +22,6 @@ milestones and who owns what, and [docs/DESIGN.md](docs/DESIGN.md) for the archi
 ## Contributing
 Branch from `main` (`be/<topic>` or `fe/<topic>`), keep PRs small, and get the other side's
 review for anything under `contract/` or `docs/`. Details in PLAN.md, "Git and collaboration".
+
+## License
+MIT — see [LICENSE](LICENSE).

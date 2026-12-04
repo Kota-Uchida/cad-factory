@@ -7,7 +7,8 @@ destructive interference; a web UI shows what each agent is doing and aiming for
 - Design: [docs/DESIGN.md](docs/DESIGN.md) — read before changing architecture.
 - Plan, scope, owners: [docs/PLAN.md](docs/PLAN.md) — work milestone by milestone.
 - Frontend–backend contract: DESIGN §7.4 and `contract/` — the only interface between the
-  two halves of the team.
+  two halves of the team. Coordinates and GLB convention: DESIGN §7.5 (design frame is
+  mm Z-up; GLBs are standard glTF m Y-up; the viewer's root group maps them back).
 
 ## Team
 Two developers working in parallel: **BE** owns `backend/` and `workspace_template/`,
