@@ -1,0 +1,436 @@
+# CadFactory — Design Document
+
+A multi-agent **Software Factory for 3D CAD**: several AI agents design parts of a robot
+enclosure in parallel, a verification gate keeps them from destroying each other's work,
+and a web UI lets a human see — in 3D — what every agent is doing and what it is aiming for.
+
+Hackathon theme: *Software Factory* × YC RFS (robots made in the US / domain AI).
+Core message: **"Let many AI agents touch one 3D object at the same time, and engineer the
+supervision so the design never collapses."**
+
+---
+
+## 1. Goals and non-goals
+
+### Must demonstrate
+1. **Shared visual state** — the human and the agents look at the same live 3D assembly.
+2. **Parallel agents** — 2–4 worker agents run at once, each owning one part.
+3. **No destructive interference** — between files (code) and between solids (geometry).
+4. **Legible observability** — a non-expert can see *which part*, *which region*, *what is
+   being done now*, and *what the goal shape looks like*.
+5. **Multimodal instructions** — natural language plus circles and rough sketches drawn on
+   top of the 3D view.
+
+### Should demonstrate
+6. Mid-run spec changes / user edits handled without restarting everything.
+7. One-click revert and side-by-side design variants.
+8. Assembly-aware checks (screwdriver access) surfaced as design proposals the human decides.
+
+### Could demonstrate
+9. Datasheet ingestion from a part number into a dummy part with mounting holes.
+
+### Non-goals
+- A general-purpose CAD application, sketch-constraint solving, or a GUI modelling kernel.
+- Running on any CAD vendor product (SolidWorks/Fusion). Code-CAD only.
+- Production security hardening (single local user, localhost only).
+
+---
+
+## 2. Key decisions
+
+| Topic | Decision | Reason |
+|---|---|---|
+| CAD kernel | **build123d** (Python, OCCT) | Text source → Git diff/merge/worktrees; headless; STEP/GLB export; most agent-CAD prior art uses it. |
+| CAD tooling | **agentcad** as library/CLI (run, inspect, measure, render, export; JSON stdout) | Already agent-shaped; saves building our own runner. Wrap it behind `cad_runner.py` so it is swappable. |
+| Geometry gate | **OCCT boolean checks** (baseline, always on) + **runout** (optional, `RUNOUT_ENABLED`) | OCCT works on exact B-rep solids, needs no GPU and keeps tests deterministic. runout (Warp GPU, CPU fallback) adds fast clearance/overlap on meshes and clash STL export; verified in WSL on 2026-12-05 (see §12.2). Tests never depend on runout. |
+| Agent runtime | **Claude Agent SDK (Python)** for orchestrator and workers | Native tools, hooks, sub-processes; lets us enforce guardrails with PreToolUse hooks (the same mechanism gstack's guard uses). |
+| Shared memory | **Markdown notes in `workspace/spec/`** (YAML frontmatter + `[[wikilinks]]`) as the source of truth, written only by our Python `SpecStore`; workers read them through plain `read_spec` / `search_spec` tools | Files stay authoritative and diffable in Git. gbrain (indexing + MCP search) was considered and **deferred** for time; the note format stays gbrain-compatible so it can be added later. |
+| Dev workflow | GitHub PRs between the backend and frontend owners; Claude Code `/code-review` before merge. gstack is **not installed**; its guard idea is re-implemented as the per-worker write guard (§5.1) | Saves setup time; the guard is product functionality and is ours anyway. |
+| Models | **Claude** (default: Opus 5.5 for orchestrator/negotiation, Sonnet 5.5 for workers) and **Gemini** (current Pro model) for vision tasks; both IDs in config | Claude: long agentic coding + tool use. Gemini: sketch/image spatial reasoning, PDF drawings. |
+| Frontend | React + TypeScript + Vite, @react-three/fiber + drei, zustand, Tailwind | Fast 3D web UI; GLB native. |
+| Backend | FastAPI + WebSocket, Pydantic v2, GitPython | Simple, async, typed events. |
+| Python | **3.12** via `uv`, pinned in the project (OCP / agentcad support 3.10–3.12) | Matches Ubuntu 24.04 system Python; never 3.13+. |
+| Platform | Backend: **WSL2, Ubuntu 24.04** (or native Linux/macOS); repo on the Linux filesystem (`~/cad-factory`); browser on Windows via forwarded `localhost`. Frontend: any OS with Node 22 | OCP is best tested on Linux; CUDA works through the Windows driver; Git worktrees avoid Windows path/lock issues. See §12.1. |
+
+text-to-cad is used as a **reference only** (prompt/skill design for build123d, export
+conventions). It is not installed as a dependency: its installer enables telemetry by default
+and it overlaps with agentcad.
+
+---
+
+## 3. Architecture
+
+```
+┌──────────────────────────── Frontend (React / R3F) ────────────────────────────┐
+│ Viewport3D        SketchOverlay        AgentBoard          Timeline / Variants │
+│ - assembly GLB    - pen / circle       - per-agent card    - checkpoints       │
+│ - agent overlays  - raycast strokes    - plan checklist    - revert / compare  │
+│ - ghosts, clashes - camera pose        - proposals (RFC)                       │
+└───────────────────────────────┬─────────────────────────────────────────────────┘
+                                │ REST + WebSocket (events, GLB URLs)
+┌───────────────────────────────▼──────────────── Backend (FastAPI) ─────────────┐
+│ IntentService (Gemini)  Orchestrator (Claude)  SpecStore      VerificationGate │
+│ - sketch → regions      - task split           - md+yaml      - OCCT / runout  │
+│ - vision QA             - worktrees            - deps graph   - clash, keepout │
+│ - datasheet (P2)        - negotiation          - spec diff    - tool clearance │
+│                         - event bus                                            │
+└───────────┬───────────────────────────────┬─────────────────────────┬─────────┘
+            │ spawn                          │                         │
+   ┌────────▼───────┐  ┌────────────────┐  ┌▼───────────────┐   ┌────▼────────┐
+   │ Worker: lidar  │  │ Worker: cover  │  │ Worker: battery│   │ CadRunner   │
+   │ worktree A     │  │ worktree B     │  │ worktree C     │   │ (agentcad / │
+   │ parts/lidar_*  │  │ parts/side_*   │  │ parts/batt_*   │   │  build123d) │
+   └────────────────┘  └────────────────┘  └────────────────┘   └─────────────┘
+                       workspace/ = separate Git repo (the "design repo")
+```
+
+The product repo (`cad-factory/`) and the **design repo** (`workspace/`) are separate Git
+repositories. Agents only ever touch the design repo, through worktrees.
+
+---
+
+## 4. The design repo
+
+```
+workspace/
+├── spec/                         # shared memory (gbrain-compatible markdown)
+│   ├── project.md                # global constraints, coordinate system, units
+│   ├── parts/<part>.md           # one note per part: owner, intent, status, depends_on
+│   ├── interfaces/<id>.md        # one note per interface contract
+│   └── keepouts/<id>.md          # declared keep-out volumes
+├── lib/
+│   ├── fasteners.py              # screw + head + driver-access cylinder helpers
+│   └── spec_loader.py            # parses spec/ into a dict for build(spec)
+├── parts/<part>.py               # one build123d script per part
+├── assembly.py                   # composes parts, places them, emits metadata
+└── build/                        # artifacts (gitignored): *.step, *.glb, *.png, report.json
+```
+
+### 4.1 Spec note format
+
+Frontmatter is machine-readable; the body is human/LLM-readable rationale. Links use
+`[[wikilinks]]` so `SpecStore` (and later, optionally, gbrain) can build the graph.
+
+```markdown
+---
+id: if_top_deck_front
+kind: interface
+type: mounting_plane
+owner: chassis_base
+dependents: [lidar_mount, side_cover]
+rev: 3
+locked: true
+geometry:
+  plane_z_mm: 40.0
+  holes:
+    - {x: 60, y: 25,  thread: M3, depth: 8, access_dir: [0, 0, 1]}
+    - {x: 60, y: -25, thread: M3, depth: 8, access_dir: [0, 0, 1]}
+---
+Top-deck front mounting plane owned by [[chassis_base]]. [[lidar_mount]] bolts here.
+Changed in rev 3: holes moved from x=55 to x=60 at user request.
+```
+
+`project.md` frontmatter holds: units (mm), coordinate system
+(`Z-up, X-forward, Y-left, origin = chassis bottom centre`), `min_wall_mm: 2.0`,
+`default_clearance_mm: 0.5`, `driver_clearance` defaults per thread size.
+
+### 4.2 Part script contract
+
+Every `parts/<part>.py` exposes:
+
+```python
+def build(spec: dict) -> dict:
+    return {
+        "solid": Part | Compound,            # required — the physical part, in assembly coordinates
+        "ghost": Part | Compound | None,     # coarse goal shape (boxes/cylinders)
+        "keepouts": list[Part],              # volumes others must not enter
+        "tool_clearances": list[Part],       # e.g. screwdriver access cylinders
+        "features": dict[str, Part],         # optional named sub-volumes for highlighting
+    }
+```
+
+Parts are built **in assembly coordinates** (no per-part placement transforms) to keep
+clash reports and highlights trivially aligned.
+
+---
+
+## 5. Non-destructive parallelism
+
+Two kinds of interference are handled by two separate mechanisms.
+
+### 5.1 Code interference — isolation + guardrails
+- One **git worktree + branch per agent**: `workspace/.worktrees/<agent_id>` on
+  `agent/<run_id>/<agent_id>`.
+- **Write guard**: each worker runs with a PreToolUse hook that rejects any write outside
+  `parts/<assigned_part>.py` (and its own scratch dir), and rejects shell commands other than
+  the allowed CAD tools. `spec/` is read-only for workers; workers request spec changes via a
+  `propose_spec_change` tool, which the orchestrator approves or escalates.
+- **Merge = gate**: a worker's branch is merged into the run's integration branch only after
+  the verification gate passes on the *integrated* assembly.
+
+### 5.2 Geometric interference — contracts, not boxes
+Rigid per-agent bounding boxes over-constrain the design (flanges overlap, cables route
+through). Instead the space is **free by default** and care is concentrated where parts can
+actually meet:
+
+1. **Interface contracts** lock only what must agree: mating planes, datums, hole patterns.
+2. **Declared keep-outs** cover what must stay empty (sensor field of view, board footprint,
+   connector access). Severity `hard` (gate fails) or `soft` (warning).
+3. **Ghost-first proximity detection** — every worker first emits a coarse ghost. The
+   orchestrator runs the gate on *ghosts vs. ghosts and current solids*, inflated by the
+   clearance margin. Pairs whose ghosts are near each other become **neighbour pairs**; only
+   they get each other's current geometry summary, and only for them does the orchestrator
+   open a **shared zone** note (the overlap region, who has priority, what each side needs).
+   Parts far apart never coordinate — no wasted constraints.
+4. **Continuous integration** — on every worker save, the orchestrator rebuilds the
+   integrated assembly (cached per part) and runs the gate, so clashes are caught while work
+   is in progress, not only at the end.
+5. **Negotiation on clash** — the orchestrator picks the yielding part by rule
+   (locked interface owner > earlier-claimed > cheaper change, i.e. smaller overlap fraction of
+   its own volume) and sends it a structured repair task: clash centroid, overlap volume,
+   clash mesh, neighbour summary. Max 3 automatic rounds; then a Proposal Card to the human.
+
+### 5.3 Spec changes mid-run (user edits, accepted proposals)
+- Every spec note has `rev`. Writes go through `SpecStore`, which commits to the design repo
+  and computes a **spec diff** (which notes, which fields).
+- Affected parts = `owner` + `dependents` of changed notes (+ transitive links).
+- For affected running workers: send an **interrupt** with the diff; the worker finishes its
+  current tool call, re-reads the spec, and re-plans (no hard kill unless it ignores the
+  interrupt). Unaffected workers continue.
+- User direct edits to a part file or a gizmo move are committed as the `user` agent and
+  synced into the relevant spec notes (e.g. a moved mount updates its interface note), so
+  agents never work from a stale picture.
+
+---
+
+## 6. Verification gate
+
+`verifier.verify(assembly) -> Report`. Checks, in order:
+
+| Check | Engine | Failure type |
+|---|---|---|
+| Build succeeds, solids valid | build123d / agentcad | `build_error` |
+| Pairwise solid overlap > 0.01 mm³ | OCCT boolean (fallback) / runout | `solid_clash` |
+| Solid ∩ hard keep-out | OCCT / runout | `keepout_violation` |
+| Clearance below `default_clearance_mm` on non-mated pairs | runout (P1) | `clearance` (warning) |
+| Tool clearance ∩ any other solid | OCCT / runout | `tool_access_blocked` |
+| Wall thickness < `min_wall_mm` | runout `wall` (P2) | `thin_wall` (warning) |
+| Interface conformance (hole positions match contract) | custom probe | `contract_mismatch` |
+
+Pairs that share an interface contract are allowed to touch at the mating plane (contact is
+not a clash; overlap volume is). Broad phase uses bounding-box overlap to skip far pairs.
+
+Each conflict carries `type, part_a, part_b, volume_mm3, centroid, bbox, clash_mesh_url,
+auto_resolvable, suggested_yielder`. The report is stored in `build/report.json` and pushed to
+the UI.
+
+`tool_access_blocked` and unresolved clashes produce **Proposal Cards**: an LLM-drafted
+set of 2–3 concrete options (e.g. "Ø8 access hole in side_cover" vs "move holes −10 mm in X"),
+each with the spec diff it would apply and its expected side effects. The human picks one;
+the orchestrator applies it as a spec change (§5.3).
+
+---
+
+## 7. Observability model
+
+The UI must answer four questions for each agent at a glance: **where, what now, aiming for,
+how it's going.**
+
+### 7.1 Event schema (WebSocket)
+
+```json
+{
+  "type": "agent.update",
+  "ts": "2026-12-05T07:00:00Z",
+  "run_id": "r_0012",
+  "agent_id": "lidar",
+  "part": "lidar_mount",
+  "color": "#3B82F6",
+  "status": "repairing",
+  "step": "Shrinking base flange by 3 mm to clear side_cover",
+  "plan": [
+    {"text": "Base plate on M3 holes", "state": "done"},
+    {"text": "Standoff pillars", "state": "done"},
+    {"text": "Resolve clash with side_cover", "state": "active"}
+  ],
+  "focus": {"bbox": {"min": [30,-35,40], "max": [90,35,75]}, "feature": "base_flange"},
+  "assets": {"ghost": "/assets/r_0012/lidar/ghost.glb", "current": "/assets/r_0012/lidar/solid.glb"},
+  "commit": "a1b2c3d"
+}
+```
+
+Other event types: `run.started`, `run.finished`, `gate.report`, `proposal.created`,
+`proposal.resolved`, `spec.changed`, `agent.interrupted`, `checkpoint.created`, `log` (raw
+trajectory line, for the expandable log).
+
+Status set: `planning → ghosting → modelling → building → verifying → repairing →
+waiting_human → merged | failed | cancelled`.
+
+### 7.2 Visual layers in the viewport
+- **Assembly** (merged state): opaque, neutral.
+- **Agent working copies**: each part drawn in its agent colour; other parts dimmed while an
+  agent card is hovered.
+- **Focus**: pulsing outline of the focus bbox / named feature, plus a floating 3D label
+  (`[lidar] shrinking flange`).
+- **Ghost**: translucent wireframe of the goal shape; the solid visibly converges into it.
+- **Clashes**: red clash mesh + marker at centroid, clickable → conflict details.
+- **Keep-outs / tool clearances**: toggleable translucent volumes.
+
+### 7.3 Panels
+- **AgentBoard**: one card per agent — colour, part, status, plan checklist, last step,
+  retry count; click → drill-down.
+- **Drill-down**: isolated part view with ghost vs current overlay, plan, diff of its script
+  since run start, the spec notes it depends on, and its trajectory log.
+- **Proposals**: pending cards with option buttons.
+- **Timeline**: checkpoints with thumbnails; revert / branch / compare.
+
+### 7.4 Frontend–backend contract
+The frontend and backend are built by different people in parallel, so their interface is
+fixed early (milestone M0.5) and changed only by a PR that updates both sides.
+
+- **Source of truth:** Pydantic models in `backend/app/models/` and `backend/app/events.py`.
+  Their JSON Schema is exported to `contract/schema.json`, and TypeScript types are generated
+  from it into `frontend/src/contract.ts` (checked in; CI fails if stale).
+- **Fixtures:** `contract/fixtures/demo_run.jsonl` is the full mock storyline, one event per
+  line, plus the GLB assets it references. The frontend can be developed against it with no
+  backend running.
+- **Endpoints (initial):**
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/health` | Status, mock/real mode, runout on/off |
+| `WS` | `/ws/events` | Event stream (§7.1); on connect, the current state is replayed |
+| `GET` | `/api/assembly` | Current merged assembly: part list, GLB URLs, last gate report |
+| `POST` | `/api/runs` | Start a run: `{prompt, annotation?: AnnotationPayload, mode?: "mock"\|"real"}` |
+| `POST` | `/api/runs/{id}/cancel` | Cancel a run |
+| `POST` | `/api/intent` | Annotation payload (§8) → IntentSpec, without starting a run (for clarification UI) |
+| `GET` | `/assets/...` | GLB / STL / PNG files produced by the runner |
+
+- **Units and frames:** millimetres, Z-up, X-forward, Y-left (as in `project.md`). All
+  coordinates in events (bboxes, centroids, raycast hits) use this frame. glTF is Y-up by
+  convention, so the exact GLB axis handling (exporter flag vs. a viewer root transform) is
+  pinned during the M0 spike and recorded here; the rule is that a point the viewer reports
+  equals the point the backend uses, with no conversion on either side.
+
+---
+
+## 8. Multimodal instructions
+
+1. User orbits to a view, clicks **Annotate**; the canvas freezes the current frame.
+2. User draws circles / strokes / rough outlines and types the instruction.
+3. **Frontend raycasts every stroke pixel** (subsampled) into the scene → hit points in world
+   coordinates + hit part names + surface normals. This makes "where" deterministic instead
+   of asking a model to guess 3D coordinates from an image.
+4. Payload: `prompt`, `base_png`, `annotated_png`, `camera {position, target, up, fov,
+   viewport}`, `strokes [{kind: circle|line|freeform, pixels, hits:[{point, normal, part}]}]`.
+5. **Gemini** receives the images, the prompt, the stroke→hit summary and the part list, and
+   returns a structured **IntentSpec**: per annotation, the target part(s), region (bbox from
+   hits), intended feature (`mount | vent_slots | hole | cover | boss | …`), the rough shape the
+   sketch describes (e.g. "4 parallel slots, ~3 mm × 25 mm"), and open questions.
+6. The **orchestrator (Claude)** turns IntentSpec into tasks: new parts vs. edits of existing
+   parts, assigns agents, writes/updates spec notes, and starts workers. Ambiguities become a
+   clarification card instead of a guess.
+
+Gemini is also used for **vision QA** after merge: render 6 views, compare against the
+original annotated image + IntentSpec, report mismatches as warnings.
+
+---
+
+## 9. History, revert, variants
+
+- The design repo's `main` gets a **checkpoint commit** per merged run and per accepted user
+  action, tagged `cp/<n>` with a thumbnail and summary in the commit message trailer.
+- **Revert** = create a new commit restoring the tree of `cp/<n>` (history is never
+  rewritten), then rebuild and broadcast. Running agents are cancelled first.
+- **Variants**: "make a truss version and a box version" → orchestrator creates
+  `variant/<name>` branches from the same checkpoint and runs each with its own agents.
+  Compare view: two synchronised viewports + metrics table (mass, volume, bbox, part count,
+  gate warnings). **Adopt** merges the chosen branch into `main`.
+
+---
+
+## 10. Datasheet ingestion (stretch)
+
+`get_component(part_number)` tool: web search → fetch datasheet PDF → Gemini extracts
+outline, mounting-hole pattern, thread size, connector positions as JSON with page citations
+→ Claude generates `parts/cots_<name>.py` (simplified body + exact holes + keep-out for
+connectors) and a spec note linking the source URL. Cached in `workspace/spec/components/`.
+
+---
+
+## 11. Demo scenario (≈4 min)
+
+1. Start: chassis base (deck, wheel mounts, M3 holes) visible.
+2. User circles the front of the deck: "LiDAR mount here"; draws slits on the side: "vented
+   cover like this"; points at the rear: "battery box". Submit.
+3. Three agents appear with colours; ghosts pop in within seconds; solids grow into ghosts.
+4. The LiDAR mount flange and the side cover clash → red mesh, gate blocks merge,
+   lidar agent shows `repairing` with "shrinking flange 3 mm", gate turns green.
+5. The cover blocks screwdriver access to an M3 screw → Proposal Card; user picks
+   "add Ø8 access hole".
+6. User changes the deck hole pattern mid-run → only lidar + cover agents get interrupted
+   and re-plan; battery agent keeps going.
+7. Timeline: revert to before step 6, then show a variant comparison.
+
+---
+
+## 12. Configuration
+
+`.env`:
+```
+ANTHROPIC_API_KEY=
+GEMINI_API_KEY=
+CLAUDE_ORCHESTRATOR_MODEL=claude-opus-5-5
+CLAUDE_WORKER_MODEL=claude-sonnet-5-5
+GEMINI_MODEL=<current Gemini Pro id>
+MOCK_INTENT=false        # canned IntentSpec instead of a Gemini call
+MOCK_LLM=true            # scripted agents, no API calls
+RUNOUT_ENABLED=false     # use OCCT fallback
+MAX_PARALLEL_AGENTS=4
+MAX_REPAIR_ROUNDS=3
+```
+
+### 12.1 Development environment (WSL2)
+
+| Item | Value |
+|---|---|
+| Host | Windows 11, RTX 4050 Laptop GPU |
+| Linux | WSL2 Ubuntu 24.04 |
+| Repo location | `~/cad-factory` (Linux filesystem — never `/mnt/c/...`, which is slow and breaks file watching) |
+| Editor | VS Code with the WSL extension; Claude Code runs inside WSL |
+| GPU | Windows NVIDIA driver only (do **not** install a Linux driver in WSL); CUDA toolkit inside WSL only if runout requires it |
+| Toolchain in WSL | uv (Python 3.12), Node 22 via nvm (frontend; Ubuntu's Node 18 is too old for Vite), Git, Claude Code |
+| Ports | backend `:8000`, frontend `:5173`, opened from the Windows browser at `http://localhost:<port>` |
+| Services bound to | `127.0.0.1` only |
+
+### 12.2 runout under WSL (verified 2026-12-05)
+- `uv pip install "runout[boolean,step]"` (~35 s) pulls `warp-lang` and `manifold3d`; it has
+  its own STEP reader, so it doesn't depend on OCP.
+- Warp finds CUDA only if `/usr/lib/wsl/lib` is on `LD_LIBRARY_PATH`; a sourced ROS
+  environment overrides it. The backend prepends it when it starts the runout subprocess.
+- The first run JIT-compiles kernels (60–80 s, cached in `~/.cache/warp`); later checks take
+  ~2 s per CLI call. The backend warms the cache at startup when `RUNOUT_ENABLED=true`.
+- On small parts CPU and GPU are equally fast; the GPU only helps on dense meshes.
+- runout works on tessellated meshes, so parts that touch at an interface may show a tiny
+  negative clearance; contact within the tessellation tolerance is not treated as a clash.
+
+### 12.3 Mock mode
+`MOCK_LLM=true` replays scripted worker trajectories (including a deliberate clash and its
+fix) through the same orchestrator, gate and event bus, so the full UI can be built and
+demoed without API calls.
+
+---
+
+## 13. Risks
+
+| Risk | Mitigation |
+|---|---|
+| OCP / build123d install problems | Linux wheels on Python 3.12 via uv; verified in M0 before anything else. |
+| Agents write broken build123d | Few-shot part templates, `lib/` helpers, build error fed back verbatim, 3 attempts. |
+| Slow builds stall the UI | Per-part build cache keyed by file hash + spec rev; build parts in subprocesses in parallel. |
+| runout on machines without CUDA | runout is opt-in and runs on CPU; OCCT is the default gate (§12.2). |
+| Frontend and backend drift apart | Shared contract with generated types and a fixture stream (§7.4); contract changes only via PRs touching both sides. |
+| Headless rendering in WSL (PNG thumbnails, vision QA) | Prefer agentcad / offscreen rendering; fall back to rendering in the browser and uploading the PNG. |
+| Gemini returns wrong 3D placement | Placement comes from raycast hits, Gemini only labels intent. |
+| LLM latency in a live demo | Mock mode as a fallback; pre-warmed demo run recorded as a checkpoint. |
+| Repo accidentally placed on `/mnt/c` | Backend refuses to start if the workspace path is under `/mnt/`. |

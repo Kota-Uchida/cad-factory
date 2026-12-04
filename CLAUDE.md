@@ -1,0 +1,50 @@
+# CadFactory
+
+Hackathon prototype: a multi-agent "Software Factory" for 3D CAD (robot enclosure design).
+Multiple AI agents edit parts of one assembly in parallel; a verification gate prevents
+destructive interference; a web UI shows what each agent is doing and aiming for in 3D.
+
+- Design: [docs/DESIGN.md](docs/DESIGN.md) — read before changing architecture.
+- Plan, scope, owners: [docs/PLAN.md](docs/PLAN.md) — work milestone by milestone.
+- Frontend–backend contract: DESIGN §7.4 and `contract/` — the only interface between the
+  two halves of the team.
+
+## Team
+Two developers working in parallel: **BE** owns `backend/` and `workspace_template/`,
+**FE** owns `frontend/`. Stay inside your own area unless the task says otherwise;
+`contract/` and `docs/` changes need both people's review. See PLAN.md "Git and collaboration".
+
+## Rules
+- All docs, code, comments and commit messages in **English** (team members sometimes write
+  in Japanese).
+- Backend: develop, test and run inside WSL2 (Ubuntu 24.04) or native Linux/macOS. Never place
+  the repo or the design workspace under `/mnt/c`. Frontend: any OS with Node 22.
+- Python 3.12 via `uv` (OCP / agentcad do not support 3.13+).
+- Build mock mode (`MOCK_LLM=true`) and tests for the gate, spec diff, guard, orchestrator
+  event sequence and contract fixtures before relying on real LLM calls.
+- Never edit `contract/schema.json` or `frontend/src/contract.ts` by hand; regenerate them.
+- Never commit `.env`, API keys, `workspace/` or build artifacts.
+- Every milestone must end in a runnable state that meets its acceptance check in PLAN.md.
+- Work on a branch and open a PR; don't push to `main` directly.
+
+## Decisions (2026-12-05)
+- Deadline is under 24 h: scope is M0–M5 (M5 sketch annotation is a must-have), then M10.
+  M6 only if ahead; M7–M9 are out.
+- Live demo runs real Claude workers; a one-click switch to the mock replay is the backup.
+- Models: Claude for the orchestrator and CAD-code workers; Gemini for sketch/image
+  interpretation (IntentSpec) and vision QA. Model IDs live in `.env` (see `.env.example`).
+- Geometry gate: OCCT is the baseline and the only engine tests depend on. runout is an
+  optional uv extra behind `RUNOUT_ENABLED` (runs on CPU without CUDA). Details and the WSL
+  `LD_LIBRARY_PATH` fix are in DESIGN §12.2.
+- Tools: agentcad is the CAD runtime. gbrain and gstack are deferred (workers get plain
+  read/search tools over `spec/*.md`).
+- Node 22 is required for the frontend (Ubuntu's Node 18 is too old for Vite); use nvm.
+
+## Reference projects (READMEs checked 2026-12-05)
+- agentcad (`pip install agentcad`, Python 3.10–3.12): CLI and MCP server for build123d —
+  run, inspect, measure, render, export, diff; JSON on stdout.
+- runout (`pip install "runout[boolean,step]"`): Warp GPU/CPU clearance, overlap volume,
+  wall thickness, swept removal; `--json`, exit codes 0/1/2; exports the clash region as STL.
+- gbrain, gstack: deferred; note format stays gbrain-compatible.
+- text-to-cad: reference for build123d prompts only. Do not install it: its installer sends
+  usage data by default.
