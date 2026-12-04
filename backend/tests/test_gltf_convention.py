@@ -1,5 +1,8 @@
 """DESIGN §7.5: GLB files are glTF (m, Y-up) with baked vertices; round trip is exact."""
 
+import json
+import struct
+
 import numpy as np
 import trimesh
 from build123d import Box, Pos
@@ -30,3 +33,24 @@ def test_probe_box_glb(tmp_path):
     # Back in the design frame.
     mesh = load_glb_design_frame(path)["probe__solid"]
     assert np.allclose(mesh.bounds, [[95, -10, 35], [105, 10, 65]], atol=1e-6)
+
+
+def _glb_json(path):
+    raw = path.read_bytes()
+    n = struct.unpack("<I", raw[12:16])[0]
+    return json.loads(raw[20 : 20 + n])
+
+
+def test_glb_has_outward_normals(tmp_path):
+    """Without NORMAL attributes three.js renders lit materials black."""
+    path = export_glb({"probe__solid": Pos(100, 0, 50) * Box(10, 20, 30)}, tmp_path / "p.glb")
+    attrs = _glb_json(path)["meshes"][0]["primitives"][0]["attributes"]
+    assert "NORMAL" in attrs
+
+    # Sharp box edges: every exported normal is axis-aligned and points away from the centre.
+    scene = trimesh.load(path, force="scene")
+    mesh = next(iter(scene.geometry.values()))
+    normals = mesh.vertex_normals
+    assert np.allclose(np.abs(normals).max(axis=1), 1.0, atol=1e-6)
+    outward = np.einsum("ij,ij->i", normals, mesh.vertices - mesh.bounds.mean(axis=0))
+    assert (outward > 0).all()

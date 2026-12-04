@@ -57,7 +57,10 @@ def export_glb(
         scene.add_geometry(design_to_gltf(mesh), node_name=name, geom_name=name)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    scene.export(path, file_type="glb")
+    # Normals are required: without them three.js lights every surface black.
+    # build123d tessellates each B-rep face with its own vertices, so per-vertex normals are
+    # smooth within a face (cylinders) and sharp across face boundaries (box edges).
+    scene.export(path, file_type="glb", include_normals=True)
     return path
 
 

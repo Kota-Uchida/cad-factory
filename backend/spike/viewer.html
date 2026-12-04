@@ -41,7 +41,8 @@ controls.target.set(40, 0, 20);
 
 // Design-frame helpers live in world space (outside the root group).
 scene.add(new THREE.AxesHelper(50));          // red = +X forward, green = +Y left, blue = +Z up
-const grid = new THREE.GridHelper(400, 40); grid.rotation.x = Math.PI / 2; scene.add(grid); // XY plane
+const grid = new THREE.GridHelper(400, 40); grid.rotation.x = Math.PI / 2; // XY plane
+grid.position.z = -0.05; scene.add(grid);    // just below z=0 so the X/Y axes are not hidden
 
 const root = new THREE.Group();               // §7.5 root transform
 root.rotation.set(Math.PI / 2, 0, 0);         // glTF Y-up -> Z-up

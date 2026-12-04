@@ -328,7 +328,9 @@ So design +X (forward) = glTF +X, design +Z (up) = glTF +Y, design +Y (left) = g
 
 **Backend export rule:** the runner tessellates each solid, applies the mapping above to the
 vertices, and writes the GLB with trimesh. All placement is baked into the vertices; every
-node has an identity transform. We do **not** use build123d's `export_gltf`: verified on
+node has an identity transform. Every mesh carries `NORMAL` attributes (without them three.js
+renders lit materials black); normals are sharp across B-rep face boundaries and smooth
+within a face. We do **not** use build123d's `export_gltf`: verified on
 2026-12-05 (build123d 0.10 with OCCT 7.8, and with OCCT 8.0) that it rotates the mesh to Y-up but writes the part's
 `Location` translation still in Z-up, so a part built with `Pos(100, 0, 50)` lands at the
 wrong place.
