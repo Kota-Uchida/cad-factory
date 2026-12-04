@@ -39,6 +39,13 @@ Two developers working in parallel: **BE** owns `backend/` and `workspace_templa
   `LD_LIBRARY_PATH` fix are in DESIGN §12.2.
 - Tools: agentcad is the CAD runtime. gbrain and gstack are deferred (workers get plain
   read/search tools over `spec/*.md`).
+- agentcad: use only local commands (`run`, `render`, `inspect`, `measure`, `export`,
+  `diff`, `check-spec`). Never call `account`, `cloud`, `feedback`, `subscribe` or `docs`;
+  those contact agentcad.dev. Always pass `--no-daemon` from the backend.
+- GLBs are written by `app/cad/gltf.py` (DESIGN §7.5), never by build123d's `export_gltf`.
+  Node names use `__` as separator; part IDs are snake_case without `__`.
+- With ROS sourced, `PYTHONPATH` and `LD_LIBRARY_PATH` point into `/opt/ros`; pytest is
+  configured to ignore ROS plugins, and runout needs `/usr/lib/wsl/lib` prepended.
 - Node 22 is required for the frontend (Ubuntu's Node 18 is too old for Vite); use nvm.
 
 ## Reference projects (READMEs checked 2026-12-05)
