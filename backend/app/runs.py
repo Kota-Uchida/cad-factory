@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import secrets
+from collections.abc import Awaitable, Callable
 
 from .events import EventBus
 from .models.events import Event, RunMode
@@ -23,21 +24,25 @@ class ModeNotAvailableError(Exception):
 
 
 class RunManager:
-    def __init__(self, bus: EventBus, fixture: list[Event], mock_speed: float) -> None:
+    def __init__(self, bus: EventBus, fixture: list[Event], mock_speed: float,
+                 real_runner: Callable[[str, str], Awaitable[None]] | None = None) -> None:
         self.bus = bus
+        self.real_runner = real_runner
         self.fixture = fixture
         self.mock_speed = mock_speed
         self.active_run_id: str | None = None
         self._task: asyncio.Task[None] | None = None
 
-    def start(self, mode: RunMode) -> str:
+    def start(self, mode: RunMode, prompt: str = "") -> str:
         if self._task is not None and not self._task.done():
             raise RunBusyError(f"run {self.active_run_id} is still active")
-        if mode is RunMode.real:
-            raise ModeNotAvailableError("real mode arrives in M3; use mode 'mock'")
+        if mode is RunMode.real and self.real_runner is None:
+            raise ModeNotAvailableError("real mode needs ANTHROPIC_API_KEY; use mode 'mock'")
         run_id = f"r_{secrets.token_hex(3)}"
         self.active_run_id = run_id
-        self._task = asyncio.create_task(replay(self.bus, self.fixture, run_id, self.mock_speed))
+        coro = self.real_runner(run_id, prompt) if mode is RunMode.real else \
+            replay(self.bus, self.fixture, run_id, self.mock_speed)
+        self._task = asyncio.create_task(coro)
         self._task.add_done_callback(lambda _: self._clear(run_id))
         return run_id
 

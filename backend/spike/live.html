@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CadFactory — live agents (backend dev page)</title>
+  <style>
+    :root { --bg:#14161b; --panel:#1d2027; --line:#2c3038; --fg:#e7e9ee; --muted:#9aa1ad;
+            --ok:#4ade80; --err:#f87171; --warn:#fbbf24; }
+    * { box-sizing: border-box; }
+    html, body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+                 font:13px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
+    #app { display:grid; grid-template-columns: 380px 1fr; grid-template-rows: 1fr 170px; height:100%; }
+    aside { grid-row: 1 / 3; background:var(--panel); border-right:1px solid var(--line);
+            display:flex; flex-direction:column; min-height:0; }
+    .box { padding:12px 14px; border-bottom:1px solid var(--line); }
+    h1 { font-size:15px; margin:0; } .muted { color:var(--muted); }
+    textarea { width:100%; height:74px; resize:vertical; background:#12141a; color:var(--fg);
+               border:1px solid var(--line); border-radius:6px; padding:8px; font:inherit; }
+    .row { display:flex; gap:8px; margin-top:8px; align-items:center; }
+    button { background:#2563eb; color:white; border:0; border-radius:6px; padding:7px 12px;
+             font:inherit; cursor:pointer; } button:disabled { opacity:.5; cursor:default; }
+    button.ghost { background:#2c3038; }
+    select { background:#12141a; color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:6px; }
+    #agents { overflow-y:auto; flex:1; padding:6px 14px 14px; }
+    .card { border:1px solid var(--line); border-left:4px solid; border-radius:8px; padding:8px 10px; margin:8px 0; }
+    .card .hd { display:flex; justify-content:space-between; gap:8px; }
+    .card b { font-size:13px; } .st { font-size:11px; font-weight:600; padding:1px 7px; border-radius:10px; background:#2c3038; }
+    .st.merged { background:var(--ok); color:#052e16; } .st.failed { background:var(--err); color:#450a0a; }
+    .st.repairing { background:var(--warn); color:#422006; }
+    .card .step { margin-top:4px; } .card ul { margin:6px 0 0; padding-left:18px; color:var(--muted); }
+    .card li.done { color:#7dd3a8; text-decoration: line-through; } .card li.active { color:var(--fg); font-weight:600; }
+    #run { font-weight:600; }
+    main { position:relative; min-height:0; }
+    #gate { position:absolute; top:10px; right:10px; background:rgba(29,32,39,.92); border:1px solid var(--line);
+            border-radius:8px; padding:8px 10px; max-width:420px; font-size:12px; }
+    #log { grid-column:2; background:#101216; border-top:1px solid var(--line); overflow-y:auto;
+           font:12px/1.4 ui-monospace, Menlo, monospace; padding:6px 10px; }
+    #log div { white-space:pre-wrap; } #log .warning { color:var(--warn); } #log .error { color:var(--err); }
+    canvas { display:block; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+                   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+  </script>
+</head>
+<body>
+<div id="app">
+  <aside>
+    <div class="box">
+      <h1>CadFactory — live agents</h1>
+      <div class="muted">Backend dev page (the real UI is the frontend app).</div>
+    </div>
+    <div class="box">
+      <textarea id="prompt">Add a LiDAR mount on the front deck holes and a battery box at the rear.</textarea>
+      <div class="row">
+        <button id="go">Run agents</button>
+        <select id="mode"><option value="real">real Claude</option><option value="mock">mock replay</option></select>
+        <button id="cancel" class="ghost" disabled>Cancel</button>
+      </div>
+      <div class="row muted" id="run">idle</div>
+    </div>
+    <div id="agents"></div>
+  </aside>
+  <main><div id="gate" class="muted">gate: –</div></main>
+  <div id="log"></div>
+</div>
+<script type="module">
+// DESIGN §7.5: world frame = design frame (mm, Z-up); every GLB goes under one root group.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const main = document.querySelector('main');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+main.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x14161b);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(200, -300, 500); scene.add(sun);
+const camera = new THREE.PerspectiveCamera(38, 1, 1, 20000); camera.up.set(0, 0, 1);
+camera.position.set(330, -430, 330);
+const controls = new OrbitControls(camera, renderer.domElement); controls.target.set(0, 0, 50);
+const grid = new THREE.GridHelper(800, 40, 0x3a404b, 0x262a32); grid.rotation.x = Math.PI / 2; scene.add(grid);
+
+function rootGroup() { const g = new THREE.Group(); g.rotation.set(Math.PI / 2, 0, 0); g.scale.setScalar(1000); scene.add(g); return g; }
+const baseRoot = rootGroup(), workRoot = rootGroup(), clashRoot = rootGroup();
+const overlay = new THREE.Group(); scene.add(overlay);       // world-space markers
+const loader = new GLTFLoader(); const cache = new Map();
+const load = (url) => { if (!cache.has(url)) cache.set(url, new Promise((ok, err) => loader.load(url, (g) => ok(g.scene), undefined, err))); return cache.get(url).then((s) => s.clone(true)); };
+
+const edgeMat = new THREE.LineBasicMaterial({ color: 0x0b0d10, transparent: true, opacity: .55 });
+function addEdges(mesh) { const e = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 28), edgeMat); mesh.add(e); }
+
+// ---------------------------------------------------------------- state
+const basePart = new Map();     // part -> Object3D (merged assembly)
+const work = new Map();         // agent -> {ghost, current, urls}
+const agents = new Map();       // agent -> last agent.update
+let runInfo = null;
+
+async function setBase(parts) {
+  for (const o of basePart.values()) baseRoot.remove(o); basePart.clear();
+  for (const p of parts) {
+    const s = await load(p.glb_url);
+    s.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); addEdges(o); } });
+    s.userData.part = p.part; baseRoot.add(s); basePart.set(p.part, s);
+  }
+  for (const w of work.values()) { if (w.current) workRoot.remove(w.current); if (w.ghost) workRoot.remove(w.ghost); }
+  work.clear(); clearClash();
+}
+
+async function setWork(a) {
+  const w = work.get(a.agent_id) ?? { urls: {} }; work.set(a.agent_id, w);
+  const color = new THREE.Color(a.color);
+  if (a.assets.ghost && a.assets.ghost !== w.urls.ghost) {
+    w.urls.ghost = a.assets.ghost; const s = await load(a.assets.ghost);
+    s.traverse((o) => o.isMesh && (o.material = new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: .35 })));
+    if (w.ghost) workRoot.remove(w.ghost); w.ghost = s; workRoot.add(s);
+  }
+  if (a.assets.current && a.assets.current !== w.urls.current) {
+    w.urls.current = a.assets.current; const s = await load(a.assets.current);
+    s.traverse((o) => { if (o.isMesh) { o.material = new THREE.MeshStandardMaterial({ color, roughness: .5, metalness: .1 }); addEdges(o); } });
+    if (w.current) workRoot.remove(w.current); w.current = s; workRoot.add(s);
+    const base = basePart.get(a.part); if (base) base.visible = false;   // editing an existing part
+  }
+  setFocus(a);
+}
+
+const focusBoxes = new Map();
+function setFocus(a) {
+  const old = focusBoxes.get(a.agent_id); if (old) overlay.remove(old);
+  if (!a.focus?.bbox || ['merged', 'failed'].includes(a.status)) return;
+  const b = new THREE.Box3(new THREE.Vector3(...a.focus.bbox.min), new THREE.Vector3(...a.focus.bbox.max));
+  const h = new THREE.Box3Helper(b, new THREE.Color(a.color)); h.material.depthTest = false; h.renderOrder = 9;
+  overlay.add(h); focusBoxes.set(a.agent_id, h);
+}
+
+function clearClash() { while (clashRoot.children.length) clashRoot.remove(clashRoot.children[0]); for (const m of [...overlay.children]) if (m.userData.clash) overlay.remove(m); }
+async function showGate(g) {
+  const el = document.getElementById('gate');
+  el.innerHTML = `<b style="color:${g.passed ? 'var(--ok)' : 'var(--err)'}">gate ${g.scope}: ${g.passed ? 'PASS' : 'FAIL'}</b> <span class="muted">${g.duration_ms} ms · ${g.engine}</span>` +
+    g.conflicts.map((c) => `<div style="color:${c.severity === 'error' ? 'var(--err)' : 'var(--warn)'}">${c.type}: ${c.message}</div>`).join('');
+  clearClash();
+  for (const c of g.conflicts) {
+    if (c.clash_mesh_url) { const s = await load(c.clash_mesh_url);
+      s.traverse((o) => { if (o.isMesh) { o.material = new THREE.MeshBasicMaterial({ color: 0xef4444, depthTest: false, transparent: true, opacity: .9 }); o.renderOrder = 10; } });
+      clashRoot.add(s); }
+    if (c.centroid) { const m = new THREE.Mesh(new THREE.SphereGeometry(2.5, 16, 10), new THREE.MeshBasicMaterial({ color: 0xef4444, depthTest: false }));
+      m.position.set(...c.centroid); m.renderOrder = 11; m.userData.clash = true; overlay.add(m); }
+  }
+}
+
+// ---------------------------------------------------------------- UI
+function renderCards() {
+  const el = document.getElementById('agents');
+  el.innerHTML = [...agents.values()].map((a) => `
+    <div class="card" style="border-left-color:${a.color}">
+      <div class="hd"><b>${a.agent_id} → ${a.part}</b><span class="st ${a.status}">${a.status}</span></div>
+      <div class="step">${a.step}</div>
+      <div class="muted">attempt ${a.attempt}</div>
+      <ul>${a.plan.map((p) => `<li class="${p.state}">${p.text}</li>`).join('')}</ul>
+    </div>`).join('');
+}
+function logLine(text, cls = '') { const el = document.getElementById('log'); const d = document.createElement('div');
+  d.className = cls; d.textContent = text; el.appendChild(d); el.scrollTop = el.scrollHeight; }
+
+async function onEvent(e) {
+  switch (e.type) {
+    case 'assembly.updated': await setBase(e.parts); logLine(`◆ assembly: ${e.parts.map((p) => p.part).join(', ')}`); break;
+    case 'run.started': runInfo = e; agents.clear(); renderCards(); document.getElementById('run').textContent = `▶ ${e.run_id}: ${e.agents.map((a) => `${a.agent_id}→${a.part}`).join(', ')}`;
+      document.getElementById('cancel').disabled = false; logLine(`▶ run ${e.run_id} (${e.mode})`); break;
+    case 'agent.update': agents.set(e.agent_id, e); renderCards(); await setWork(e); break;
+    case 'gate.report': await showGate(e); break;
+    case 'log': if (e.level !== 'debug') logLine(`[${e.agent_id ?? 'orch'}] ${e.message}`, e.level); break;
+    case 'checkpoint.created': logLine(`⚑ checkpoint ${e.checkpoint_id}: ${e.summary}`); break;
+    case 'run.finished': document.getElementById('run').textContent = `■ ${e.outcome}: ${e.summary}`;
+      document.getElementById('go').disabled = false; document.getElementById('cancel').disabled = true; logLine(`■ ${e.outcome}: ${e.summary}`); break;
+  }
+}
+
+let queue = Promise.resolve();
+function connect() {
+  const ws = new WebSocket(`ws://${location.host}/ws/events`);
+  ws.onmessage = (m) => { const e = JSON.parse(m.data); queue = queue.then(() => onEvent(e)).catch(console.error); };
+  ws.onclose = () => setTimeout(connect, 1000);
+}
+connect();
+
+document.getElementById('go').onclick = async () => {
+  const btn = document.getElementById('go'); btn.disabled = true;
+  const r = await fetch('/api/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt: document.getElementById('prompt').value, mode: document.getElementById('mode').value }) });
+  const body = await r.json(); if (!r.ok) { logLine(`error ${r.status}: ${body.detail}`, 'error'); btn.disabled = false; }
+};
+document.getElementById('cancel').onclick = () => runInfo && fetch(`/api/runs/${runInfo.run_id}/cancel`, { method: 'POST' });
+
+function resize() { const w = main.clientWidth, h = main.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+</script>
+</body>
+</html>

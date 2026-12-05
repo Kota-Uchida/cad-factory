@@ -93,8 +93,15 @@ def main(workspace: Path, part: str, out_dir: Path) -> int:
                      or project.get("default_material"))
     material = (project.get("materials") or {}).get(material_name) or {}
     materials = {f"{part}__solid": pbr_material(material_name, material)} if material else {}
-    export_glb({f"{part}__{name}": s for name, s in named.items()}, out_dir / "part.glb",
+    from app.cad.gltf import shape_to_mesh
+
+    meshes = {f"{part}__{name}": shape_to_mesh(s) for name, s in named.items()}  # once
+    export_glb(meshes, out_dir / "part.glb", materials=materials)
+    # single-node files for agent.update.assets (contract: one node per agent asset GLB)
+    export_glb({f"{part}__solid": meshes[f"{part}__solid"]}, out_dir / "solid.glb",
                materials=materials)
+    if f"{part}__ghost" in meshes:
+        export_glb({f"{part}__ghost": meshes[f"{part}__ghost"]}, out_dir / "ghost.glb")
 
     density = float(material.get("density_g_cm3") or project.get("density_g_cm3", 1.0))
     bb = solid.bounding_box()

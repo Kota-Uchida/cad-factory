@@ -1,0 +1,478 @@
+"""Real-mode orchestrator + Claude CAD workers (PLAN M3, demo scope).
+
+Flow of one run:
+1. Build the current assembly (cached) → the "last good" build of every part.
+2. Plan: Claude (orchestrator model) turns the prompt into tasks {agent, part, add|edit}.
+3. For new parts: create the spec note and register the part as an interface dependent.
+4. Workers run in parallel (Claude Agent SDK). Each may write only parts/<part>.py (guard
+   hook) and checks its work with build_and_check: build in a subprocess + gate against
+   everyone else's last good parts. A part becomes "last good" only when its check passes,
+   so a half-finished part never breaks another agent's checks.
+5. Final gate on all last good parts → git checkpoint → assembly.updated → run.finished.
+Everything the human sees is emitted on the event bus as contract events (DESIGN §7.1).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+from claude_agent_sdk import (
+    AssistantMessage,
+    ClaudeAgentOptions,
+    HookMatcher,
+    ResultMessage,
+    TextBlock,
+    ToolUseBlock,
+    create_sdk_mcp_server,
+    query,
+    tool,
+)
+
+from ..cad.runner import PartBuild, build_all, build_part
+from ..cad.verifier import GateResult, verify
+from ..config import Settings
+from ..events import EventBus
+from ..models.common import BBox
+from ..models.events import (
+    AgentAssets,
+    AgentInfo,
+    AgentStatus,
+    AgentUpdate,
+    AssemblyUpdated,
+    CheckpointCreated,
+    Focus,
+    GateReport,
+    GateScope,
+    LogEvent,
+    PartInfo,
+    PlanItem,
+    PlanItemState,
+    RunFinished,
+    RunMode,
+    RunOutcome,
+    RunStarted,
+    Severity,
+)
+from ..spec.store import SpecStore
+from ..vcs.design_repo import DesignRepo
+from .guard import GuardPolicy, make_hook
+from .prompts import PLANNER_SCHEMA, PLANNER_SYSTEM, worker_system
+
+log = logging.getLogger(__name__)
+
+PALETTE = ["#3B82F6", "#10B981", "#F59E0B", "#A855F7", "#EC4899", "#14B8A6"]
+WORKER_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep"]
+CAD_TOOLS = ["report_progress", "list_parts", "read_spec", "search_spec", "build_and_check"]
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _bbox(meta: dict) -> BBox | None:
+    b = meta.get("bbox")
+    return BBox(min=b["min"], max=b["max"]) if b else None
+
+
+@dataclass
+class Task:
+    agent_id: str
+    part: str
+    action: str
+    title: str
+    instructions: str
+    interface: str | None
+    material: str
+    color: str = "#3B82F6"
+
+
+@dataclass
+class WorkerState:
+    task: Task
+    status: AgentStatus = AgentStatus.planning
+    step: str = "Planning"
+    plan: list[PlanItem] = field(default_factory=list)
+    ghost_url: str | None = None
+    current_url: str | None = None
+    focus: Focus | None = None
+    attempt: int = 1
+    checks: int = 0
+    passed: bool = False
+    last_failed: bool = False
+
+
+class Orchestrator:
+    def __init__(self, settings: Settings, bus: EventBus, repo: DesignRepo, build_root: Path,
+                 asset_prefix: str = "/assets/ws") -> None:
+        self.settings = settings
+        self.bus = bus
+        self.repo = repo
+        self.ws = repo.path
+        self.store = SpecStore(self.ws / "spec")
+        self.build_root = build_root
+        self.asset_prefix = asset_prefix
+        self.last_good: dict[str, PartBuild] = {}
+        self.run_id: str | None = None
+        self._gate_n = 0
+
+    # ------------------------------------------------------------------ helpers
+
+    def url(self, path: Path) -> str | None:
+        try:
+            return f"{self.asset_prefix}/{path.resolve().relative_to(self.build_root.resolve())}"
+        except ValueError:
+            return None
+
+    def emit(self, cls, **fields):
+        fields.setdefault("run_id", self.run_id)
+        return self.bus.publish(cls(seq=0, ts=_now(), **fields))
+
+    def log(self, message: str, agent_id: str | None = None, level: str = "info") -> None:
+        self.emit(LogEvent, agent_id=agent_id, level=level, message=message[:2000])
+
+    def agent_update(self, st: WorkerState) -> None:
+        t = st.task
+        self.emit(AgentUpdate, agent_id=t.agent_id, part=t.part, color=t.color,
+                  status=st.status, step=st.step, plan=st.plan, focus=st.focus,
+                  assets=AgentAssets(ghost=st.ghost_url, current=st.current_url),
+                  attempt=st.attempt, commit=None)
+
+    def part_info(self, b: PartBuild) -> PartInfo:
+        notes = self.store.load()
+        owner = notes[b.part].frontmatter.get("owner", "template") if b.part in notes \
+            else "template"
+        return PartInfo(part=b.part, owner=owner, glb_url=self.url(b.out_dir / "solid.glb")
+                        or self.url(b.glb), bbox=_bbox(b.meta),
+                        volume_mm3=round(b.meta.get("volume_mm3", 0.0), 1),
+                        mass_g=round(b.meta.get("mass_g", 0.0), 1))
+
+    async def build_baseline(self) -> dict[str, PartBuild]:
+        builds = await asyncio.to_thread(build_all, self.ws, self.build_root)
+        self.last_good = {p: b for p, b in builds.items() if b.ok}
+        for p, b in builds.items():
+            if not b.ok:
+                log.warning("baseline part %s does not build: %s", p, b.error)
+        return builds
+
+    def publish_assembly(self, run_id: str | None = None) -> None:
+        self.emit(AssemblyUpdated, run_id=run_id, commit=self.repo.head(), assembly_url=None,
+                  parts=[self.part_info(b) for _, b in sorted(self.last_good.items())])
+
+    def assembly_summary(self) -> str:
+        notes = self.store.load()
+        spec = self.store.build_spec()
+        lines = ["Parts (id, owner, material, bbox min..max in mm):"]
+        for p, b in sorted(self.last_good.items()):
+            fm = notes[p].frontmatter if p in notes else {}
+            bb = b.meta.get("bbox", {})
+            lines.append(f"- {p}: owner={fm.get('owner', '?')} material={fm.get('material')} "
+                         f"bbox={[round(v, 1) for v in bb.get('min', [])]}.."
+                         f"{[round(v, 1) for v in bb.get('max', [])]}"
+                         + (f" — {notes[p].body.strip().splitlines()[0][:160]}"
+                            if p in notes and notes[p].body.strip() else ""))
+        lines.append("Interfaces:")
+        for i, n in sorted(spec["interfaces"].items()):
+            g = n.get("geometry", {})
+            holes = [(h["x"], h["y"], h.get("thread")) for h in g.get("holes", [])]
+            lines.append(f"- {i}: owner={n.get('owner')} plane_z={g.get('plane_z_mm')} "
+                         f"holes={holes} dependents={n.get('dependents', [])}")
+        lines.append("Keep-outs:")
+        for k, n in sorted(spec["keepouts"].items()):
+            lines.append(f"- {k}: owner={n.get('owner')} {n.get('reason', '')} "
+                         f"boxes={n.get('geometry', {}).get('boxes', [])}")
+        lines.append(f"Materials: {', '.join(spec['project'].get('materials', {}))}")
+        return "\n".join(lines)
+
+    def _sdk_env(self) -> dict[str, str]:
+        return {"ANTHROPIC_API_KEY": self.settings.anthropic_api_key} \
+            if self.settings.anthropic_api_key else {}
+
+    # ------------------------------------------------------------------ planning
+
+    async def plan(self, prompt: str) -> tuple[str, list[Task]]:
+        opts = ClaudeAgentOptions(
+            model=self.settings.claude_orchestrator_model, system_prompt=PLANNER_SYSTEM,
+            tools=[], setting_sources=[], max_turns=4, env=self._sdk_env(),
+            output_format={"type": "json_schema", "schema": PLANNER_SCHEMA},
+        )
+        user = f"Current assembly:\n{self.assembly_summary()}\n\nUser request:\n{prompt}"
+        data = None
+        async for m in query(prompt=user, options=opts):
+            if isinstance(m, ResultMessage):
+                data = m.structured_output
+                if data is None and m.result:
+                    text = m.result.strip().removeprefix("```json").removesuffix("```")
+                    data = json.loads(text)
+        if not data:
+            raise RuntimeError("planner returned no plan")
+        existing = set(self.last_good)
+        tasks = []
+        for i, t in enumerate(data["tasks"][: self.settings.max_parallel_agents]):
+            part = t["part"].strip().lower().replace("-", "_").replace("__", "_")
+            action = "edit" if part in existing else "add"
+            tasks.append(Task(agent_id=t["agent_id"].strip().lower().replace(" ", "_"),
+                              part=part, action=action, title=t["title"],
+                              instructions=t["instructions"], interface=t.get("interface"),
+                              material=t.get("material") or "pla_white",
+                              color=PALETTE[i % len(PALETTE)]))
+        return data.get("summary", ""), tasks
+
+    def prepare_spec(self, task: Task) -> None:
+        notes = self.store.load()
+        if task.part not in notes:
+            iface = task.interface if task.interface in notes else None
+            depends = [notes[iface].frontmatter.get("owner")] if iface else []
+            self.store.create("part", task.part, {
+                "owner": task.agent_id, "status": "in_progress", "material": task.material,
+                "depends_on": [d for d in depends if d],
+                "interfaces": [iface] if iface else [],
+            }, f"{task.title}. {task.instructions}")
+            if iface:
+                deps = list(notes[iface].frontmatter.get("dependents") or [])
+                if task.part not in deps:
+                    self.store.write(iface, {"dependents": [*deps, task.part]})
+        elif task.material and notes[task.part].frontmatter.get("material") != task.material \
+                and task.action == "add":
+            self.store.write(task.part, {"material": task.material})
+
+    # ------------------------------------------------------------------ worker
+
+    def _cad_server(self, st: WorkerState):
+        t = st.task
+
+        @tool("report_progress", "Tell the human what you are doing now and your plan. "
+              "plan items: {text, state: pending|active|done}.",
+              {"type": "object", "properties": {
+                  "step": {"type": "string"},
+                  "plan": {"type": "array", "items": {"type": "object", "properties": {
+                      "text": {"type": "string"},
+                      "state": {"type": "string", "enum": ["pending", "active", "done"]}},
+                      "required": ["text", "state"]}}},
+               "required": ["step"]})
+        async def report_progress(args):
+            st.step = str(args.get("step", ""))[:200]
+            if args.get("plan"):
+                st.plan = [PlanItem(text=str(p["text"])[:120], state=PlanItemState(p["state"]))
+                           for p in args["plan"] if p.get("state") in PlanItemState.__members__]
+            if st.status == AgentStatus.planning and st.checks:
+                st.status = AgentStatus.modelling
+            self.agent_update(st)
+            return {"content": [{"type": "text", "text": "ok"}]}
+
+        @tool("list_parts", "All parts with owner, bbox, material; interfaces; keep-outs.", {})
+        async def list_parts(args):
+            return {"content": [{"type": "text", "text": self.assembly_summary()}]}
+
+        @tool("read_spec", "Read one spec note (frontmatter + body) by id.",
+              {"note_id": str})
+        async def read_spec(args):
+            try:
+                text = self.store.get(args["note_id"]).text()
+            except KeyError as e:
+                text = str(e)
+            return {"content": [{"type": "text", "text": text}]}
+
+        @tool("search_spec", "Keyword search over spec notes.", {"query": str})
+        async def search_spec(args):
+            hits = self.store.search(args["query"])
+            text = "\n".join(f"{i}: {s}" for i, _, s in hits) or "no matches"
+            return {"content": [{"type": "text", "text": text}]}
+
+        @tool("build_and_check", f"Build parts/{t.part}.py and run the verification gate "
+              "against all other parts. Call after every edit.", {})
+        async def build_and_check(args):
+            return {"content": [{"type": "text", "text": await self.check(st)}]}
+
+        return create_sdk_mcp_server("cad", tools=[report_progress, list_parts, read_spec,
+                                                   search_spec, build_and_check])
+
+    async def check(self, st: WorkerState) -> str:
+        t = st.task
+        st.checks += 1
+        if st.checks > 1 and st.last_failed:
+            st.attempt += 1
+        st.status = AgentStatus.ghosting if st.checks == 1 else AgentStatus.building
+        st.step = st.step if st.checks > 1 else "Building first version (ghost + body)"
+        self.agent_update(st)
+        b = await asyncio.to_thread(build_part, self.ws, t.part, self.build_root)
+        if not b.ok:
+            st.status, st.last_failed = AgentStatus.repairing, True
+            st.step = f"Fixing build error: {b.error.get('message', '')[:120]}"
+            self.agent_update(st)
+            self.log(f"build failed: {b.error.get('message')}", t.agent_id, "warning")
+            return (f"BUILD FAILED ({b.error.get('kind')}): {b.error.get('message')}\n"
+                    f"{b.error.get('traceback', '')[-3000:]}")
+
+        st.ghost_url = self.url(b.out_dir / "ghost.glb") if (b.out_dir / "ghost.glb").exists() \
+            else st.ghost_url
+        st.current_url = self.url(b.out_dir / "solid.glb")
+        st.focus = Focus(bbox=_bbox(b.meta), label=f"[{t.agent_id}] {st.step[:40]}")
+        st.status = AgentStatus.verifying
+        self.agent_update(st)
+
+        self._gate_n += 1
+        gate_dir = self.build_root / "_gate" / (self.run_id or "x") / f"{t.agent_id}_{self._gate_n}"
+        builds = {**self.last_good, t.part: b}
+        result: GateResult = await asyncio.to_thread(
+            verify, builds, self.store.build_spec(), gate_dir, self.url)
+        mine = [c for c in result.conflicts if t.part in (c.part_a, c.part_b)]
+        errors = [c for c in mine if c.severity is Severity.error]
+        self.emit(GateReport, report_id=f"g{self._gate_n}", scope=GateScope.integration,
+                  passed=not errors, engine=result.engine, parts=sorted(builds),
+                  conflicts=mine, duration_ms=result.duration_ms)
+
+        meta = (f"bbox {b.meta['bbox']['min']}..{b.meta['bbox']['max']}, "
+                f"volume {b.meta['volume_mm3']:.0f} mm³, build {b.meta.get('build_s')} s")
+        if errors:
+            st.status, st.last_failed = AgentStatus.repairing, True
+            c0 = errors[0]
+            st.step = f"Resolving {c0.type.value} with {c0.part_b or c0.part_a}"
+            if c0.bbox:
+                st.focus = Focus(bbox=c0.bbox, label=f"[{t.agent_id}] {c0.type.value}")
+            self.agent_update(st)
+            lines = [f"GATE FAILED for {t.part} ({meta}). Fix these on your side:"]
+            for c in errors:
+                lines.append(f"- {c.type.value}: {c.message}; centroid={c.centroid}; "
+                             f"bbox={c.bbox.min if c.bbox else None}.."
+                             f"{c.bbox.max if c.bbox else None}; "
+                             f"suggested yielder={c.suggested_yielder}")
+            return "\n".join(lines)
+
+        self.last_good[t.part] = b
+        st.passed, st.last_failed = True, False
+        warnings = [c for c in mine if c.severity is Severity.warning]
+        self.agent_update(st)
+        text = f"PASSED: {t.part} builds and the gate passes ({meta})."
+        if warnings:
+            text += " Warnings: " + "; ".join(c.message for c in warnings)
+        return text
+
+    def task_prompt(self, t: Task, others: list[Task]) -> str:
+        cur = (self.ws / "parts" / f"{t.part}.py")
+        lines = [f"Task ({t.action}): {t.title}", "", t.instructions, "",
+                 (f"Your part id: {t.part}. Your file: parts/{t.part}.py. "
+                 f"Material: {t.material}. Interface: {t.interface or 'none'}.")]
+        if t.action == "edit" and cur.exists():
+            lines += ["", ("This part exists. Modify it as requested and keep everything else "
+                      "as it is. Current script:"), "```python", cur.read_text(), "```"]
+        if others:
+            lines += ["", ("Other agents working in parallel right now (coordinate; do not "
+                      "overlap their regions):")]
+            lines += [f"- {o.agent_id}: {o.part} — {o.title}" for o in others]
+        return "\n".join(lines)
+
+    async def run_worker(self, st: WorkerState, others: list[Task]) -> None:
+        t = st.task
+        policy = GuardPolicy(self.ws, t.agent_id, t.part)
+        opts = ClaudeAgentOptions(
+            model=self.settings.claude_worker_model, cwd=str(self.ws),
+            system_prompt=worker_system(t.part),
+            mcp_servers={"cad": self._cad_server(st)},
+            tools=WORKER_TOOLS,
+            allowed_tools=[*WORKER_TOOLS, *(f"mcp__cad__{n}" for n in CAD_TOOLS)],
+            hooks={"PreToolUse": [HookMatcher(matcher="Write|Edit|MultiEdit|NotebookEdit",
+                                              hooks=[make_hook(policy, lambda r: self.log(
+                                                  f"guard: {r}", t.agent_id, "warning"))])]},
+            setting_sources=[], permission_mode="acceptEdits", max_turns=40,
+            env=self._sdk_env(),
+        )
+        self.agent_update(st)
+        try:
+            async for m in query(prompt=self.task_prompt(t, others), options=opts):
+                if isinstance(m, AssistantMessage):
+                    for blk in m.content:
+                        if isinstance(blk, ToolUseBlock):
+                            name = blk.name.removeprefix("mcp__cad__")
+                            if name in ("Write", "Edit"):
+                                st.status = AgentStatus.modelling if st.checks else st.status
+                                self.agent_update(st)
+                            self.log(f"→ {name} {json.dumps(blk.input)[:160]}", t.agent_id,
+                                     "debug")
+                        elif isinstance(blk, TextBlock) and blk.text.strip():
+                            self.log(blk.text.strip(), t.agent_id)
+                elif isinstance(m, ResultMessage):
+                    self.log(f"finished: {m.subtype}, {m.num_turns} turns, "
+                             f"${(m.total_cost_usd or 0):.3f}", t.agent_id)
+        except Exception as e:  # noqa: BLE001 — one failing worker must not kill the run
+            self.log(f"worker crashed: {type(e).__name__}: {e}", t.agent_id, "error")
+        st.status = AgentStatus.merged if st.passed else AgentStatus.failed
+        st.step = "Done — ready to merge" if st.passed else "Gave up without passing the gate"
+        for p in st.plan:
+            if st.passed:
+                p.state = PlanItemState.done
+        self.agent_update(st)
+
+    # ------------------------------------------------------------------ run
+
+    async def run(self, run_id: str, prompt: str) -> None:
+        self.run_id = run_id
+        try:
+            await self._run(prompt)
+        except asyncio.CancelledError:
+            self.emit(RunFinished, outcome=RunOutcome.cancelled, summary="Cancelled by the user.")
+            raise
+        except Exception as e:
+            log.exception("run failed")
+            self.emit(RunFinished, outcome=RunOutcome.failed, summary=f"{type(e).__name__}: {e}")
+
+    async def _run(self, prompt: str) -> None:
+        if not self.last_good:
+            await self.build_baseline()
+        self.emit(LogEvent, message=f"Planning: {prompt}")
+        summary, tasks = await self.plan(prompt)
+        if not tasks:
+            self.emit(RunFinished, outcome=RunOutcome.failed,
+                      summary=f"Nothing to do: {summary}")
+            return
+        for t in tasks:
+            self.prepare_spec(t)
+        self.emit(RunStarted, prompt=prompt, mode=RunMode.real,
+                  agents=[AgentInfo(agent_id=t.agent_id, part=t.part, color=t.color,
+                                    task=f"{t.action}: {t.title}") for t in tasks])
+        self.log(f"Plan: {summary} — " + "; ".join(f"{t.agent_id}→{t.part} ({t.action})"
+                                                   for t in tasks))
+
+        states = [WorkerState(t) for t in tasks]
+        await asyncio.gather(*(self.run_worker(s, [o.task for o in states if o is not s])
+                               for s in states))
+
+        # roll back files of agents that did not pass, so the workspace = last good
+        for s in states:
+            if not s.passed:
+                f = f"parts/{s.task.part}.py"
+                if self.repo.file_at("HEAD", f) is not None:
+                    self.repo.git("checkout", "HEAD", "--", f)
+                else:
+                    (self.ws / f).unlink(missing_ok=True)
+
+        self._gate_n += 1
+        final = await asyncio.to_thread(
+            verify, dict(self.last_good), self.store.build_spec(),
+            self.build_root / "_gate" / (self.run_id or "x") / "final", self.url)
+        self.emit(GateReport, report_id=f"g{self._gate_n}", scope=GateScope.final,
+                  passed=final.passed, engine=final.engine, parts=sorted(self.last_good),
+                  conflicts=final.conflicts, duration_ms=final.duration_ms)
+
+        done = [s.task for s in states if s.passed]
+        for t in done:
+            self.store.write(t.part, {"status": "done"})
+        msg = f"{prompt}\n\n" + "\n".join(f"{t.agent_id}: {t.action} {t.part} — {t.title}"
+                                          for t in done)
+        if done:
+            self.repo.commit(msg, author="agents")
+            tag, commit = self.repo.checkpoint(", ".join(t.title for t in done)[:120])
+            self.publish_assembly(self.run_id)
+            self.emit(CheckpointCreated, checkpoint_id=tag, commit=commit,
+                      summary=", ".join(t.title for t in done), thumbnail_url=None)
+        failed = [s.task for s in states if not s.passed]
+        outcome = RunOutcome.succeeded if done and not failed and final.passed else \
+            RunOutcome.failed if not done else RunOutcome.succeeded
+        self.emit(RunFinished, outcome=outcome, summary=(
+            f"{len(done)}/{len(states)} parts merged"
+            + (f"; failed: {', '.join(t.part for t in failed)}" if failed else "")
+            + ("" if final.passed else f"; final gate: {len(final.errors)} error(s)")))

@@ -14,7 +14,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from .config import FIXTURES_DIR, REPO_DIR, Settings, get_settings
+from .config import BACKEND_DIR, FIXTURES_DIR, REPO_DIR, Settings, get_settings
 from .events import EventBus
 from .models import (
     CONTRACT_VERSION,
@@ -33,6 +33,8 @@ from .vision.mock_intent import mock_intent
 
 FIXTURE_FILE = FIXTURES_DIR / "demo_run.jsonl"
 FIXTURE_ASSETS = FIXTURES_DIR / "assets"
+WORKSPACE_DIR = REPO_DIR / "workspace"
+WORKSPACE_BUILD = WORKSPACE_DIR / "build"
 
 
 def _refuse_mounted_windows_path(path: Path) -> None:
@@ -46,13 +48,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     bus = EventBus()
     fixture = load_fixture(FIXTURE_FILE)
-    runs = RunManager(bus, fixture, settings.mock_speed)
+    orch = None
+    if settings.anthropic_api_key:  # real agents available (per-request mode or default)
+        from .agents.orchestrator import Orchestrator
+        from .vcs.design_repo import DesignRepo
+
+        WORKSPACE_BUILD.mkdir(parents=True, exist_ok=True)
+        orch = Orchestrator(settings, bus, DesignRepo(WORKSPACE_DIR), WORKSPACE_BUILD)
+    runs = RunManager(bus, fixture, settings.mock_speed,
+                      real_runner=orch.run if orch else None)
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        start = initial_assembly(fixture)
-        if start is not None:
-            bus.publish(start.model_copy(update={"run_id": None}))
+        if orch is not None and not settings.mock_llm:
+            # real mode: the design repo's current assembly is the base layer
+            orch.repo.ensure(REPO_DIR / "workspace_template")
+            await orch.build_baseline()
+            orch.publish_assembly()
+        else:
+            start = initial_assembly(fixture)
+            if start is not None:
+                bus.publish(start.model_copy(update={"run_id": None}))
+            if orch is not None:
+                orch.repo.ensure(REPO_DIR / "workspace_template")
         yield
         await runs.shutdown()
 
@@ -92,7 +110,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def create_run(req: CreateRunRequest) -> CreateRunResponse:  # needs the event loop
         mode = req.mode or (RunMode.mock if settings.mock_llm else RunMode.real)
         try:
-            run_id = runs.start(mode)
+            run_id = runs.start(mode, req.prompt)
         except RunBusyError as e:
             raise HTTPException(409, str(e)) from e
         except ModeNotAvailableError as e:
@@ -131,7 +149,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             bus.unsubscribe(queue)
 
+    # live design-repo builds first (more specific prefix), then the contract fixtures
+    WORKSPACE_BUILD.mkdir(parents=True, exist_ok=True)
+    app.mount("/assets/ws", StaticFiles(directory=WORKSPACE_BUILD), name="ws_assets")
     app.mount("/assets", StaticFiles(directory=FIXTURE_ASSETS), name="assets")
+    # backend dev pages (live.html, m1_viewer.html); the product UI is frontend/
+    app.mount("/dev", StaticFiles(directory=BACKEND_DIR / "spike"), name="dev")
     return app
 
 
