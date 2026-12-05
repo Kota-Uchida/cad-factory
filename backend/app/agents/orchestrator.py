@@ -138,6 +138,7 @@ class WorkerState:
     diff_n: int = 0
     # human intervention while running
     inbox: list[str] = field(default_factory=list)
+    unreviewed: list[str] = field(default_factory=list)  # reviewed before they reach the inbox
     versions: list[tuple[str, str]] = field(default_factory=list)  # (version_id, content)
     head_vid: str | None = None  # current version id
     base_vid: str | None = None  # parent of the first version (follow-up: previous head)
@@ -167,6 +168,7 @@ class Orchestrator:
         self.pending: list[tuple[str, str]] = []  # follow-ups queued during a run
         self.brief_session: str | None = None  # brief chat conversation (OpenAI)
         self.pending_review: dict | None = None
+        self.review_lock = asyncio.Lock()  # one review (and one human decision) at a time
         self._review_n = 0
         self.baseline_good: dict[str, PartBuild] = {}
         self._proposal_n = 0
@@ -530,16 +532,33 @@ class Orchestrator:
             raise RuntimeError(f"{agent_id} is not working any more ({st.status.value})")
         return st
 
-    def human_message(self, agent_id: str, text: str) -> str:
+    def human_message(self, agent_id: str, text: str, review: bool = False) -> str:
+        """Hand a message to a working agent; ``review`` = not yet checked against the brief."""
         st = self._active_worker(agent_id)
         if self.provider not in ("openai", "mock"):
             raise NotImplementedError("messages to running agents need LLM_PROVIDER=openai")
+        if review:
+            st.unreviewed.append(text)
+            st.step = f"Checking your message against the brief: {text[:60]}"
+            self.agent_update(st)
+            return "reviewed against the brief, then delivered at the agent's next step"
         st.inbox.append(text)
         self.emit(AgentMessage, agent_id=agent_id, part=st.task.part, action="message", text=text,
                   version_id=st.head_vid)
         st.step = f"Got your message: {text[:80]}"
         self.agent_update(st)
         return "delivered at the agent's next step"
+
+    async def review_messages(self, st: WorkerState) -> None:
+        """Called at an agent's breakpoint, before it reads its inbox."""
+        while st.unreviewed:
+            text = st.unreviewed.pop(0)
+            reviewed = await self.review_gate(text)
+            if reviewed is None:
+                self.log(f"Not delivered: stopped at the design review: {text}",
+                         st.task.agent_id, "warning")
+            else:
+                self.human_message(st.task.agent_id, reviewed)
 
     def human_undo(self, agent_id: str, note: str = "") -> str:
         st = self._active_worker(agent_id)
@@ -783,6 +802,10 @@ class Orchestrator:
         return rev
 
     async def review_gate(self, request: str) -> str | None:
+        async with self.review_lock:
+            return await self._review_gate(request)
+
+    async def _review_gate(self, request: str) -> str | None:
         """Judge the request against the brief. Returns the request to execute, or None."""
         if self.provider == "mock":
             from .demo import mock
@@ -819,6 +842,9 @@ class Orchestrator:
         self.log(f"Design review: {res['verdict']} — waiting for your decision", level="warning")
         try:
             decision, alt = await self.pending_review["future"]
+        except asyncio.CancelledError:  # e.g. the agent was stopped: withdraw the question
+            self.emit(ReviewResolved, review_id=rid, decision="cancel", prompt="")
+            raise
         finally:
             self.pending_review = None
         if decision == "alternative":

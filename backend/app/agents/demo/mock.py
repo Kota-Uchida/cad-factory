@@ -297,7 +297,7 @@ async def run_mock_worker(orch: Orchestrator, st: WorkerState) -> None:
             elif act.kind == "linger":  # still working; a message ends the wait
                 end = time.monotonic() + _pace(orch, act.seconds)
                 while time.monotonic() < end:
-                    if st.inbox:
+                    if st.inbox or st.unreviewed:
                         break
                     await asyncio.sleep(0.2)
             elif act.kind == "say":
@@ -305,6 +305,7 @@ async def run_mock_worker(orch: Orchestrator, st: WorkerState) -> None:
         return False
 
     async def handle_inbox() -> bool:
+        await orch.review_messages(st)
         if not st.inbox:
             return False
         msgs, st.inbox = st.inbox, []

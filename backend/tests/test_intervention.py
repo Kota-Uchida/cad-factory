@@ -63,6 +63,23 @@ async def test_message_requires_openai_provider_and_active_agent(orch):
         orch.human_message("nobody", "hi")
 
 
+async def test_message_is_reviewed_before_the_agent_reads_it(orch, monkeypatch):
+    st = _worker(orch)
+    orch.settings.llm_provider = "openai"
+    verdicts = {"keep it simple": "keep it simple", "break it": None}
+
+    async def review_gate(text):
+        return verdicts[text]
+
+    monkeypatch.setattr(orch, "review_gate", review_gate)
+    for text in verdicts:
+        orch.human_message("a", text, review=True)
+    assert not orch.take_inbox(st)  # nothing arrives unreviewed
+    await orch.review_messages(st)
+    msgs = orch.take_inbox(st)
+    assert len(msgs) == 1 and msgs[0]["content"].endswith("keep it simple")
+
+
 async def test_stop_cancels_only_that_worker(orch):
     st = _worker(orch)
 

@@ -182,7 +182,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
               response_model=AgentControlResponse, responses=errors)
     async def agent_message(run_id: str, agent_id: str, req: AgentMessageRequest):
         return _control(run_id, agent_id, "message",
-                        lambda: orch.human_message(agent_id, req.text))
+                        lambda: orch.human_message(agent_id, req.text, review=True))
 
     @app.post("/api/runs/{run_id}/agents/{agent_id}/undo",
               response_model=AgentControlResponse, responses=errors)
