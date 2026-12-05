@@ -24,9 +24,11 @@ from .models import (
     CreateRunRequest,
     CreateRunResponse,
     ErrorResponse,
+    FeatureRef,
     Health,
     IntentRequest,
     IntentResponse,
+    PickRequest,
     ResetRequest,
 )
 from .models.events import RunMode
@@ -115,7 +117,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def create_run(req: CreateRunRequest) -> CreateRunResponse:  # needs the event loop
         mode = req.mode or (RunMode.mock if settings.mock_llm else RunMode.real)
         try:
-            run_id = runs.start(mode, req.prompt)
+            run_id = runs.start(mode, req.prompt, req.references)
         except RunBusyError as e:
             raise HTTPException(409, str(e)) from e
         except ModeNotAvailableError as e:
@@ -135,6 +137,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(501, "Gemini intent parsing arrives in M5; set MOCK_INTENT=true")
         spec = mock_intent(req.prompt, req.annotation)
         return IntentResponse(intent=spec, needs_clarification=bool(spec.open_questions))
+
+    @app.post("/api/pick", response_model=FeatureRef, responses=errors)
+    async def pick(req: PickRequest) -> FeatureRef:
+        """Pick mode: the B-rep feature under a clicked point (hole, slot, face, …)."""
+        if orch is None:
+            raise HTTPException(501, "no design repo (real agents not configured)")
+        build = orch.last_good.get(req.part)
+        if build is None:
+            raise HTTPException(404, f"unknown part {req.part}")
+        from .cad.features import pick_feature
+
+        ref = await asyncio.to_thread(pick_feature, build, req.point, req.normal,
+                                      WORKSPACE_BUILD / "_pick", orch.url)
+        return FeatureRef(**ref)
 
     @app.get("/api/checkpoints", response_model=CheckpointList, responses=errors)
     def checkpoints() -> CheckpointList:

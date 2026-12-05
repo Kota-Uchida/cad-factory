@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field
 
-from .common import AssetUrl, Model, RequestModel
+from .common import AssetUrl, BBox, Model, RequestModel, Vec3
 from .events import GateReport, PartInfo, RunMode
 from .intent import AnnotationPayload, IntentSpec
 
@@ -27,10 +27,36 @@ class AssemblyState(Model):
     active_run_id: str | None = None
 
 
+class FeatureRef(Model):
+    """A feature of a part the user picked in pick mode (exact B-rep, design frame mm)."""
+
+    ref_id: str = Field(description="Short id; the prompt refers to it as [ref_id ...]")
+    part: str
+    name: str | None = Field(description="Named feature from the part's build(), if any")
+    title: str = Field(description="e.g. 'battery_box › hole'")
+    kind: str = Field(description="hole | boss | slot | face | fillet | chamfer | surface")
+    label: str = Field(description="Human-readable geometry, e.g. 'hole Ø3.4 mm, depth 4 mm'")
+    point: Vec3 = Field(description="Where the user clicked")
+    center: Vec3
+    axis: Vec3 | None = Field(description="Hole/slot axis or face normal")
+    dims: dict[str, Any] = Field(description="diameter/depth/length/width/radius/size/area…")
+    bbox: BBox
+    highlight_url: AssetUrl | None = Field(description="GLB, node <part>__pick")
+    face_count: int
+
+
+class PickRequest(RequestModel):
+    part: str
+    point: Vec3 = Field(description="Raycast hit, design frame mm")
+    normal: Vec3 | None = None
+
+
 class CreateRunRequest(RequestModel):
     prompt: str = Field(min_length=1)
     annotation: AnnotationPayload | None = None
     mode: RunMode | None = Field(None, description="Defaults to the server's default_mode")
+    references: list[FeatureRef] = Field(
+        default_factory=list, description="Features picked in pick mode, cited in the prompt")
 
 
 class CreateRunResponse(Model):

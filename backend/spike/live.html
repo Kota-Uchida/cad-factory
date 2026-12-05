@@ -56,6 +56,13 @@
     .prop { border:1px solid #a16207; background:rgba(161,98,7,.12); border-radius:8px; padding:8px 10px; margin-top:8px; }
     .prop b { color:#fde68a; } .prop .why { color:#d6d3d1; margin:3px 0 6px; font-size:12px; }
     .prop textarea { height:54px; font-size:12px; } .prop .row { margin-top:6px; }
+    button.on { background:#ea580c; }
+    #refs:empty { display:none; } #refs { margin-top:8px; display:flex; flex-direction:column; gap:4px; }
+    .ref { display:flex; gap:6px; align-items:flex-start; background:#2a2118; border:1px solid #9a3412;
+           border-radius:6px; padding:4px 7px; font-size:12px; }
+    .ref b { font-family: ui-monospace, monospace; color:#fdba74; white-space:nowrap; }
+    .ref span { color:#e7e5e4; flex:1; } .ref .x { cursor:pointer; color:#a8a29e; }
+    canvas.picking { cursor: crosshair; }
     #tip { position:fixed; pointer-events:none; display:none; z-index:20; background:rgba(16,18,22,.95);
            border:1px solid #475569; border-radius:6px; padding:6px 9px; font-size:12px; line-height:1.4; }
     #tip b { font-family: ui-monospace, monospace; font-size:13px; }
@@ -82,7 +89,9 @@
         <button id="go">Run agents</button>
         <select id="mode"><option value="real">real agents (GPT)</option><option value="mock">mock replay</option></select>
         <button id="cancel" class="ghost" disabled>Cancel</button>
+        <button id="pickbtn" class="ghost" title="Pick mode: click a hole, slot or face to reference it (or hold Alt)">🎯 Pick</button>
       </div>
+      <div id="refs"></div>
       <div class="row muted" id="run">idle</div>
       <div class="row"><select id="cp" style="flex:1" title="checkpoints"></select>
         <button id="reset" class="ghost" title="Restore the selected checkpoint (history is kept)">⟲ Reset</button></div>
@@ -284,7 +293,7 @@ function logLine(text, cls = '') { const el = document.getElementById('log'); co
 async function onEvent(e) {
   switch (e.type) {
     case 'assembly.updated': await setBase(e.parts); logLine(`◆ assembly: ${e.parts.map((p) => p.part).join(', ')}`); break;
-    case 'run.started': document.getElementById('proposals').innerHTML = ''; runInfo = e; agents.clear(); thoughts.clear(); tools.clear(); code.clear(); selected = null; renderCode(); renderCards(); document.getElementById('run').textContent = `▶ ${e.run_id}: ${e.agents.map((a) => `${a.agent_id}→${a.part}`).join(', ')}`;
+    case 'run.started': document.getElementById('proposals').innerHTML = ''; refs.clear(); renderRefs(); clearPickHighlight(); setPickMode(false); runInfo = e; agents.clear(); thoughts.clear(); tools.clear(); code.clear(); selected = null; renderCode(); renderCards(); document.getElementById('run').textContent = `▶ ${e.run_id}: ${e.agents.map((a) => `${a.agent_id}→${a.part}`).join(', ')}`;
       document.getElementById('cancel').disabled = false; logLine(`▶ run ${e.run_id} (${e.mode})`); break;
     case 'agent.update': agents.set(e.agent_id, e); renderCards(); await setWork(e);
       if (['merged', 'failed'].includes(e.status)) { for (const o of diffs.get(e.agent_id) ?? []) workRoot.remove(o); diffs.delete(e.agent_id); }
@@ -317,7 +326,8 @@ connect();
 document.getElementById('go').onclick = async () => {
   const btn = document.getElementById('go'); btn.disabled = true;
   const r = await fetch('/api/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt: document.getElementById('prompt').value, mode: document.getElementById('mode').value }) });
+    body: JSON.stringify({ prompt: document.getElementById('prompt').value, mode: document.getElementById('mode').value,
+      references: [...refs.values()].filter((r) => document.getElementById('prompt').value.includes(`[${r.ref_id}`)) }) });
   const body = await r.json(); if (!r.ok) { logLine(`error ${r.status}: ${body.detail}`, 'error'); btn.disabled = false; }
 };
 async function loadCheckpoints() {
@@ -343,6 +353,54 @@ loadCheckpoints();
 
 document.getElementById('cancel').onclick = () => runInfo && fetch(`/api/runs/${runInfo.run_id}/cancel`, { method: 'POST' });
 
+// ---------------------------------------------------------------- pick mode (features)
+const pickRoot = rootGroup();
+const refs = new Map();           // ref_id -> FeatureRef
+let pickMode = false; let pickHover = null; let pickBusy = false; let pickQueued = null;
+function setPickMode(on) {
+  pickMode = on; document.getElementById('pickbtn').classList.toggle('on', on);
+  renderer.domElement.classList.toggle('picking', on);
+  if (!on) { clearPickHighlight(); pickHover = null; }
+}
+document.getElementById('pickbtn').onclick = () => setPickMode(!pickMode);
+addEventListener('keydown', (e) => { if (e.key === 'Escape') setPickMode(false); });
+function clearPickHighlight() { while (pickRoot.children.length) pickRoot.remove(pickRoot.children[0]); }
+async function showPickHighlight(ref) {
+  clearPickHighlight(); if (!ref.highlight_url) return;
+  const s = await load(ref.highlight_url);
+  s.traverse((o) => { if (o.isMesh) { o.material = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: .9, depthTest: false, side: THREE.DoubleSide }); o.renderOrder = 12; } });
+  pickRoot.add(s);
+}
+async function pickAt(h) {               // one request at a time; keep only the latest hover
+  if (pickBusy) { pickQueued = h; return; }
+  pickBusy = true;
+  try {
+    const r = await fetch('/api/pick', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ part: h.part, point: h.point.toArray(), normal: null }) });
+    if (r.ok) { pickHover = await r.json(); await showPickHighlight(pickHover); updatePickTip(); }
+  } finally { pickBusy = false; if (pickQueued) { const q = pickQueued; pickQueued = null; pickAt(q); } }
+}
+let lastEv = null;
+function updatePickTip() {
+  if (!pickHover || !lastEv) return; const tip = document.getElementById('tip');
+  tip.innerHTML = `<b>${esc(pickHover.title)}</b><div>${esc(pickHover.label)}</div><div class="muted">click to reference it in the prompt</div>`;
+  tip.style.display = 'block'; tip.style.left = lastEv.clientX + 14 + 'px'; tip.style.top = lastEv.clientY + 14 + 'px';
+}
+function addRef(ref) {
+  refs.set(ref.ref_id, ref); renderRefs();
+  insertPart(`[${ref.ref_id} ${ref.title}]`);
+}
+function renderRefs() {
+  const el = document.getElementById('refs');
+  el.innerHTML = [...refs.values()].map((r) =>
+    `<div class="ref"><b>${r.ref_id}</b><span>${esc(r.title)} — ${esc(r.label)}</span><span class="x" data-id="${r.ref_id}" title="remove">×</span></div>`).join('');
+  el.querySelectorAll('.x').forEach((x) => (x.onclick = () => {
+    const ta = document.getElementById('prompt'); const id = x.dataset.id;
+    ta.value = ta.value.replace(new RegExp(`\\[${id}[^\\]]*\\]\\s?`, 'g'), '');
+    refs.delete(id); renderRefs();
+  }));
+}
+
 // ---------------------------------------------------------------- hover + click to name parts
 const ray = new THREE.Raycaster(); const ptr = new THREE.Vector2();
 let hovered = null; let downAt = null;
@@ -361,8 +419,16 @@ function setHover(mesh) {
   hovered = mesh;
   if (mesh?.material?.emissive) { mesh.userData.emis = mesh.material.emissive.getHex(); mesh.material.emissive.setHex(0x334155); }
 }
+let pickTimer = null;
 renderer.domElement.addEventListener('pointermove', (ev) => {
-  const tip = document.getElementById('tip'); const h = pick(ev);
+  const tip = document.getElementById('tip'); const h = pick(ev); lastEv = ev;
+  if (pickMode || ev.altKey) {
+    if (!h || !h.part) { tip.style.display = 'none'; clearPickHighlight(); pickHover = null; return; }
+    setHover(null); clearTimeout(pickTimer);
+    pickTimer = setTimeout(() => pickAt(h), 90);   // query when the pointer settles
+    updatePickTip(); return;
+  }
+  if (pickHover) { clearPickHighlight(); pickHover = null; }
   if (!h || !h.part) { tip.style.display = 'none'; setHover(null); return; }
   setHover(h.mesh);
   const info = partInfo.get(h.part); const agent = [...agents.values()].find((a) => a.part === h.part && !['merged', 'failed'].includes(a.status));
@@ -377,7 +443,12 @@ renderer.domElement.addEventListener('pointerleave', () => { document.getElement
 renderer.domElement.addEventListener('pointerdown', (ev) => (downAt = [ev.clientX, ev.clientY]));
 renderer.domElement.addEventListener('pointerup', (ev) => {   // a click, not an orbit drag
   if (!downAt || Math.hypot(ev.clientX - downAt[0], ev.clientY - downAt[1]) > 4) return;
-  const h = pick(ev); if (h?.part) insertPart(h.part);
+  const h = pick(ev); if (!h?.part) return;
+  if (pickMode || ev.altKey) {
+    fetch('/api/pick', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ part: h.part, point: h.point.toArray(), normal: null }) })
+      .then((r) => r.ok ? r.json() : null).then((ref) => ref && addRef(ref));
+  } else insertPart(h.part);
 });
 
 function resize() { const w = main.clientWidth, h = main.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }

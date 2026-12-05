@@ -109,6 +109,8 @@ export interface CadFactoryContract {
   reset_request: ResetRequest;
   create_run_request: CreateRunRequest;
   create_run_response: CreateRunResponse;
+  feature_ref: FeatureRef;
+  pick_request: PickRequest;
   intent_request: IntentRequest;
   intent_response: IntentResponse;
   intent_spec: IntentSpec;
@@ -669,6 +671,10 @@ export interface CreateRunRequest {
    * Defaults to the server's default_mode
    */
   mode?: RunMode | null;
+  /**
+   * Features picked in pick mode, cited in the prompt
+   */
+  references?: FeatureRef[];
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -768,12 +774,86 @@ export interface StrokeHit {
   part: string;
 }
 /**
+ * A feature of a part the user picked in pick mode (exact B-rep, design frame mm).
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "FeatureRef".
+ */
+export interface FeatureRef {
+  /**
+   * Short id; the prompt refers to it as [ref_id ...]
+   */
+  ref_id: string;
+  part: string;
+  /**
+   * Named feature from the part's build(), if any
+   */
+  name: string | null;
+  /**
+   * e.g. 'battery_box › hole'
+   */
+  title: string;
+  /**
+   * hole | boss | slot | face | fillet | chamfer | surface
+   */
+  kind: string;
+  /**
+   * Human-readable geometry, e.g. 'hole Ø3.4 mm, depth 4 mm'
+   */
+  label: string;
+  /**
+   * Where the user clicked
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  point: [number, number, number];
+  /**
+   * [x, y, z] in mm
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  center: [number, number, number];
+  /**
+   * Hole/slot axis or face normal
+   */
+  axis: [number, number, number] | null;
+  /**
+   * diameter/depth/length/width/radius/size/area…
+   */
+  dims: {
+    [k: string]: unknown;
+  };
+  bbox: BBox;
+  /**
+   * GLB, node <part>__pick
+   */
+  highlight_url: string | null;
+  face_count: number;
+}
+/**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
  * via the `definition` "CreateRunResponse".
  */
 export interface CreateRunResponse {
   run_id: string;
   mode: RunMode;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "PickRequest".
+ */
+export interface PickRequest {
+  part: string;
+  /**
+   * Raycast hit, design frame mm
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  point: [number, number, number];
+  normal?: [number, number, number] | null;
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema

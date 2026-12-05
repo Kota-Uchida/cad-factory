@@ -1147,6 +1147,13 @@
           ],
           "default": null,
           "description": "Defaults to the server's default_mode"
+        },
+        "references": {
+          "description": "Features picked in pick mode, cited in the prompt",
+          "items": {
+            "$ref": "#/$defs/FeatureRef"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -1198,6 +1205,117 @@
       ],
       "title": "FeatureKind",
       "type": "string"
+    },
+    "FeatureRef": {
+      "additionalProperties": false,
+      "description": "A feature of a part the user picked in pick mode (exact B-rep, design frame mm).",
+      "properties": {
+        "ref_id": {
+          "description": "Short id; the prompt refers to it as [ref_id ...]",
+          "type": "string"
+        },
+        "part": {
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Named feature from the part's build(), if any"
+        },
+        "title": {
+          "description": "e.g. 'battery_box › hole'",
+          "type": "string"
+        },
+        "kind": {
+          "description": "hole | boss | slot | face | fillet | chamfer | surface",
+          "type": "string"
+        },
+        "label": {
+          "description": "Human-readable geometry, e.g. 'hole Ø3.4 mm, depth 4 mm'",
+          "type": "string"
+        },
+        "point": {
+          "description": "Where the user clicked",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "center": {
+          "description": "[x, y, z] in mm",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "axis": {
+          "anyOf": [
+            {
+              "description": "[x, y, z] in mm",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Hole/slot axis or face normal"
+        },
+        "dims": {
+          "additionalProperties": true,
+          "description": "diameter/depth/length/width/radius/size/area…",
+          "type": "object"
+        },
+        "bbox": {
+          "$ref": "#/$defs/BBox"
+        },
+        "highlight_url": {
+          "anyOf": [
+            {
+              "description": "URL path served by the backend, e.g. /assets/...",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "GLB, node <part>__pick"
+        },
+        "face_count": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ref_id",
+        "part",
+        "name",
+        "title",
+        "kind",
+        "label",
+        "point",
+        "center",
+        "axis",
+        "dims",
+        "bbox",
+        "highlight_url",
+        "face_count"
+      ],
+      "title": "FeatureRef",
+      "type": "object"
     },
     "Focus": {
       "additionalProperties": false,
@@ -1588,6 +1706,46 @@
         "mass_g"
       ],
       "title": "PartInfo",
+      "type": "object"
+    },
+    "PickRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "part": {
+          "type": "string"
+        },
+        "point": {
+          "description": "Raycast hit, design frame mm",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "normal": {
+          "anyOf": [
+            {
+              "description": "[x, y, z] in mm",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "part",
+        "point"
+      ],
+      "title": "PickRequest",
       "type": "object"
     },
     "PlanItem": {
@@ -2101,6 +2259,12 @@
     "create_run_response": {
       "$ref": "#/$defs/CreateRunResponse"
     },
+    "feature_ref": {
+      "$ref": "#/$defs/FeatureRef"
+    },
+    "pick_request": {
+      "$ref": "#/$defs/PickRequest"
+    },
     "intent_request": {
       "$ref": "#/$defs/IntentRequest"
     },
@@ -2125,6 +2289,8 @@
     "reset_request",
     "create_run_request",
     "create_run_response",
+    "feature_ref",
+    "pick_request",
     "intent_request",
     "intent_response",
     "intent_spec",

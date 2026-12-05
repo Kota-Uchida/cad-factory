@@ -29,10 +29,12 @@ from app.models import (
     CreateRunResponse,
     ErrorResponse,
     Event,
+    FeatureRef,
     Health,
     IntentRequest,
     IntentResponse,
     IntentSpec,
+    PickRequest,
     ResetRequest,
 )
 
@@ -53,6 +55,8 @@ class CadFactoryContract(BaseModel):
     reset_request: ResetRequest
     create_run_request: CreateRunRequest
     create_run_response: CreateRunResponse
+    feature_ref: FeatureRef
+    pick_request: PickRequest
     intent_request: IntentRequest
     intent_response: IntentResponse
     intent_spec: IntentSpec

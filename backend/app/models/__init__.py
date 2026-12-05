@@ -7,9 +7,11 @@ from .api import (
     CreateRunRequest,
     CreateRunResponse,
     ErrorResponse,
+    FeatureRef,
     Health,
     IntentRequest,
     IntentResponse,
+    PickRequest,
     ResetRequest,
 )
 from .common import CONTRACT_VERSION, BBox
@@ -28,9 +30,11 @@ __all__ = [
     "ErrorResponse",
     "Event",
     "EventAdapter",
+    "FeatureRef",
     "Health",
     "IntentRequest",
     "IntentResponse",
     "IntentSpec",
+    "PickRequest",
     "ResetRequest",
 ]

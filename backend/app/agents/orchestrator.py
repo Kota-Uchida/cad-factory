@@ -145,6 +145,7 @@ class Orchestrator:
         self.run_id: str | None = None
         self._gate_n = 0
         self.follow_ups: list[dict] = []
+        self.references: list = []
         self._proposal_n = 0
 
     # ------------------------------------------------------------------ helpers
@@ -242,6 +243,8 @@ class Orchestrator:
 
     async def plan(self, prompt: str) -> tuple[str, list[Task]]:
         user = f"Current assembly:\n{self.assembly_summary()}\n\nUser request:\n{prompt}"
+        if self.references_text():
+            user += "\n\n" + self.references_text()
         data = None
         if self.provider == "openai":
             from .openai_agent import plan_openai
@@ -517,6 +520,9 @@ class Orchestrator:
         if t.action == "edit" and cur.exists():
             lines += ["", ("This part exists. Modify it as requested and keep everything else "
                       "as it is. Current script:"), "```python", cur.read_text(), "```"]
+        if self.references_text(t.part):
+            lines += ["", self.references_text(t.part), ("Find the code that creates each picked "
+                      "feature (match position and size) and change exactly that.")]
         if t.after and t.after in self.last_good:
             bb = self.last_good[t.after].meta.get("bbox", {})
             lines += ["", (f"{t.after} was just changed by another agent and is finished. Its "
@@ -570,8 +576,17 @@ class Orchestrator:
                              f"${(m.total_cost_usd or 0):.3f}", t.agent_id)
         except Exception as e:  # noqa: BLE001 — one failing worker must not kill the run
             self.log(f"worker crashed: {type(e).__name__}: {e}", t.agent_id, "error")
-        st.status = AgentStatus.merged if st.passed else AgentStatus.failed
-        st.step = "Done — ready to merge" if st.passed else "Gave up without passing the gate"
+        f = f"parts/{t.part}.py"
+        unchanged = (self.ws / f).exists() and \
+            self.repo.file_at("HEAD", f) == (self.ws / f).read_text(encoding="utf-8")
+        if st.passed and unchanged:
+            st.passed = False
+            st.status, st.step = AgentStatus.failed, "No change made (nothing to merge)"
+            self.log(f"{t.part}: the agent did not change parts/{t.part}.py", t.agent_id,
+                     "warning")
+        else:
+            st.status = AgentStatus.merged if st.passed else AgentStatus.failed
+            st.step = "Done — ready to merge" if st.passed else "Gave up without passing the gate"
         for p in st.plan:
             if st.passed:
                 p.state = PlanItemState.done
@@ -629,8 +644,20 @@ class Orchestrator:
 
     # ------------------------------------------------------------------ run
 
-    async def run(self, run_id: str, prompt: str) -> None:
+    def references_text(self, part: str | None = None) -> str:
+        refs = [r for r in self.references if part is None or r.part == part]
+        if not refs:
+            return ""
+        lines = [("Features the user picked on the model (cited in the request as [id ...]); "
+                 "use this exact geometry (mm, assembly coordinates):")]
+        for r in refs:
+            lines.append(f"- [{r.ref_id}] {r.title}: {r.label}; center={r.center} axis={r.axis} "
+                         f"dims={r.dims} bbox={r.bbox.min}..{r.bbox.max}")
+        return "\n".join(lines)
+
+    async def run(self, run_id: str, prompt: str, references: list | None = None) -> None:
         self.run_id = run_id
+        self.references = list(references or [])
         try:
             await self._run(prompt)
         except asyncio.CancelledError:
@@ -700,8 +727,7 @@ class Orchestrator:
             self.store.write(t.part, {"status": "done"})
         msg = f"{prompt}\n\n" + "\n".join(f"{t.agent_id}: {t.action} {t.part} — {t.title}"
                                           for t in done)
-        if done:
-            self.repo.commit(msg, author="agents")
+        if done and self.repo.commit(msg, author="agents"):
             tag, commit = self.repo.checkpoint(", ".join(t.title for t in done)[:120])
             self.publish_assembly(self.run_id)
             self.emit(CheckpointCreated, checkpoint_id=tag, commit=commit,
