@@ -388,20 +388,45 @@ Node: exact match.
 
 ## 8. Multimodal instructions
 
-1. User orbits to a view, clicks **Annotate**; the canvas freezes the current frame.
-2. User draws circles / strokes / rough outlines and types the instruction.
+**This is the core of the demo** (decided 2026-12-05): the user modifies the 3D model by
+drawing on captured images from **several viewpoints** and attaching **natural-language
+notes** to those drawings. Annotations can **add new parts and edit existing ones**.
+
+1. User orbits to a view and clicks **Capture**; the frame is frozen and added to a strip of
+   captured views. Any number of views can be captured; the user switches between them.
+2. User places **numbered callouts** (①②③). Each callout has its own note ("LiDAR mount
+   here", "4 vent slots like this", "move this 10 mm forward"). Strokes (circle / line /
+   freeform) drawn on **any** view are assigned to the active callout, so one callout can
+   mark the same feature from the front and the side. An optional overall prompt applies to
+   the whole request.
 3. **Frontend raycasts every stroke pixel** (subsampled) into the scene → hit points in world
-   coordinates + hit part names + surface normals. This makes "where" deterministic instead
-   of asking a model to guess 3D coordinates from an image.
-4. Payload: `prompt`, `base_png`, `annotated_png`, `camera {position, target, up, fov,
-   viewport}`, `strokes [{kind: circle|line|freeform, pixels, hits:[{point, normal, part}]}]`.
-5. **Gemini** receives the images, the prompt, the stroke→hit summary and the part list, and
-   returns a structured **IntentSpec**: per annotation, the target part(s), region (bbox from
-   hits), intended feature (`mount | vent_slots | hole | cover | boss | …`), the rough shape the
-   sketch describes (e.g. "4 parallel slots, ~3 mm × 25 mm"), and open questions.
-6. The **orchestrator (Claude)** turns IntentSpec into tasks: new parts vs. edits of existing
-   parts, assigns agents, writes/updates spec notes, and starts workers. Ambiguities become a
-   clarification card instead of a guess.
+   coordinates + hit part names + surface normals. Hits from different views are already in
+   the same design frame, so they combine without any image matching. This makes "where"
+   deterministic instead of asking a model to guess 3D coordinates from an image.
+4. Payload (contract v0.2, planned for M5 — v0.1 still has the single-view form):
+   ```
+   AnnotationRequest
+     prompt?: string                      # overall instruction
+     views: [{view_id, camera {position, target, up, fov, viewport}, base_png, annotated_png}]
+     callouts: [{id: 1, note: "LiDAR mount here",
+                 strokes: [{view_id, kind: circle|line|freeform, pixels,
+                            hits: [{point, normal, part}]}]}]
+   ```
+5. **Gemini** receives every view's images, the notes, the stroke→hit summary per callout and
+   the part list, and returns a structured **IntentSpec** with one entry **per callout**:
+   target part(s), region (bbox of that callout's hits across all views — computed, not
+   guessed), **action** (`add_part | edit_part | move | resize | remove_feature`), intended
+   feature (`mount | vent_slots | hole | cover | boss | …`), the shape the sketch describes
+   (e.g. "4 parallel slots, ~3 mm × 25 mm"), and open questions.
+6. The **orchestrator (Claude)** turns IntentSpec into tasks. `add_part` → new part, spec
+   note and agent. `edit_part` / `move` / `resize` / `remove_feature` → an edit task for the
+   agent that owns the target part, carrying the region, the note and the relevant view
+   images; interface-affecting edits go through a spec change (§5.3) so dependents are
+   re-planned. Ambiguities become a clarification card instead of a guess.
+
+What the deterministic gate can and cannot judge here: it enforces geometry rules (no
+clash, keep-outs, contracts, tool access), but not whether the result matches the user's
+intent. That is Gemini's vision QA below, which only produces warnings.
 
 Gemini is also used for **vision QA** after merge: render 6 views, compare against the
 original annotated image + IntentSpec, report mismatches as warnings.

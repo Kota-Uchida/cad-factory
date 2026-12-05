@@ -168,16 +168,27 @@ Developed against `contract/fixtures` from M0.5, then against the live backend.
 solids converge, clash turns red then resolves, final assembly shown. (This is the
 first full demoable state.)
 
-## M5 — Multimodal annotation (P0 promoted; FE + BE)
-- FE: SketchOverlay (freeze frame, pen / circle / freeform, prompt box); raycast subsampled
-  stroke pixels → world hits + part names; payload per DESIGN §8.
-- BE: `vision/gemini.py` IntentSpec with structured output; `MOCK_INTENT` canned response;
-  `POST /api/intent` and `POST /api/runs` with an annotation; orchestrator consumes
-  IntentSpec; clarification event when ambiguous.
+## M5 — Multimodal annotation (P0 — core of the demo; FE + BE)
+Decided 2026-12-05: **multiple captured views + numbered callouts with notes**, and
+annotations can **add and edit** parts (DESIGN §8). The contract changes to v0.2 at the start
+of M5 (order kept: M2 → M3 → M5 backend); FE should build the overlay against the v0.2 shape
+in DESIGN §8 rather than the v0.1 single-view `AnnotationPayload`.
+- Contract v0.2: `AnnotationRequest {prompt?, views[], callouts[{id, note, strokes[{view_id,
+  ...}]}]}`; IntentSpec entries per callout with `action`; regenerate schema + TS; update
+  fixtures with a multi-view example.
+- FE: capture strip (several frozen views), callout markers ①②③ with note fields, pen /
+  circle / freeform per view assigned to the active callout; raycast subsampled stroke pixels
+  → world hits + part names.
+- BE: `vision/gemini.py` IntentSpec with structured output from all views; `MOCK_INTENT`
+  path (region = bbox of a callout's hits across views; action/feature from note keywords);
+  `POST /api/intent` and `POST /api/runs` with an annotation; orchestrator routes `add_part`
+  to a new agent and edits to the owning agent; clarification event when ambiguous.
 
-**Accept:** circling the front deck + "LiDAR mount here" yields an IntentSpec whose region
-contains the deck holes, and the run starts the right agent; the mock IntentSpec path works
-offline.
+**Accept:** (1) circling the front deck in two views under callout ① "LiDAR mount here"
+yields one IntentSpec entry whose region contains the deck holes, and the run starts a new
+lidar agent; (2) circling the side cover under callout ② "add 4 vent slots here" yields an
+`edit_part` entry targeting `side_cover`, and the cover's agent re-builds it with slots that
+pass the gate; (3) the mock IntentSpec path works offline.
 
 ## M6 — Drill-down, spec-change interrupts, timeline (P1, only if ahead)
 - Part drill-down panel (isolated view, ghost vs current, script diff, linked spec notes).
