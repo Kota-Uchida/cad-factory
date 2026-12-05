@@ -47,7 +47,7 @@ cad-factory/  (github.com/Kota-Uchida/cad-factory; backend runs in WSL2 — DESI
 │   │   │   ├── prompts/          # system prompts, build123d few-shots
 │   │   │   └── mock.py           # scripted trajectories for MOCK_LLM
 │   │   ├── vision/gemini.py      # IntentSpec parsing (+ mock), vision QA
-│   │   └── routers/              # health, runs, intent, assembly, assets
+│   │   ├── main.py routes        # health, runs, intent, assembly, ws, assets (split into routers/ when it grows)
 │   ├── scripts/export_contract.py  # writes contract/schema.json
 │   └── tests/
 ├── contract/
@@ -102,6 +102,12 @@ three.js in Node. Remaining: open it in a Windows browser, and the FE scaffold (
 
 **Accept:** FE can connect to `/ws/events`, receive the full storyline, and load every
 referenced GLB; a test checks every fixture line validates against the models.
+
+**Status (done 2026-12-05):** contract v0.1.0 — 10 event types, REST models, annotation /
+IntentSpec models; `contract/schema.json` + `frontend/src/contract.ts` generated (strict
+`tsc` passes, union narrows on `type`); 28-event storyline with 16 GLBs + thumbnail; mock
+backend with WebSocket replay, asset server, CORS, `MOCK_INTENT` intent parser that takes
+the region from raycast hits. 20 backend tests. Walkthrough for FE: `contract/README.md`.
 
 ## M1 — CAD core + gate (P0, BE)
 - `workspace_template/`: `project.md`, chassis interface notes, `lib/fasteners.py`,

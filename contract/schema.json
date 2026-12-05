@@ -1,0 +1,1645 @@
+{
+  "$defs": {
+    "AgentAssets": {
+      "additionalProperties": false,
+      "properties": {
+        "ghost": {
+          "anyOf": [
+            {
+              "description": "URL path served by the backend, e.g. /assets/...",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "GLB with node <part>__ghost"
+        },
+        "current": {
+          "anyOf": [
+            {
+              "description": "URL path served by the backend, e.g. /assets/...",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "GLB with node <part>__solid"
+        }
+      },
+      "required": [
+        "ghost",
+        "current"
+      ],
+      "title": "AgentAssets",
+      "type": "object"
+    },
+    "AgentInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "part": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "color": {
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_id",
+        "part",
+        "color",
+        "task"
+      ],
+      "title": "AgentInfo",
+      "type": "object"
+    },
+    "AgentInterrupted": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "agent.interrupted",
+          "default": "agent.interrupted",
+          "type": "string"
+        },
+        "agent_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/SpecFieldChange"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "agent_id",
+        "reason",
+        "changes"
+      ],
+      "title": "AgentInterrupted",
+      "type": "object"
+    },
+    "AgentStatus": {
+      "enum": [
+        "planning",
+        "ghosting",
+        "modelling",
+        "building",
+        "verifying",
+        "repairing",
+        "waiting_human",
+        "merged",
+        "failed",
+        "cancelled"
+      ],
+      "title": "AgentStatus",
+      "type": "string"
+    },
+    "AgentUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "agent.update",
+          "default": "agent.update",
+          "type": "string"
+        },
+        "agent_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "part": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "color": {
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/AgentStatus"
+        },
+        "step": {
+          "description": "One line: what the agent is doing right now",
+          "type": "string"
+        },
+        "plan": {
+          "items": {
+            "$ref": "#/$defs/PlanItem"
+          },
+          "type": "array"
+        },
+        "focus": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Focus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "assets": {
+          "$ref": "#/$defs/AgentAssets"
+        },
+        "commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "attempt": {
+          "default": 1,
+          "description": "Build/repair attempt number",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "agent_id",
+        "part",
+        "color",
+        "status",
+        "step",
+        "plan",
+        "focus",
+        "assets",
+        "commit",
+        "attempt"
+      ],
+      "title": "AgentUpdate",
+      "type": "object"
+    },
+    "AnnotationIntent": {
+      "additionalProperties": false,
+      "properties": {
+        "stroke_indices": {
+          "description": "Indices into AnnotationPayload.strokes",
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "target_parts": {
+          "description": "Existing parts this refers to",
+          "items": {
+            "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+            "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "region": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BBox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "From raycast hits, not guessed by the model"
+        },
+        "feature": {
+          "$ref": "#/$defs/FeatureKind"
+        },
+        "shape_description": {
+          "description": "e.g. '4 parallel slots, ~3 mm x 25 mm'",
+          "type": "string"
+        },
+        "new_part": {
+          "description": "True if this needs a new part rather than an edit",
+          "type": "boolean"
+        },
+        "suggested_part_id": {
+          "anyOf": [
+            {
+              "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+              "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "stroke_indices",
+        "target_parts",
+        "region",
+        "feature",
+        "shape_description",
+        "new_part",
+        "suggested_part_id"
+      ],
+      "title": "AnnotationIntent",
+      "type": "object"
+    },
+    "AnnotationPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "base_png": {
+          "description": "Frozen frame without strokes, data URL (image/png)",
+          "type": "string"
+        },
+        "annotated_png": {
+          "description": "Same frame with strokes drawn, data URL",
+          "type": "string"
+        },
+        "camera": {
+          "$ref": "#/$defs/CameraPose"
+        },
+        "strokes": {
+          "items": {
+            "$ref": "#/$defs/Stroke"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "base_png",
+        "annotated_png",
+        "camera",
+        "strokes"
+      ],
+      "title": "AnnotationPayload",
+      "type": "object"
+    },
+    "AssemblyState": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "assembly_url": {
+          "anyOf": [
+            {
+              "description": "URL path served by the backend, e.g. /assets/...",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "parts": {
+          "items": {
+            "$ref": "#/$defs/PartInfo"
+          },
+          "type": "array"
+        },
+        "last_report": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GateReport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "active_run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "commit",
+        "assembly_url",
+        "parts",
+        "last_report",
+        "active_run_id"
+      ],
+      "title": "AssemblyState",
+      "type": "object"
+    },
+    "AssemblyUpdated": {
+      "additionalProperties": false,
+      "description": "The merged assembly changed (initial load, merge, revert). Replaces the viewer's base.",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "assembly.updated",
+          "default": "assembly.updated",
+          "type": "string"
+        },
+        "commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "assembly_url": {
+          "anyOf": [
+            {
+              "description": "URL path served by the backend, e.g. /assets/...",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Single GLB with all parts"
+        },
+        "parts": {
+          "items": {
+            "$ref": "#/$defs/PartInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "commit",
+        "assembly_url",
+        "parts"
+      ],
+      "title": "AssemblyUpdated",
+      "type": "object"
+    },
+    "BBox": {
+      "additionalProperties": false,
+      "properties": {
+        "min": {
+          "description": "[x, y, z] in mm",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "max": {
+          "description": "[x, y, z] in mm",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "min",
+        "max"
+      ],
+      "title": "BBox",
+      "type": "object"
+    },
+    "CameraPose": {
+      "additionalProperties": false,
+      "description": "three.js camera in world (design-frame) coordinates.",
+      "properties": {
+        "position": {
+          "description": "[x, y, z] in mm",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "target": {
+          "description": "[x, y, z] in mm",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "up": {
+          "description": "[x, y, z] in mm",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "fov": {
+          "description": "Vertical field of view in degrees",
+          "type": "number"
+        },
+        "viewport": {
+          "$ref": "#/$defs/Viewport"
+        }
+      },
+      "required": [
+        "position",
+        "target",
+        "up",
+        "fov",
+        "viewport"
+      ],
+      "title": "CameraPose",
+      "type": "object"
+    },
+    "CheckpointCreated": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "checkpoint.created",
+          "default": "checkpoint.created",
+          "type": "string"
+        },
+        "checkpoint_id": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "thumbnail_url": {
+          "anyOf": [
+            {
+              "description": "URL path served by the backend, e.g. /assets/...",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "checkpoint_id",
+        "commit",
+        "summary",
+        "thumbnail_url"
+      ],
+      "title": "CheckpointCreated",
+      "type": "object"
+    },
+    "Conflict": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/ConflictType"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "part_a": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "part_b": {
+          "anyOf": [
+            {
+              "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+              "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "message": {
+          "type": "string"
+        },
+        "volume_mm3": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "centroid": {
+          "anyOf": [
+            {
+              "description": "[x, y, z] in mm",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "bbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BBox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "clash_mesh_url": {
+          "anyOf": [
+            {
+              "description": "URL path served by the backend, e.g. /assets/...",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "GLB, node clash__<a>__<b>"
+        },
+        "auto_resolvable": {
+          "default": false,
+          "type": "boolean"
+        },
+        "suggested_yielder": {
+          "anyOf": [
+            {
+              "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+              "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "severity",
+        "part_a",
+        "part_b",
+        "message",
+        "volume_mm3",
+        "centroid",
+        "bbox",
+        "clash_mesh_url",
+        "auto_resolvable",
+        "suggested_yielder"
+      ],
+      "title": "Conflict",
+      "type": "object"
+    },
+    "ConflictType": {
+      "enum": [
+        "build_error",
+        "solid_clash",
+        "keepout_violation",
+        "clearance",
+        "tool_access_blocked",
+        "thin_wall",
+        "contract_mismatch"
+      ],
+      "title": "ConflictType",
+      "type": "string"
+    },
+    "CreateRunRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "prompt": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "annotation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AnnotationPayload"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Defaults to the server's default_mode"
+        }
+      },
+      "required": [
+        "prompt"
+      ],
+      "title": "CreateRunRequest",
+      "type": "object"
+    },
+    "CreateRunResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/RunMode"
+        }
+      },
+      "required": [
+        "run_id",
+        "mode"
+      ],
+      "title": "CreateRunResponse",
+      "type": "object"
+    },
+    "ErrorResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "detail"
+      ],
+      "title": "ErrorResponse",
+      "type": "object"
+    },
+    "FeatureKind": {
+      "enum": [
+        "mount",
+        "vent_slots",
+        "hole",
+        "cover",
+        "boss",
+        "box",
+        "bracket",
+        "other"
+      ],
+      "title": "FeatureKind",
+      "type": "string"
+    },
+    "Focus": {
+      "additionalProperties": false,
+      "description": "Where the agent is working now. ``bbox`` is in world (design-frame) coordinates.",
+      "properties": {
+        "bbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BBox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "feature": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Named feature, e.g. 'base_flange'"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Short text for the floating 3D label"
+        }
+      },
+      "required": [
+        "bbox",
+        "feature",
+        "label"
+      ],
+      "title": "Focus",
+      "type": "object"
+    },
+    "GateReport": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "gate.report",
+          "default": "gate.report",
+          "type": "string"
+        },
+        "report_id": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/GateScope"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "engine": {
+          "enum": [
+            "occt",
+            "runout"
+          ],
+          "type": "string"
+        },
+        "parts": {
+          "items": {
+            "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+            "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "conflicts": {
+          "items": {
+            "$ref": "#/$defs/Conflict"
+          },
+          "type": "array"
+        },
+        "duration_ms": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "report_id",
+        "scope",
+        "passed",
+        "engine",
+        "parts",
+        "conflicts",
+        "duration_ms"
+      ],
+      "title": "GateReport",
+      "type": "object"
+    },
+    "GateScope": {
+      "enum": [
+        "ghost",
+        "integration",
+        "final"
+      ],
+      "title": "GateScope",
+      "type": "string"
+    },
+    "Health": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "ok",
+          "default": "ok",
+          "type": "string"
+        },
+        "contract_version": {
+          "type": "string"
+        },
+        "default_mode": {
+          "$ref": "#/$defs/RunMode",
+          "description": "Mode used when a run request omits it"
+        },
+        "mock_intent": {
+          "type": "boolean"
+        },
+        "runout_enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "status",
+        "contract_version",
+        "default_mode",
+        "mock_intent",
+        "runout_enabled"
+      ],
+      "title": "Health",
+      "type": "object"
+    },
+    "IntentParsed": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "intent.parsed",
+          "default": "intent.parsed",
+          "type": "string"
+        },
+        "intent": {
+          "$ref": "#/$defs/IntentSpec"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "intent"
+      ],
+      "title": "IntentParsed",
+      "type": "object"
+    },
+    "IntentRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "prompt": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "annotation": {
+          "$ref": "#/$defs/AnnotationPayload"
+        }
+      },
+      "required": [
+        "prompt",
+        "annotation"
+      ],
+      "title": "IntentRequest",
+      "type": "object"
+    },
+    "IntentResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "intent": {
+          "$ref": "#/$defs/IntentSpec"
+        },
+        "needs_clarification": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "intent",
+        "needs_clarification"
+      ],
+      "title": "IntentResponse",
+      "type": "object"
+    },
+    "IntentSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "summary": {
+          "type": "string"
+        },
+        "annotations": {
+          "items": {
+            "$ref": "#/$defs/AnnotationIntent"
+          },
+          "type": "array"
+        },
+        "open_questions": {
+          "description": "Non-empty means a clarification is needed",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "summary",
+        "annotations",
+        "open_questions"
+      ],
+      "title": "IntentSpec",
+      "type": "object"
+    },
+    "LogEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "log",
+          "default": "log",
+          "type": "string"
+        },
+        "agent_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "level": {
+          "default": "info",
+          "enum": [
+            "debug",
+            "info",
+            "warning",
+            "error"
+          ],
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "agent_id",
+        "level",
+        "message"
+      ],
+      "title": "LogEvent",
+      "type": "object"
+    },
+    "PartInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "part": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "enum": [
+                "user",
+                "template"
+              ],
+              "type": "string"
+            }
+          ]
+        },
+        "glb_url": {
+          "description": "URL path served by the backend, e.g. /assets/...",
+          "type": "string"
+        },
+        "bbox": {
+          "$ref": "#/$defs/BBox"
+        },
+        "volume_mm3": {
+          "type": "number"
+        },
+        "mass_g": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "part",
+        "owner",
+        "glb_url",
+        "bbox",
+        "volume_mm3",
+        "mass_g"
+      ],
+      "title": "PartInfo",
+      "type": "object"
+    },
+    "PlanItem": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/PlanItemState"
+        }
+      },
+      "required": [
+        "text",
+        "state"
+      ],
+      "title": "PlanItem",
+      "type": "object"
+    },
+    "PlanItemState": {
+      "enum": [
+        "pending",
+        "active",
+        "done",
+        "failed"
+      ],
+      "title": "PlanItemState",
+      "type": "string"
+    },
+    "RunFinished": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "run.finished",
+          "default": "run.finished",
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/RunOutcome"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "outcome",
+        "summary"
+      ],
+      "title": "RunFinished",
+      "type": "object"
+    },
+    "RunMode": {
+      "enum": [
+        "mock",
+        "real"
+      ],
+      "title": "RunMode",
+      "type": "string"
+    },
+    "RunOutcome": {
+      "enum": [
+        "succeeded",
+        "failed",
+        "cancelled"
+      ],
+      "title": "RunOutcome",
+      "type": "string"
+    },
+    "RunStarted": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "run.started",
+          "default": "run.started",
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/RunMode"
+        },
+        "agents": {
+          "items": {
+            "$ref": "#/$defs/AgentInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "prompt",
+        "mode",
+        "agents"
+      ],
+      "title": "RunStarted",
+      "type": "object"
+    },
+    "Severity": {
+      "enum": [
+        "error",
+        "warning"
+      ],
+      "title": "Severity",
+      "type": "string"
+    },
+    "SpecChanged": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "spec.changed",
+          "default": "spec.changed",
+          "type": "string"
+        },
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/SpecFieldChange"
+          },
+          "type": "array"
+        },
+        "affected_parts": {
+          "items": {
+            "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+            "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "changes",
+        "affected_parts"
+      ],
+      "title": "SpecChanged",
+      "type": "object"
+    },
+    "SpecFieldChange": {
+      "additionalProperties": false,
+      "properties": {
+        "note": {
+          "type": "string"
+        },
+        "field": {
+          "description": "Dotted path inside the note's frontmatter",
+          "type": "string"
+        },
+        "old": {
+          "default": null
+        },
+        "new": {
+          "default": null
+        }
+      },
+      "required": [
+        "note",
+        "field",
+        "old",
+        "new"
+      ],
+      "title": "SpecFieldChange",
+      "type": "object"
+    },
+    "Stroke": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/StrokeKind"
+        },
+        "pixels": {
+          "description": "Subsampled stroke pixels, origin top-left",
+          "items": {
+            "description": "[x, y] in px",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "hits": {
+          "description": "Hits for the pixels that hit geometry",
+          "items": {
+            "$ref": "#/$defs/StrokeHit"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "pixels",
+        "hits"
+      ],
+      "title": "Stroke",
+      "type": "object"
+    },
+    "StrokeHit": {
+      "additionalProperties": false,
+      "properties": {
+        "point": {
+          "description": "Raycast hit in world (design-frame) mm",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "normal": {
+          "description": "World-space surface normal (unit)",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "part": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "point",
+        "normal",
+        "part"
+      ],
+      "title": "StrokeHit",
+      "type": "object"
+    },
+    "StrokeKind": {
+      "enum": [
+        "circle",
+        "line",
+        "freeform"
+      ],
+      "title": "StrokeKind",
+      "type": "string"
+    },
+    "Viewport": {
+      "additionalProperties": false,
+      "properties": {
+        "width": {
+          "type": "integer"
+        },
+        "height": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height"
+      ],
+      "title": "Viewport",
+      "type": "object"
+    },
+    "Event": {
+      "title": "Event",
+      "discriminator": {
+        "mapping": {
+          "agent.interrupted": "#/$defs/AgentInterrupted",
+          "agent.update": "#/$defs/AgentUpdate",
+          "assembly.updated": "#/$defs/AssemblyUpdated",
+          "checkpoint.created": "#/$defs/CheckpointCreated",
+          "gate.report": "#/$defs/GateReport",
+          "intent.parsed": "#/$defs/IntentParsed",
+          "log": "#/$defs/LogEvent",
+          "run.finished": "#/$defs/RunFinished",
+          "run.started": "#/$defs/RunStarted",
+          "spec.changed": "#/$defs/SpecChanged"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/RunStarted"
+        },
+        {
+          "$ref": "#/$defs/RunFinished"
+        },
+        {
+          "$ref": "#/$defs/AgentUpdate"
+        },
+        {
+          "$ref": "#/$defs/AgentInterrupted"
+        },
+        {
+          "$ref": "#/$defs/GateReport"
+        },
+        {
+          "$ref": "#/$defs/AssemblyUpdated"
+        },
+        {
+          "$ref": "#/$defs/SpecChanged"
+        },
+        {
+          "$ref": "#/$defs/CheckpointCreated"
+        },
+        {
+          "$ref": "#/$defs/IntentParsed"
+        },
+        {
+          "$ref": "#/$defs/LogEvent"
+        }
+      ]
+    }
+  },
+  "description": "Root that pulls every contract type into one schema; not sent over the wire.",
+  "properties": {
+    "event": {
+      "$ref": "#/$defs/Event"
+    },
+    "health": {
+      "$ref": "#/$defs/Health"
+    },
+    "assembly_state": {
+      "$ref": "#/$defs/AssemblyState"
+    },
+    "create_run_request": {
+      "$ref": "#/$defs/CreateRunRequest"
+    },
+    "create_run_response": {
+      "$ref": "#/$defs/CreateRunResponse"
+    },
+    "intent_request": {
+      "$ref": "#/$defs/IntentRequest"
+    },
+    "intent_response": {
+      "$ref": "#/$defs/IntentResponse"
+    },
+    "intent_spec": {
+      "$ref": "#/$defs/IntentSpec"
+    },
+    "annotation_payload": {
+      "$ref": "#/$defs/AnnotationPayload"
+    },
+    "error_response": {
+      "$ref": "#/$defs/ErrorResponse"
+    }
+  },
+  "required": [
+    "event",
+    "health",
+    "assembly_state",
+    "create_run_request",
+    "create_run_response",
+    "intent_request",
+    "intent_response",
+    "intent_spec",
+    "annotation_payload",
+    "error_response"
+  ],
+  "title": "CadFactoryContract",
+  "type": "object",
+  "$comment": "Generated by backend/scripts/export_contract.py. Do not edit.",
+  "x-contract-version": "0.1.0"
+}
