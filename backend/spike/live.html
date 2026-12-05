@@ -102,6 +102,10 @@
     #bm-draft .pr { margin:6px 0; padding:6px 8px; border-left:3px solid #ea580c; background:#22252d; border-radius:4px; }
     #bm-draft .pr .why { color:var(--muted); font-size:12px; } .chg { color:#fde68a; }
     #bm-foot { padding:10px 14px; border-top:1px solid var(--line); display:flex; gap:8px; align-items:center; }
+    .sev { font-size:10px; font-weight:700; padding:1px 6px; border-radius:8px; margin-left:6px; vertical-align:1px; }
+    .sev.critical { background:#dc2626; color:#fff; } .sev.guideline { background:#3f3f46; color:#d4d4d8; }
+    .fyi { border:1px solid #a16207; background:rgba(161,98,7,.12); border-radius:8px; padding:7px 10px; margin-top:8px; font-size:12px; }
+    .fyi b { color:#fde68a; } .fyi .x { float:right; cursor:pointer; color:#a8a29e; }
     .review { border:1px solid #dc2626; background:rgba(127,29,29,.18); border-radius:8px; padding:9px 11px; margin-top:8px; }
     .review b.t { color:#fca5a5; } .review .cf { margin:6px 0; font-size:12px; } .review .cf b { color:#fecaca; }
     .review .alt { display:block; width:100%; text-align:left; margin-top:6px; background:#14532d; }
@@ -449,6 +453,11 @@ async function onEvent(e) {
     case 'log': if (e.level !== 'debug') logLine(`[${e.agent_id ?? 'orch'}] ${e.message}`, e.level); break;
     case 'checkpoint.created': logLine(`⚑ checkpoint ${e.checkpoint_id}: ${e.summary}`); loadCheckpoints(); break;
     case 'review.required': addReview(e); logLine(`⚖ design review: ${e.verdict} — ${e.summary}`, 'warning'); break;
+    case 'review.noted': { const el = document.createElement('div'); el.className = 'fyi';
+      el.innerHTML = `<span class="x" title="dismiss">×</span><b>FYI from the design review</b> (proceeding): ${esc(e.summary)}` +
+        e.conflicts.map((c) => `<div class="muted">• ${esc(c.principle_id)} ${esc(c.principle)} — ${esc(c.explanation)}</div>`).join('');
+      el.querySelector('.x').onclick = () => el.remove(); document.getElementById('reviews').appendChild(el);
+      logLine(`⚖ review note (proceeding): ${e.summary}`); break; }
     case 'review.resolved': document.getElementById(`review-${e.review_id}`)?.remove();
       logLine(`⚖ review decision: ${e.decision}${e.prompt ? ' → ' + e.prompt.slice(0, 120) : ''}`); break;
     case 'brief.updated': logLine(`📋 brief rev ${e.rev}: ${e.product}${e.changes.length ? ' — ' + e.changes.join('; ') : ''}`); break;
@@ -467,6 +476,7 @@ function connect() {
 connect();
 
 document.getElementById('go').onclick = async () => {
+  document.querySelectorAll('#reviews .fyi').forEach((x) => x.remove());
   const btn = document.getElementById('go'); btn.disabled = true;
   const r = await fetch('/api/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ prompt: document.getElementById('prompt').value, mode: document.getElementById('mode').value,
@@ -511,7 +521,7 @@ function renderDraft(d, changes = [], label = '') {
     <div class="k">Users</div><div>${esc(d.users)}</div>
     <div class="k">Manufacturing</div><div>${esc(d.manufacturing)}</div>
     <div class="k">Priorities</div><div>${d.priorities.map(esc).join(' &gt; ')}</div>
-    <div class="k">Design principles</div>${d.principles.map((p) => `<div class="pr"><b>${esc(p.id)} ${esc(p.title)}</b><div>${esc(p.rule)}</div><div class="why">why: ${esc(p.why)}</div></div>`).join('')}
+    <div class="k">Design principles <span class="muted" style="text-transform:none;letter-spacing:0">— only <b>critical</b> ones can pause a request</span></div>${d.principles.map((p) => `<div class="pr" style="border-left-color:${p.severity === 'critical' ? '#dc2626' : '#52525b'}"><b>${esc(p.id)} ${esc(p.title)}</b><span class="sev ${p.severity || 'guideline'}">${p.severity || 'guideline'}</span><div>${esc(p.rule)}</div><div class="why">why: ${esc(p.why)}</div></div>`).join('')}
     ${d.assumptions.length ? `<div class="k">Assumptions</div>${d.assumptions.map((a) => `<div class="muted">• ${esc(a)}</div>`).join('')}` : ''}`;
   document.getElementById('bm-rev').textContent = label;
 }
@@ -572,7 +582,7 @@ loadBrief().then((b) => { if (b && !b.exists) openBrief(); });
 // ---------------------------------------------------------------- design review (run paused)
 function addReview(e) {
   const el = document.createElement('div'); el.className = 'review'; el.id = `review-${e.review_id}`;
-  el.innerHTML = `<b class="t">⚖ Design review: ${e.verdict === 'conflict' ? 'conflicts with the brief' : 'unclear'}</b>
+  el.innerHTML = `<b class="t">⚖ Design review: this breaks a critical requirement</b>
     <div style="margin-top:4px">${esc(e.summary)}</div>
     ${e.conflicts.map((c) => `<div class="cf"><b>${esc(c.principle_id)} ${esc(c.principle)}</b> — ${esc(c.explanation)}</div>`).join('')}
     ${e.alternatives.map((a, i) => `<button class="alt" data-i="${i}">Use: ${esc(a.title)}<small>${esc(a.prompt)}</small></button>`).join('')}

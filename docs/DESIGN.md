@@ -218,11 +218,19 @@ environment, users, manufacturing, priorities and numbered, checkable **design p
   (`POST /api/brief/chat`, `/api/brief/confirm`). Editing later uses the same chat; the draft
   lists its changes. Each confirmation is a commit (`brief rev N`). The brief carries no
   geometry, so it never invalidates the build cache.
-- **Design review:** before planning (and before follow-ups), the request is judged against
-  the brief. `aligned` → proceed; `conflict` / `unclear` → the run pauses with a
-  `review.required` event naming the principles and offering alternatives that keep the
-  user's goal. The human chooses an alternative, **proceeds anyway** (recorded as a
-  deliberate exception and passed to the agents), edits the brief, or cancels.
+- **Design review — the user is in charge** (revised 2026-12-05 after user feedback that it
+  was too strict): each principle has a severity, `critical` (hard requirement, e.g. rain and
+  dust protection for outdoor use; usually 1–3) or `guideline`. Before planning (and before
+  follow-ups) the request is judged against the brief:
+  - `aligned` (the default) → proceed;
+  - `note` → proceed, with a non-blocking `review.noted` FYI (tension with a guideline, or a
+    critical one where the user explicitly acknowledged the trade-off, e.g. "I know it will
+    get wet, but for indoor testing…");
+  - `conflict` → only for a clear violation of a **critical** principle: the run pauses with
+    `review.required` (principle, physical consequence, alternatives that keep the user's
+    goal). The human picks an alternative, proceeds anyway (recorded and passed to the
+    agents), edits the brief, or cancels. A reviewer "conflict" naming only guidelines is
+    downgraded to a note by the orchestrator.
 - Planner and workers receive the brief in their prompts and follow its principles.
 
 ## 6. Verification gate

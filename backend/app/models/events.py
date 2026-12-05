@@ -299,10 +299,19 @@ class ReviewRequired(EventBase):
     type: Literal["review.required"] = "review.required"
     review_id: str
     request: str
-    verdict: Literal["conflict", "unclear"]
+    verdict: Literal["conflict"]
     summary: str
     conflicts: list[ReviewConflict]
     alternatives: list[ReviewAlternative]
+
+
+class ReviewNoted(EventBase):
+    """Non-blocking review result: a tension with a guideline; the run proceeds."""
+
+    type: Literal["review.noted"] = "review.noted"
+    request: str
+    summary: str
+    conflicts: list[ReviewConflict]
 
 
 class ReviewResolved(EventBase):
@@ -360,6 +369,7 @@ Event = Annotated[
     | ProposalCreated
     | AgentMessage
     | ReviewRequired
+    | ReviewNoted
     | ReviewResolved
     | BriefUpdated
     | LogEvent,

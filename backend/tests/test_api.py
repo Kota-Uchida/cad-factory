@@ -31,7 +31,7 @@ def _receive_until(ws, event_type, limit=200):
 
 def test_health(client):
     body = client.get("/api/health").json()
-    assert body == {"status": "ok", "contract_version": "0.5.0", "default_mode": "mock",
+    assert body == {"status": "ok", "contract_version": "0.6.0", "default_mode": "mock",
                     "mock_intent": True, "runout_enabled": False}
 
 

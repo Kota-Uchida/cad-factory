@@ -17,7 +17,9 @@ BRIEF = {"product": "Trail mapper", "use_case": "maps gravel trails", "environme
          "users": "hobbyist", "manufacturing": "PETG printing",
          "priorities": ["Robustness", "Weight"], "assumptions": [],
          "principles": [{"id": "P1", "title": "Splash-proof", "rule": "no open top holes",
-                         "why": "rain"}]}
+                         "why": "rain", "severity": "critical"},
+                        {"id": "P2", "title": "Light", "rule": "keep mass low", "why": "battery",
+                         "severity": "guideline"}]}
 CONFLICT = {"verdict": "conflict", "summary": "holes let rain in",
             "conflicts": [{"principle_id": "P1", "principle": "Splash-proof",
                            "explanation": "upward openings"}],
@@ -83,3 +85,21 @@ async def test_aligned_requests_pass_straight_through(orch, monkeypatch):
     monkeypatch.setattr(orch_mod, "review", fake_review)
     monkeypatch.setattr(orch, "assembly_summary", lambda: "")
     assert await orch.review_gate("make the plate 1 mm thicker") == "make the plate 1 mm thicker"
+
+
+async def test_guideline_conflicts_only_inform_and_proceed(orch, monkeypatch):
+    orch.write_brief(BRIEF, [])
+
+    async def fake_review(o, request, refs):
+        return {"verdict": "conflict", "summary": "adds 40 g",
+                "conflicts": [{"principle_id": "P2", "principle": "Light",
+                               "explanation": "heavier"}], "alternatives": []}
+
+    monkeypatch.setattr(orch_mod, "review", fake_review)
+    monkeypatch.setattr(orch, "assembly_summary", lambda: "")
+    q = orch.bus.subscribe()
+    assert await orch.review_gate("add a steel bumper") == "add a steel bumper"  # no pause
+    types = []
+    while not q.empty():
+        types.append(q.get_nowait().type)
+    assert "review.noted" in types and "review.required" not in types

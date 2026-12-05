@@ -124,6 +124,8 @@ class BriefPrinciple(Model):
     title: str
     rule: str = Field(description="Checkable design rule")
     why: str
+    severity: Literal["critical", "guideline"] = Field(
+        "guideline", description="critical = the review may pause a run; guideline = FYI only")
 
 
 class BriefDoc(Model):

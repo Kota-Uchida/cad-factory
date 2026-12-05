@@ -61,6 +61,7 @@ from ..models.events import (
     PlanItem,
     PlanItemState,
     ProposalCreated,
+    ReviewNoted,
     ReviewRequired,
     ReviewResolved,
     RunFinished,
@@ -726,9 +727,20 @@ class Orchestrator:
             return request
         self.log("Design review: checking the request against the product brief…")
         res = await review(self, request, self.references_text())
+        severity = {p["id"]: p.get("severity", "guideline")
+                    for p in (self.brief() or {}).get("principles") or []}
+        critical = [c for c in res["conflicts"] if severity.get(c["principle_id"]) == "critical"]
+        if res["verdict"] == "conflict" and not critical:
+            res["verdict"] = "note"  # only critical principles may stop the user's request
         if res["verdict"] == "aligned":
             self.log(f"Design review: aligned — {res['summary']}")
             return request
+        if res["verdict"] == "note":
+            self.emit(ReviewNoted, request=request, summary=res["summary"],
+                      conflicts=res["conflicts"])
+            self.log(f"Design review note (proceeding): {res['summary']}")
+            return request
+        res["conflicts"] = critical
         self._review_n += 1
         rid = f"rv{self._review_n}"
         loop = asyncio.get_running_loop()

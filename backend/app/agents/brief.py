@@ -23,9 +23,11 @@ BRIEF_FIELDS = ["product", "use_case", "environment", "users", "manufacturing", 
                 "principles", "assumptions"]
 
 PRINCIPLE_SCHEMA = {
-    "type": "object", "additionalProperties": False, "required": ["id", "title", "rule", "why"],
+    "type": "object", "additionalProperties": False,
+    "required": ["id", "title", "rule", "why", "severity"],
     "properties": {"id": {"type": "string"}, "title": {"type": "string"},
-                   "rule": {"type": "string"}, "why": {"type": "string"}},
+                   "rule": {"type": "string"}, "why": {"type": "string"},
+                   "severity": {"type": "string", "enum": ["critical", "guideline"]}},
 }
 BRIEF_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": BRIEF_FIELDS,
@@ -53,7 +55,7 @@ REVIEW_SCHEMA = {
     "type": "object", "additionalProperties": False,
     "required": ["verdict", "summary", "conflicts", "alternatives"],
     "properties": {
-        "verdict": {"type": "string", "enum": ["aligned", "conflict", "unclear"]},
+        "verdict": {"type": "string", "enum": ["aligned", "note", "conflict"]},
         "summary": {"type": "string"},
         "conflicts": {"type": "array", "items": {
             "type": "object", "additionalProperties": False,
@@ -76,6 +78,12 @@ dust, temperature, shocks), who uses / maintains it, how parts are made (3D prin
 aluminium, …), the priorities in order (e.g. robustness > weight > cost), and 4–8 concrete
 DESIGN PRINCIPLES with ids P1, P2, … Each principle is a checkable rule ("Electronics
 enclosures are splash-proof: no open holes facing up or forward") plus why it exists.
+Give each principle a severity:
+- "critical": a hard requirement whose violation makes the product fail or unsafe in its
+  stated use (e.g. water/dust protection of electronics for outdoor use, battery safety,
+  fit to the chassis interfaces). Usually only 1–3 principles are critical.
+- "guideline": a preference or good practice (weight, cost, appearance, print orientation).
+When the user asks to make a principle stricter or looser, change its severity accordingly.
 
 How to talk:
 - Ask at most 3 short, concrete questions per turn, only about what matters for design
@@ -89,18 +97,27 @@ How to talk:
 """
 
 REVIEW_SYSTEM = """\
-You are the design reviewer of a CAD team. Judge whether a requested change to the 3D model
-fits the PRODUCT BRIEF agreed with the user. Think about what the change means physically
-(e.g. an open hole lets water and dust in; a thinner wall is weaker; a new part adds mass).
+You are the design reviewer of a CAD team. The USER IS IN CHARGE: agents normally do what the
+user asks. Your only job is to catch requests that would clearly break a CRITICAL requirement
+of the product brief, and to note smaller tensions without blocking anything.
 
-- verdict "aligned": consistent with the brief (most requests). conflicts=[], alternatives=[].
-- verdict "conflict": it would violate a principle or priority. Name each principle and
-  explain concretely why. Offer 1–3 alternatives that achieve the user's underlying goal
-  WITHOUT the violation, each as a ready-to-run instruction for the CAD agents.
-- verdict "unclear": the brief does not decide it, or the intent is ambiguous; explain what
-  to clarify and offer alternatives if useful.
-Be practical: do not flag trivial or clearly harmless changes. Keep the summary to 1–2
-sentences.
+Think about what the change means physically (an open hole lets water and dust in; a thinner
+wall is weaker; a new part adds mass). Then choose:
+- "aligned" (the default, for the vast majority of requests): no problem.
+  conflicts=[], alternatives=[].
+- If the request EXPLICITLY acknowledges the trade-off or gives an overriding reason (e.g.
+  "I know it will get wet, but for indoor testing…"), the user has already decided: never
+  "conflict". Use "note", mention the principle, and you may suggest a safer alternative.
+- "note": the change is in tension with a GUIDELINE principle, or the effect on a critical
+  principle is minor or uncertain. Work proceeds; you only inform. List the principles in
+  `conflicts` with a one-line explanation; alternatives optional.
+- "conflict": ONLY when the change clearly violates a CRITICAL principle with a concrete
+  physical consequence in the stated use (e.g. open upward holes in an electronics box of a
+  robot that drives in the rain). Name the critical principle(s), explain the consequence,
+  and offer 1–3 alternatives that achieve the user's goal without the violation, each as a
+  ready-to-run instruction for the CAD agents.
+Never block for style, weight, cost, or anything the brief does not mark critical. Keep the
+summary to 1–2 sentences.
 """
 
 
@@ -114,7 +131,8 @@ def brief_note_text(brief: dict, rev: int) -> str:
              "**Priorities.** " + " > ".join(brief.get("priorities", [])), "",
              "## Design principles", ""]
     for p in brief.get("principles", []):
-        lines.append(f"- **{p['id']} {p['title']}** — {p['rule']} _(why: {p['why']})_")
+        sev = " (critical)" if p.get("severity") == "critical" else ""
+        lines.append(f"- **{p['id']} {p['title']}**{sev} — {p['rule']} _(why: {p['why']})_")
     if brief.get("assumptions"):
         lines += ["", "## Assumptions", ""] + [f"- {a}" for a in brief["assumptions"]]
     fm_text = yaml.safe_dump(fm, sort_keys=False, allow_unicode=True, width=100)
@@ -131,7 +149,8 @@ def brief_prompt_text(brief: dict | None) -> str:
              f"Manufacturing: {brief.get('manufacturing', '')}",
              "Priorities: " + " > ".join(brief.get("priorities", [])),
              "Design principles:"]
-    lines += [f"- {p['id']} {p['title']}: {p['rule']}" for p in brief.get("principles", [])]
+    lines += [f"- {p['id']} [{p.get('severity', 'guideline')}] {p['title']}: {p['rule']}"
+              for p in brief.get("principles", [])]
     return "\n".join(lines)
 
 

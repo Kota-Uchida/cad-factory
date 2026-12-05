@@ -1,5 +1,5 @@
 /* Generated from contract/schema.json by backend/scripts/export_contract.py.
- * Contract version 0.5.0. Do not edit by hand. */
+ * Contract version 0.6.0. Do not edit by hand. */
 
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -22,6 +22,7 @@ export type Event =
   | ProposalCreated
   | AgentMessage
   | ReviewRequired
+  | ReviewNoted
   | ReviewResolved
   | BriefUpdated
   | LogEvent;
@@ -644,7 +645,7 @@ export interface ReviewRequired {
   type: "review.required";
   review_id: string;
   request: string;
-  verdict: "conflict" | "unclear";
+  verdict: "conflict";
   summary: string;
   conflicts: ReviewConflict[];
   alternatives: ReviewAlternative[];
@@ -665,6 +666,24 @@ export interface ReviewConflict {
 export interface ReviewAlternative {
   title: string;
   prompt: string;
+}
+/**
+ * Non-blocking review result: a tension with a guideline; the run proceeds.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ReviewNoted".
+ */
+export interface ReviewNoted {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "review.noted";
+  request: string;
+  summary: string;
+  conflicts: ReviewConflict[];
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -814,6 +833,10 @@ export interface BriefPrinciple {
    */
   rule: string;
   why: string;
+  /**
+   * critical = the review may pause a run; guideline = FYI only
+   */
+  severity: "critical" | "guideline";
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
