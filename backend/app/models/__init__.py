@@ -2,12 +2,15 @@
 
 from .api import (
     AssemblyState,
+    CheckpointInfo,
+    CheckpointList,
     CreateRunRequest,
     CreateRunResponse,
     ErrorResponse,
     Health,
     IntentRequest,
     IntentResponse,
+    ResetRequest,
 )
 from .common import CONTRACT_VERSION, BBox
 from .events import Event, EventAdapter
@@ -18,6 +21,8 @@ __all__ = [
     "AnnotationPayload",
     "AssemblyState",
     "BBox",
+    "CheckpointInfo",
+    "CheckpointList",
     "CreateRunRequest",
     "CreateRunResponse",
     "ErrorResponse",
@@ -27,4 +32,5 @@ __all__ = [
     "IntentRequest",
     "IntentResponse",
     "IntentSpec",
+    "ResetRequest",
 ]

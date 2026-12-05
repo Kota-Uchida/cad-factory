@@ -24,6 +24,7 @@ from app.models import (
     CONTRACT_VERSION,
     AnnotationPayload,
     AssemblyState,
+    CheckpointList,
     CreateRunRequest,
     CreateRunResponse,
     ErrorResponse,
@@ -32,6 +33,7 @@ from app.models import (
     IntentRequest,
     IntentResponse,
     IntentSpec,
+    ResetRequest,
 )
 
 SCHEMA_PATH = CONTRACT_DIR / "schema.json"
@@ -47,6 +49,8 @@ class CadFactoryContract(BaseModel):
     event: Event
     health: Health
     assembly_state: AssemblyState
+    checkpoint_list: CheckpointList
+    reset_request: ResetRequest
     create_run_request: CreateRunRequest
     create_run_response: CreateRunResponse
     intent_request: IntentRequest

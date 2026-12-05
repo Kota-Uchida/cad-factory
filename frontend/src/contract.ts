@@ -105,6 +105,8 @@ export interface CadFactoryContract {
   event: Event;
   health: Health;
   assembly_state: AssemblyState;
+  checkpoint_list: CheckpointList;
+  reset_request: ResetRequest;
   create_run_request: CreateRunRequest;
   create_run_response: CreateRunResponse;
   intent_request: IntentRequest;
@@ -625,6 +627,36 @@ export interface AssemblyState {
   parts: PartInfo[];
   last_report: GateReport | null;
   active_run_id: string | null;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "CheckpointList".
+ */
+export interface CheckpointList {
+  checkpoints: CheckpointInfo[];
+  head: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "CheckpointInfo".
+ */
+export interface CheckpointInfo {
+  /**
+   * cp/<n>; cp/0 is the template robot
+   */
+  tag: string;
+  commit: string;
+  summary: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ResetRequest".
+ */
+export interface ResetRequest {
+  /**
+   * Checkpoint tag to restore
+   */
+  checkpoint?: string;
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema

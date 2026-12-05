@@ -84,6 +84,8 @@
         <button id="cancel" class="ghost" disabled>Cancel</button>
       </div>
       <div class="row muted" id="run">idle</div>
+      <div class="row"><select id="cp" style="flex:1" title="checkpoints"></select>
+        <button id="reset" class="ghost" title="Restore the selected checkpoint (history is kept)">⟲ Reset</button></div>
     </div>
     <div id="proposals"></div>
     <div id="parts"><span class="muted">Parts (hover in 3D, click to add to the prompt):</span><div id="parts-list"></div></div>
@@ -297,7 +299,7 @@ async function onEvent(e) {
     case 'agent.diff': await showDiff(e); logLine(`[${e.agent_id}] change: +${e.added_mm3} mm³ / −${e.removed_mm3} mm³`); break;
     case 'gate.report': await showGate(e); break;
     case 'log': if (e.level !== 'debug') logLine(`[${e.agent_id ?? 'orch'}] ${e.message}`, e.level); break;
-    case 'checkpoint.created': logLine(`⚑ checkpoint ${e.checkpoint_id}: ${e.summary}`); break;
+    case 'checkpoint.created': logLine(`⚑ checkpoint ${e.checkpoint_id}: ${e.summary}`); loadCheckpoints(); break;
     case 'proposal.created': addProposal(e); logLine(`💡 suggestion: ${e.title}`); break;
     case 'run.finished': document.getElementById('run').textContent = `■ ${e.outcome}: ${e.summary}`;
       document.getElementById('go').disabled = false; document.getElementById('cancel').disabled = true; logLine(`■ ${e.outcome}: ${e.summary}`); break;
@@ -318,6 +320,27 @@ document.getElementById('go').onclick = async () => {
     body: JSON.stringify({ prompt: document.getElementById('prompt').value, mode: document.getElementById('mode').value }) });
   const body = await r.json(); if (!r.ok) { logLine(`error ${r.status}: ${body.detail}`, 'error'); btn.disabled = false; }
 };
+async function loadCheckpoints() {
+  const r = await fetch('/api/checkpoints'); if (!r.ok) return;
+  const { checkpoints } = await r.json(); const sel = document.getElementById('cp');
+  sel.innerHTML = checkpoints.slice().reverse().map((c) =>
+    `<option value="${c.tag}">${c.tag} — ${esc(c.summary).slice(0, 60)}</option>`).join('');
+  sel.value = 'cp/0';
+}
+document.getElementById('reset').onclick = async () => {
+  const cp = document.getElementById('cp').value;
+  if (!confirm(`Reset the design to ${cp}? This is saved as a new commit; you can return to later checkpoints.`)) return;
+  const btn = document.getElementById('reset'); btn.disabled = true; btn.textContent = '⟲ Resetting…';
+  const r = await fetch('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ checkpoint: cp }) });
+  const body = await r.json(); btn.disabled = false; btn.textContent = '⟲ Reset';
+  if (!r.ok) { logLine(`reset failed (${r.status}): ${body.detail}`, 'error'); return; }
+  agents.clear(); thoughts.clear(); tools.clear(); code.clear(); selected = null; renderCards(); renderCode();
+  document.getElementById('proposals').innerHTML = ''; document.getElementById('gate').innerHTML = 'gate: –';
+  document.getElementById('run').textContent = `⟲ reset to ${cp}`; logLine(`⟲ reset to ${cp}`);
+  loadCheckpoints();
+};
+loadCheckpoints();
+
 document.getElementById('cancel').onclick = () => runInfo && fetch(`/api/runs/${runInfo.run_id}/cancel`, { method: 'POST' });
 
 // ---------------------------------------------------------------- hover + click to name parts

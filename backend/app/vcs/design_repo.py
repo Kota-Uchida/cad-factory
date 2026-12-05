@@ -94,6 +94,17 @@ class DesignRepo:
             self.git("commit", "-q", "--allow-empty", "-m", f"revert to {tag}")
             return self.head()
 
+    def checkpoint_list(self) -> list[dict]:
+        """[{tag, commit, summary}] oldest first."""
+        out = []
+        for tag in self.checkpoints():
+            summary = self.git("tag", "-l", "--format=%(contents:subject)", tag) or tag
+            commit = self.git("rev-list", "-n", "1", "--abbrev-commit", tag)
+            out.append({"tag": tag, "commit": commit,
+                        "summary": "template (chassis, wheels, hubs)" if tag == "cp/0"
+                        else summary})
+        return out
+
     def file_at(self, rev: str, path: str) -> str | None:
         out = subprocess.run(["git", "show", f"{rev}:{path}"], cwd=self.path,
                              capture_output=True, text=True, check=False)

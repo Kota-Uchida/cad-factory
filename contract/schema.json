@@ -935,6 +935,48 @@
       "title": "CheckpointCreated",
       "type": "object"
     },
+    "CheckpointInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "tag": {
+          "description": "cp/<n>; cp/0 is the template robot",
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tag",
+        "commit",
+        "summary"
+      ],
+      "title": "CheckpointInfo",
+      "type": "object"
+    },
+    "CheckpointList": {
+      "additionalProperties": false,
+      "properties": {
+        "checkpoints": {
+          "items": {
+            "$ref": "#/$defs/CheckpointInfo"
+          },
+          "type": "array"
+        },
+        "head": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "checkpoints",
+        "head"
+      ],
+      "title": "CheckpointList",
+      "type": "object"
+    },
     "CodeStatus": {
       "enum": [
         "typing",
@@ -1647,6 +1689,18 @@
       "title": "ProposalCreated",
       "type": "object"
     },
+    "ResetRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "checkpoint": {
+          "default": "cp/0",
+          "description": "Checkpoint tag to restore",
+          "type": "string"
+        }
+      },
+      "title": "ResetRequest",
+      "type": "object"
+    },
     "RunFinished": {
       "additionalProperties": false,
       "properties": {
@@ -2035,6 +2089,12 @@
     "assembly_state": {
       "$ref": "#/$defs/AssemblyState"
     },
+    "checkpoint_list": {
+      "$ref": "#/$defs/CheckpointList"
+    },
+    "reset_request": {
+      "$ref": "#/$defs/ResetRequest"
+    },
     "create_run_request": {
       "$ref": "#/$defs/CreateRunRequest"
     },
@@ -2061,6 +2121,8 @@
     "event",
     "health",
     "assembly_state",
+    "checkpoint_list",
+    "reset_request",
     "create_run_request",
     "create_run_response",
     "intent_request",

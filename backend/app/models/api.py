@@ -48,5 +48,20 @@ class IntentResponse(Model):
     needs_clarification: bool
 
 
+class CheckpointInfo(Model):
+    tag: str = Field(description="cp/<n>; cp/0 is the template robot")
+    commit: str
+    summary: str
+
+
+class CheckpointList(Model):
+    checkpoints: list[CheckpointInfo]
+    head: str
+
+
+class ResetRequest(RequestModel):
+    checkpoint: str = Field("cp/0", description="Checkpoint tag to restore")
+
+
 class ErrorResponse(Model):
     detail: str

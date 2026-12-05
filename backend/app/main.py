@@ -19,12 +19,15 @@ from .events import EventBus
 from .models import (
     CONTRACT_VERSION,
     AssemblyState,
+    CheckpointInfo,
+    CheckpointList,
     CreateRunRequest,
     CreateRunResponse,
     ErrorResponse,
     Health,
     IntentRequest,
     IntentResponse,
+    ResetRequest,
 )
 from .models.events import RunMode
 from .replay import initial_assembly, load_fixture
@@ -132,6 +135,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(501, "Gemini intent parsing arrives in M5; set MOCK_INTENT=true")
         spec = mock_intent(req.prompt, req.annotation)
         return IntentResponse(intent=spec, needs_clarification=bool(spec.open_questions))
+
+    @app.get("/api/checkpoints", response_model=CheckpointList, responses=errors)
+    def checkpoints() -> CheckpointList:
+        if orch is None:
+            raise HTTPException(501, "no design repo (real agents not configured)")
+        orch.repo.ensure(REPO_DIR / "workspace_template")
+        return CheckpointList(checkpoints=[CheckpointInfo(**c) for c in orch.repo.checkpoint_list()],
+                              head=orch.repo.head())
+
+    @app.post("/api/reset", response_model=CheckpointList, responses=errors)
+    async def reset(req: ResetRequest) -> CheckpointList:
+        """Restore a checkpoint as a new commit (history kept), rebuild, broadcast."""
+        if orch is None:
+            raise HTTPException(501, "no design repo (real agents not configured)")
+        if runs.active_run_id is not None:
+            raise HTTPException(409, f"run {runs.active_run_id} is active; cancel it first")
+        if req.checkpoint not in orch.repo.checkpoints():
+            raise HTTPException(404, f"unknown checkpoint {req.checkpoint}")
+        await asyncio.to_thread(orch.repo.revert_to, req.checkpoint)
+        await orch.build_baseline()
+        orch.run_id = None
+        orch.log(f"reset to {req.checkpoint}")
+        orch.publish_assembly()
+        return checkpoints()
 
     @app.websocket("/ws/events")
     async def events(ws: WebSocket) -> None:
