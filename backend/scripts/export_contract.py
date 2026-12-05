@@ -24,10 +24,12 @@ from app.models import (
     CONTRACT_VERSION,
     AgentControlResponse,
     AgentMessageRequest,
+    AgentSessionList,
     AgentUndoRequest,
     AnnotationPayload,
     AssemblyState,
     CheckpointList,
+    ContinueRequest,
     CreateRunRequest,
     CreateRunResponse,
     ErrorResponse,
@@ -57,6 +59,8 @@ class CadFactoryContract(BaseModel):
     agent_message_request: AgentMessageRequest
     agent_undo_request: AgentUndoRequest
     agent_control_response: AgentControlResponse
+    agent_session_list: AgentSessionList
+    continue_request: ContinueRequest
     checkpoint_list: CheckpointList
     reset_request: ResetRequest
     create_run_request: CreateRunRequest

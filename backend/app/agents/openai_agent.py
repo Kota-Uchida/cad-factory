@@ -200,11 +200,17 @@ async def _stream_turn(orch: Orchestrator, st: WorkerState, n: int, **kwargs):
     return final
 
 
-async def run_openai_worker(orch: Orchestrator, st: WorkerState, task_prompt: str) -> None:
+async def run_openai_worker(orch: Orchestrator, st: WorkerState, task_prompt: str,
+                            resume_id: str | None = None) -> None:
     t = st.task
     kwargs = {"model": orch.settings.openai_worker_model, "instructions": worker_system(t.part),
                   "tools": TOOLS, "reasoning": {"summary": "auto"}}
-    r = await _stream_turn(orch, st, 0, input=task_prompt, **kwargs)
+    if resume_id:  # continue the agent's own earlier conversation
+        r = await _stream_turn(orch, st, 0, input=[{"role": "user", "content": task_prompt}],
+                               previous_response_id=resume_id, **kwargs)
+    else:
+        r = await _stream_turn(orch, st, 0, input=task_prompt, **kwargs)
+    st.response_id = r.id
     tokens_in = tokens_out = 0
     turn = 0
     for turn in range(1, MAX_TURNS + 1):
@@ -220,6 +226,7 @@ async def run_openai_worker(orch: Orchestrator, st: WorkerState, task_prompt: st
                 break
             r = await _stream_turn(orch, st, turn, input=msgs, previous_response_id=r.id,
                                    **kwargs)
+            st.response_id = r.id
             continue
         outputs = []
         for c in calls:
@@ -240,6 +247,7 @@ async def run_openai_worker(orch: Orchestrator, st: WorkerState, task_prompt: st
                             "output": result})
         r = await _stream_turn(orch, st, turn, input=outputs + orch.take_inbox(st),
                                previous_response_id=r.id, **kwargs)
+        st.response_id = r.id
     orch.log(f"finished: {turn} turns, {tokens_in} in / {tokens_out} out tokens "
              f"({orch.settings.openai_worker_model})", t.agent_id)
 

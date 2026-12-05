@@ -121,9 +121,10 @@
     <div id="proposals"></div>
     <div id="intervene"><div class="to">Intervene → <b id="iv-agent"></b> <span class="muted" id="iv-status"></span></div>
       <textarea id="iv-text" placeholder="Tell this agent something while it works, e.g. 'don't add a handle, only resize it'  (Enter = send)"></textarea>
-      <div class="row"><button id="iv-send">💬 Send</button><button id="iv-undo" class="ghost" title="Restore its previous code version (the text above is sent as the reason)">↶ Undo last edit</button>
+      <div class="row"><button id="iv-send">💬 Send</button><button id="iv-continue" style="display:none">▶ Continue</button><button id="iv-undo" class="ghost" title="Restore its previous code version (the text above is sent as the reason)">↶ Undo last edit</button>
         <button id="iv-stop" class="ghost" style="background:#7f1d1d">■ Stop agent</button></div></div>
-    <div id="parts"><span class="muted">Parts (hover in 3D, click to add to the prompt):</span><div id="parts-list"></div></div>
+    <div id="parts"><span class="muted">Parts (hover in 3D, click to add to the prompt):</span><div id="parts-list"></div>
+      <div id="sessions-box" style="display:none; margin-top:6px"><span class="muted">Agents you can continue:</span><div id="sessions-list"></div></div></div>
     <div id="agents"></div>
   </aside>
   <main><div id="gate" class="muted">gate: –</div>
@@ -255,7 +256,8 @@ function renderCards() {
       <ul>${a.plan.map((p) => `<li class="${p.state}">${p.text}</li>`).join('')}</ul>
       ${thoughts.get(a.agent_id) ? `<div class="thought ${thoughts.get(a.agent_id).kind}">💭 ${esc(thoughts.get(a.agent_id).text.slice(-300))}</div>` : ''}
       ${ACTIVE.includes(a.status) ? `<div class="acts"><button data-act="msg" data-id="${a.agent_id}">💬 Message</button>
-        <button data-act="undo" data-id="${a.agent_id}">↶ Undo edit</button><button class="stop" data-act="stop" data-id="${a.agent_id}">■ Stop</button></div>` : ''}
+        <button data-act="undo" data-id="${a.agent_id}">↶ Undo edit</button><button class="stop" data-act="stop" data-id="${a.agent_id}">■ Stop</button></div>`
+        : sessions.has(a.agent_id) ? `<div class="acts"><button data-act="cont" data-id="${a.agent_id}">💬 Continue</button></div>` : ''}
       <div class="chips">${(tools.get(a.agent_id) ?? []).slice(-12).map((c) =>
         `<span class="chip ${c.status}" title="${esc(c.summary)}">${c.tool.replace('_', ' ')}${c.duration_ms != null ? ' ' + (c.duration_ms / 1000).toFixed(1) + 's' : ''}</span>`).join('')}</div>
     </div>`).join('');
@@ -265,23 +267,52 @@ function renderCards() {
   });
   document.querySelectorAll('.acts button').forEach((b) => (b.onclick = (ev) => {
     ev.stopPropagation(); selected = b.dataset.id; renderCards(); renderCode(); renderIntervene();
-    if (b.dataset.act === 'msg') document.getElementById('iv-text').focus();
+    if (b.dataset.act === 'msg' || b.dataset.act === 'cont') document.getElementById('iv-text').focus();
     if (b.dataset.act === 'undo') intervene('undo');
     if (b.dataset.act === 'stop') intervene('stop');
   }));
   renderIntervene();
 }
 const ACTIVE = ['planning', 'ghosting', 'modelling', 'building', 'verifying', 'repairing'];
+const sessions = new Map();   // agent_id -> {part, color, last_task}: finished agents to continue
+async function loadSessions() {
+  const r = await fetch('/api/agents'); if (!r.ok) return;
+  sessions.clear(); (await r.json()).agents.forEach((a) => sessions.set(a.agent_id, a));
+  document.getElementById('sessions-box').style.display = sessions.size ? 'block' : 'none';
+  document.getElementById('sessions-list').innerHTML = [...sessions.values()].map((a) =>
+    `<span class="p" data-agent="${a.agent_id}" title="last: ${esc(a.last_task)}" style="border-left:3px solid ${a.color}">${a.agent_id} → ${a.part}</span>`).join('');
+  document.querySelectorAll('#sessions-list .p').forEach((el) => (el.onclick = () => {
+    selected = el.dataset.agent; renderCards(); renderCode(); renderIntervene(); document.getElementById('iv-text').focus(); }));
+  renderCards();
+}
 function renderIntervene() {
-  const a = selected && agents.get(selected); const box = document.getElementById('intervene');
-  if (!a || !runInfo) { box.style.display = 'none'; return; }
+  const a = selected && (agents.get(selected) ?? (sessions.has(selected) ? { ...sessions.get(selected), agent_id: selected, status: 'finished' } : null));
+  const box = document.getElementById('intervene');
+  if (!a) { box.style.display = 'none'; return; }
   box.style.display = 'block';
   document.getElementById('iv-agent').textContent = `${a.agent_id} → ${a.part}`;
   document.getElementById('iv-agent').style.color = a.color;
-  const live = ACTIVE.includes(a.status);
-  document.getElementById('iv-status').textContent = live ? `(${a.status})` : `(${a.status} — finished, cannot intervene)`;
-  for (const id of ['iv-send', 'iv-undo', 'iv-stop', 'iv-text']) document.getElementById(id).disabled = !live;
+  const live = ACTIVE.includes(a.status); const canContinue = !live && sessions.has(a.agent_id);
+  document.getElementById('iv-status').textContent = live ? `(${a.status})`
+    : canContinue ? `(${a.status} — send a follow-up to continue its work)` : `(${a.status} — finished)`;
+  document.getElementById('iv-text').placeholder = live
+    ? "Tell this agent something while it works, e.g. 'don't add a handle, only resize it'  (Enter = send)"
+    : "Follow-up for this agent, e.g. 'now add two M3 holes on the top plate'  (Enter = continue)";
+  document.getElementById('iv-send').style.display = live ? '' : 'none';
+  document.getElementById('iv-undo').style.display = live ? '' : 'none';
+  document.getElementById('iv-stop').style.display = live ? '' : 'none';
+  document.getElementById('iv-continue').style.display = canContinue ? '' : 'none';
+  document.getElementById('iv-text').disabled = !(live || canContinue);
 }
+async function continueAgent() {
+  const id = selected; const ta = document.getElementById('iv-text'); const text = ta.value.trim();
+  if (!id || !text) { ta.focus(); return; }
+  const r = await fetch(`/api/agents/${id}/continue`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+  const res = await r.json();
+  if (!r.ok) { logLine(`▶ continue ${id} failed (${r.status}): ${res.detail}`, 'error'); return; }
+  logLine(`▶ continue → ${id}: ${res.detail}`); ta.value = '';
+}
+document.getElementById('iv-continue').onclick = continueAgent;
 async function intervene(action) {
   const a = selected && agents.get(selected); if (!a || !runInfo) return;
   const ta = document.getElementById('iv-text'); const text = ta.value.trim();
@@ -298,7 +329,11 @@ document.getElementById('iv-send').onclick = () => intervene('message');
 document.getElementById('iv-undo').onclick = () => intervene('undo');
 document.getElementById('iv-stop').onclick = () => intervene('stop');
 document.getElementById('iv-text').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); intervene('message'); }
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    const a = selected && agents.get(selected);
+    if (a && ACTIVE.includes(a.status)) intervene('message'); else continueAgent();
+  }
   e.stopPropagation();
 });
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -361,7 +396,8 @@ function logLine(text, cls = '') { const el = document.getElementById('log'); co
 async function onEvent(e) {
   switch (e.type) {
     case 'assembly.updated': await setBase(e.parts); logLine(`◆ assembly: ${e.parts.map((p) => p.part).join(', ')}`); break;
-    case 'run.started': document.getElementById('proposals').innerHTML = ''; refs.clear(); renderRefs(); clearPickHighlight(); setPickMode(false); runInfo = e; agents.clear(); thoughts.clear(); tools.clear(); code.clear(); selected = null; renderCode(); renderCards(); document.getElementById('run').textContent = `▶ ${e.run_id}: ${e.agents.map((a) => `${a.agent_id}→${a.part}`).join(', ')}`;
+    case 'run.started': { const keep = e.agents.length === 1 && e.agents[0].agent_id === selected ? selected : null;
+      document.getElementById('proposals').innerHTML = ''; refs.clear(); renderRefs(); clearPickHighlight(); setPickMode(false); runInfo = e; agents.clear(); thoughts.clear(); tools.clear(); code.clear(); selected = keep; renderCode(); renderCards(); } document.getElementById('run').textContent = `▶ ${e.run_id}: ${e.agents.map((a) => `${a.agent_id}→${a.part}`).join(', ')}`;
       document.getElementById('cancel').disabled = false; logLine(`▶ run ${e.run_id} (${e.mode})`); break;
     case 'agent.update': agents.set(e.agent_id, e); renderCards(); await setWork(e);
       if (['merged', 'failed'].includes(e.status)) { for (const o of diffs.get(e.agent_id) ?? []) workRoot.remove(o); diffs.delete(e.agent_id); }
@@ -381,7 +417,7 @@ async function onEvent(e) {
     case 'log': if (e.level !== 'debug') logLine(`[${e.agent_id ?? 'orch'}] ${e.message}`, e.level); break;
     case 'checkpoint.created': logLine(`⚑ checkpoint ${e.checkpoint_id}: ${e.summary}`); loadCheckpoints(); break;
     case 'proposal.created': addProposal(e); logLine(`💡 suggestion: ${e.title}`); break;
-    case 'run.finished': document.getElementById('run').textContent = `■ ${e.outcome}: ${e.summary}`;
+    case 'run.finished': loadSessions(); document.getElementById('run').textContent = `■ ${e.outcome}: ${e.summary}`;
       document.getElementById('go').disabled = false; document.getElementById('cancel').disabled = true; logLine(`■ ${e.outcome}: ${e.summary}`); break;
   }
 }
@@ -421,6 +457,7 @@ document.getElementById('reset').onclick = async () => {
   loadCheckpoints();
 };
 loadCheckpoints();
+loadSessions();
 
 document.getElementById('cancel').onclick = () => runInfo && fetch(`/api/runs/${runInfo.run_id}/cancel`, { method: 'POST' });
 

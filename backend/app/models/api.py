@@ -99,8 +99,24 @@ class AgentUndoRequest(RequestModel):
 
 class AgentControlResponse(Model):
     agent_id: str
-    action: Literal["message", "undo", "stop"]
+    action: Literal["message", "undo", "stop", "continue"]
     detail: str
+    run_id: str | None = Field(None, description="Set when a follow-up run was started")
+
+
+class AgentSessionInfo(Model):
+    agent_id: str
+    part: str
+    color: str
+    last_task: str
+
+
+class AgentSessionList(Model):
+    agents: list[AgentSessionInfo]
+
+
+class ContinueRequest(RequestModel):
+    text: str = Field(min_length=1, description="Follow-up instruction for a finished agent")
 
 
 class ErrorResponse(Model):

@@ -135,6 +135,7 @@ class WorkerState:
     versions: list[str] = field(default_factory=list)
     stop_requested: bool = False
     handle: asyncio.Task | None = None
+    response_id: str | None = None  # last model turn (OpenAI), to continue later
 
 
 class Orchestrator:
@@ -153,6 +154,9 @@ class Orchestrator:
         self.follow_ups: list[dict] = []
         self.references: list = []
         self.workers: dict[str, WorkerState] = {}
+        # finished agents' conversations: agent_id -> {"task": Task, "response_id": str}
+        self.sessions: dict[str, dict] = {}
+        self.pending: list[tuple[str, str]] = []  # follow-ups queued during a run
         self.baseline_good: dict[str, PartBuild] = {}
         self._proposal_n = 0
 
@@ -616,7 +620,8 @@ class Orchestrator:
             lines += [f"- {o.agent_id}: {o.part} — {o.title}" for o in others]
         return "\n".join(lines)
 
-    async def run_worker(self, st: WorkerState, others: list[Task]) -> None:
+    async def run_worker(self, st: WorkerState, others: list[Task],
+                         follow_up: str | None = None) -> None:
         t = st.task
         policy = GuardPolicy(self.ws, t.agent_id, t.part)
         opts = ClaudeAgentOptions(
@@ -636,7 +641,8 @@ class Orchestrator:
             if self.provider == "openai":
                 from .openai_agent import run_openai_worker
 
-                await run_openai_worker(self, st, self.task_prompt(t, others))
+                await run_openai_worker(self, st, follow_up or self.task_prompt(t, others),
+                                        resume_id=st.response_id if follow_up else None)
                 messages = []
             else:
                 messages = query(prompt=self.task_prompt(t, others), options=opts)
@@ -657,6 +663,8 @@ class Orchestrator:
                              f"${(m.total_cost_usd or 0):.3f}", t.agent_id)
         except Exception as e:  # noqa: BLE001 — one failing worker must not kill the run
             self.log(f"worker crashed: {type(e).__name__}: {e}", t.agent_id, "error")
+        if st.response_id:
+            self.sessions[t.agent_id] = {"task": t, "response_id": st.response_id}
         f = f"parts/{t.part}.py"
         unchanged = (self.ws / f).exists() and \
             self.repo.file_at("HEAD", f) == (self.ws / f).read_text(encoding="utf-8")
@@ -672,6 +680,99 @@ class Orchestrator:
             if st.passed:
                 p.state = PlanItemState.done
         self.agent_update(st)
+
+    # ------------------------------------------------------------------ follow-up runs
+
+    def session_list(self) -> list[dict]:
+        return [{"agent_id": a, "part": s["task"].part, "color": s["task"].color,
+                 "last_task": s["task"].title} for a, s in self.sessions.items()]
+
+    async def continue_run(self, run_id: str, agent_id: str, text: str) -> None:
+        """Continue a finished agent's own conversation with a new instruction."""
+        self.run_id = run_id
+        try:
+            await self._continue(agent_id, text)
+        except asyncio.CancelledError:
+            self.emit(RunFinished, outcome=RunOutcome.cancelled, summary="Cancelled by the user.")
+            raise
+        except Exception as e:
+            log.exception("follow-up failed")
+            self.emit(RunFinished, outcome=RunOutcome.failed, summary=f"{type(e).__name__}: {e}")
+
+    async def _continue(self, agent_id: str, text: str) -> None:
+        if not self.last_good:
+            await self.build_baseline()
+        sess = self.sessions[agent_id]
+        prev: Task = sess["task"]
+        task = Task(agent_id=prev.agent_id, part=prev.part,
+                    action="edit" if prev.part in self.last_good else "add",
+                    title=text[:80], instructions=text, interface=prev.interface,
+                    material=prev.material, color=prev.color)
+        st = WorkerState(task)
+        st.response_id = sess["response_id"]
+        self.references = []
+        prompt = f"{agent_id}: {text}"
+        self.emit(RunStarted, prompt=prompt, mode=RunMode.real,
+                  agents=[AgentInfo(agent_id=agent_id, part=task.part, color=task.color,
+                                    task=f"continue: {text[:80]}")])
+        contacts_before = self.contacts()
+        self.baseline_good = dict(self.last_good)
+        self.workers = {agent_id: st}
+        follow = (f"Follow-up from the human supervisor after your previous work finished: {text}"
+                  f"\nOther agents may have changed the design since. Re-read parts/{task.part}.py"
+                  " (and list_parts if needed) before editing, then make the change and run "
+                  "build_and_check.")
+        st.handle = asyncio.current_task()
+        try:
+            await self.run_worker(st, [], follow_up=follow)
+        except asyncio.CancelledError:
+            if not st.stop_requested:
+                raise
+            st.passed = False
+            st.status, st.step = AgentStatus.cancelled, "Stopped by you — changes discarded"
+            self.agent_update(st)
+        await self._finalize([st], contacts_before, prompt)
+
+    # ------------------------------------------------------------------ end of a run
+
+    async def _finalize(self, states: list[WorkerState], contacts_before, prompt: str) -> None:
+        # roll back files of agents that did not pass, so the workspace = last good
+        for s in states:
+            if not s.passed:
+                f = f"parts/{s.task.part}.py"
+                if self.repo.file_at("HEAD", f) is not None:
+                    self.repo.git("checkout", "HEAD", "--", f)
+                else:
+                    (self.ws / f).unlink(missing_ok=True)
+
+        self._gate_n += 1
+        final = await asyncio.to_thread(
+            verify, dict(self.last_good), self.store.build_spec(),
+            self.build_root / "_gate" / (self.run_id or "x") / "final", self.url)
+        self.emit(GateReport, report_id=f"g{self._gate_n}", scope=GateScope.final,
+                  passed=final.passed, engine=final.engine, parts=sorted(self.last_good),
+                  conflicts=final.conflicts, duration_ms=final.duration_ms)
+
+        done = [s.task for s in states if s.passed]
+        for t in done:
+            self.store.write(t.part, {"status": "done"})
+        msg = f"{prompt}\n\n" + "\n".join(f"{t.agent_id}: {t.action} {t.part} — {t.title}"
+                                          for t in done)
+        if done and self.repo.commit(msg, author="agents"):
+            tag, commit = self.repo.checkpoint(", ".join(t.title for t in done)[:120])
+            self.publish_assembly(self.run_id)
+            self.emit(CheckpointCreated, checkpoint_id=tag, commit=commit,
+                      summary=", ".join(t.title for t in done), thumbnail_url=None)
+        if done:
+            await asyncio.to_thread(self.propose_follow_ups, contacts_before, final,
+                                    {t.part for t in done}, {s.task.part for s in states})
+        failed = [s.task for s in states if not s.passed]
+        outcome = RunOutcome.succeeded if done and not failed and final.passed else \
+            RunOutcome.failed if not done else RunOutcome.succeeded
+        self.emit(RunFinished, outcome=outcome, summary=(
+            f"{len(done)}/{len(states)} parts merged"
+            + (f"; failed: {', '.join(t.part for t in failed)}" if failed else "")
+            + ("" if final.passed else f"; final gate: {len(final.errors)} error(s)")))
 
     # ------------------------------------------------------------------ follow-ups
 
@@ -800,40 +901,4 @@ class Orchestrator:
 
         await asyncio.gather(*(scheduled(s) for s in states))
 
-        # roll back files of agents that did not pass, so the workspace = last good
-        for s in states:
-            if not s.passed:
-                f = f"parts/{s.task.part}.py"
-                if self.repo.file_at("HEAD", f) is not None:
-                    self.repo.git("checkout", "HEAD", "--", f)
-                else:
-                    (self.ws / f).unlink(missing_ok=True)
-
-        self._gate_n += 1
-        final = await asyncio.to_thread(
-            verify, dict(self.last_good), self.store.build_spec(),
-            self.build_root / "_gate" / (self.run_id or "x") / "final", self.url)
-        self.emit(GateReport, report_id=f"g{self._gate_n}", scope=GateScope.final,
-                  passed=final.passed, engine=final.engine, parts=sorted(self.last_good),
-                  conflicts=final.conflicts, duration_ms=final.duration_ms)
-
-        done = [s.task for s in states if s.passed]
-        for t in done:
-            self.store.write(t.part, {"status": "done"})
-        msg = f"{prompt}\n\n" + "\n".join(f"{t.agent_id}: {t.action} {t.part} — {t.title}"
-                                          for t in done)
-        if done and self.repo.commit(msg, author="agents"):
-            tag, commit = self.repo.checkpoint(", ".join(t.title for t in done)[:120])
-            self.publish_assembly(self.run_id)
-            self.emit(CheckpointCreated, checkpoint_id=tag, commit=commit,
-                      summary=", ".join(t.title for t in done), thumbnail_url=None)
-        if done:
-            await asyncio.to_thread(self.propose_follow_ups, contacts_before, final,
-                                    {t.part for t in done}, {s.task.part for s in states})
-        failed = [s.task for s in states if not s.passed]
-        outcome = RunOutcome.succeeded if done and not failed and final.passed else \
-            RunOutcome.failed if not done else RunOutcome.succeeded
-        self.emit(RunFinished, outcome=outcome, summary=(
-            f"{len(done)}/{len(states)} parts merged"
-            + (f"; failed: {', '.join(t.part for t in failed)}" if failed else "")
-            + ("" if final.passed else f"; final gate: {len(final.errors)} error(s)")))
+        await self._finalize(states, contacts_before, prompt)

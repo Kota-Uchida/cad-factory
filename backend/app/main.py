@@ -20,10 +20,13 @@ from .models import (
     CONTRACT_VERSION,
     AgentControlResponse,
     AgentMessageRequest,
+    AgentSessionInfo,
+    AgentSessionList,
     AgentUndoRequest,
     AssemblyState,
     CheckpointInfo,
     CheckpointList,
+    ContinueRequest,
     CreateRunRequest,
     CreateRunResponse,
     ErrorResponse,
@@ -34,7 +37,7 @@ from .models import (
     PickRequest,
     ResetRequest,
 )
-from .models.events import RunMode
+from .models.events import AgentMessage, RunMode
 from .replay import initial_assembly, load_fixture
 from .runs import ModeNotAvailableError, RunBusyError, RunManager, RunNotFoundError
 from .vision.mock_intent import mock_intent
@@ -169,6 +172,46 @@ def create_app(settings: Settings | None = None) -> FastAPI:
               response_model=AgentControlResponse, responses=errors)
     async def agent_stop(run_id: str, agent_id: str):
         return _control(run_id, agent_id, "stop", lambda: orch.human_stop(agent_id))
+
+    @app.get("/api/agents", response_model=AgentSessionList, responses=errors)
+    def agent_sessions() -> AgentSessionList:
+        """Finished agents whose conversation can be continued."""
+        if orch is None:
+            raise HTTPException(501, "real agents not configured")
+        return AgentSessionList(agents=[AgentSessionInfo(**a) for a in orch.session_list()])
+
+    def _start_follow_up(agent_id: str, text: str) -> str:
+        return runs.start_task(lambda run_id: orch.continue_run(run_id, agent_id, text))
+
+    def _drain_follow_ups() -> None:
+        if orch is not None and orch.pending and runs.active_run_id is None:
+            agent_id, text = orch.pending.pop(0)
+            orch.log(f"starting queued follow-up for {agent_id}: {text}")
+            _start_follow_up(agent_id, text)
+
+    runs.on_idle = _drain_follow_ups
+
+    @app.post("/api/agents/{agent_id}/continue", response_model=AgentControlResponse,
+              responses=errors)
+    async def agent_continue(agent_id: str, req: ContinueRequest) -> AgentControlResponse:
+        """Send a finished agent a follow-up; it continues its own conversation in a new run
+        (queued until the current run ends, if one is active)."""
+        if orch is None or settings.llm_provider != "openai":
+            raise HTTPException(501, "follow-ups need real agents with LLM_PROVIDER=openai")
+        if agent_id not in orch.sessions:
+            raise HTTPException(404, f"no finished conversation for agent {agent_id}")
+        if runs.active_run_id is not None:
+            st = orch.workers.get(agent_id)
+            if st is not None and st.status in orch.ACTIVE:
+                raise HTTPException(409, f"{agent_id} is still working: use Message instead")
+            orch.pending.append((agent_id, req.text))
+            orch.emit(AgentMessage, agent_id=agent_id, part=orch.sessions[agent_id]["task"].part,
+                      action="continue", text=f"(queued) {req.text}")
+            return AgentControlResponse(agent_id=agent_id, action="continue",
+                                        detail="queued: continues when the current run finishes")
+        run_id = _start_follow_up(agent_id, req.text)
+        return AgentControlResponse(agent_id=agent_id, action="continue",
+                                    detail="follow-up run started", run_id=run_id)
 
     @app.post("/api/pick", response_model=FeatureRef, responses=errors)
     async def pick(req: PickRequest) -> FeatureRef:

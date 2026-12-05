@@ -278,7 +278,7 @@ class AgentMessage(EventBase):
     type: Literal["agent.message"] = "agent.message"
     agent_id: AgentId
     part: PartId
-    action: Literal["message", "undo", "stop"]
+    action: Literal["message", "undo", "stop", "continue"]
     text: str
 
 

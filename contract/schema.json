@@ -125,18 +125,32 @@
           "enum": [
             "message",
             "undo",
-            "stop"
+            "stop",
+            "continue"
           ],
           "type": "string"
         },
         "detail": {
           "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set when a follow-up run was started"
         }
       },
       "required": [
         "agent_id",
         "action",
-        "detail"
+        "detail",
+        "run_id"
       ],
       "title": "AgentControlResponse",
       "type": "object"
@@ -361,7 +375,8 @@
           "enum": [
             "message",
             "undo",
-            "stop"
+            "stop",
+            "continue"
           ],
           "type": "string"
         },
@@ -395,6 +410,47 @@
         "text"
       ],
       "title": "AgentMessageRequest",
+      "type": "object"
+    },
+    "AgentSessionInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "part": {
+          "type": "string"
+        },
+        "color": {
+          "type": "string"
+        },
+        "last_task": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_id",
+        "part",
+        "color",
+        "last_task"
+      ],
+      "title": "AgentSessionInfo",
+      "type": "object"
+    },
+    "AgentSessionList": {
+      "additionalProperties": false,
+      "properties": {
+        "agents": {
+          "items": {
+            "$ref": "#/$defs/AgentSessionInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "agents"
+      ],
+      "title": "AgentSessionList",
       "type": "object"
     },
     "AgentStatus": {
@@ -1232,6 +1288,21 @@
       ],
       "title": "ConflictType",
       "type": "string"
+    },
+    "ContinueRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "description": "Follow-up instruction for a finished agent",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "ContinueRequest",
+      "type": "object"
     },
     "CreateRunRequest": {
       "additionalProperties": false,
@@ -2375,6 +2446,12 @@
     "agent_control_response": {
       "$ref": "#/$defs/AgentControlResponse"
     },
+    "agent_session_list": {
+      "$ref": "#/$defs/AgentSessionList"
+    },
+    "continue_request": {
+      "$ref": "#/$defs/ContinueRequest"
+    },
     "checkpoint_list": {
       "$ref": "#/$defs/CheckpointList"
     },
@@ -2416,6 +2493,8 @@
     "agent_message_request",
     "agent_undo_request",
     "agent_control_response",
+    "agent_session_list",
+    "continue_request",
     "checkpoint_list",
     "reset_request",
     "create_run_request",

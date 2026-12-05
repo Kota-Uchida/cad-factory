@@ -47,9 +47,23 @@ class RunManager:
         self._task.add_done_callback(lambda _: self._clear(run_id))
         return run_id
 
+    def start_task(self, make_coro: Callable[[str], Awaitable[None]]) -> str:
+        """Start any run coroutine (e.g. a follow-up) under the one-run-at-a-time rule."""
+        if self._task is not None and not self._task.done():
+            raise RunBusyError(f"run {self.active_run_id} is still active")
+        run_id = f"r_{secrets.token_hex(3)}"
+        self.active_run_id = run_id
+        self._task = asyncio.create_task(make_coro(run_id))
+        self._task.add_done_callback(lambda _: self._clear(run_id))
+        return run_id
+
+    on_idle: Callable[[], None] | None = None
+
     def _clear(self, run_id: str) -> None:
         if self.active_run_id == run_id:
             self.active_run_id = None
+            if self.on_idle:
+                asyncio.get_running_loop().call_soon(self.on_idle)
 
     async def cancel(self, run_id: str) -> None:
         if run_id != self.active_run_id or self._task is None:

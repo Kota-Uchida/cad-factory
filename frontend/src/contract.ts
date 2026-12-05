@@ -109,6 +109,8 @@ export interface CadFactoryContract {
   agent_message_request: AgentMessageRequest;
   agent_undo_request: AgentUndoRequest;
   agent_control_response: AgentControlResponse;
+  agent_session_list: AgentSessionList;
+  continue_request: ContinueRequest;
   checkpoint_list: CheckpointList;
   reset_request: ResetRequest;
   create_run_request: CreateRunRequest;
@@ -615,7 +617,7 @@ export interface AgentMessage {
    * snake_case part ID without double underscores (DESIGN §7.5)
    */
   part: string;
-  action: "message" | "undo" | "stop";
+  action: "message" | "undo" | "stop" | "continue";
   text: string;
 }
 /**
@@ -682,8 +684,39 @@ export interface AgentUndoRequest {
  */
 export interface AgentControlResponse {
   agent_id: string;
-  action: "message" | "undo" | "stop";
+  action: "message" | "undo" | "stop" | "continue";
   detail: string;
+  /**
+   * Set when a follow-up run was started
+   */
+  run_id: string | null;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentSessionList".
+ */
+export interface AgentSessionList {
+  agents: AgentSessionInfo[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentSessionInfo".
+ */
+export interface AgentSessionInfo {
+  agent_id: string;
+  part: string;
+  color: string;
+  last_task: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ContinueRequest".
+ */
+export interface ContinueRequest {
+  /**
+   * Follow-up instruction for a finished agent
+   */
+  text: string;
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
