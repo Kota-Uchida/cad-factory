@@ -1,0 +1,299 @@
+"""Verification gate (DESIGN §6): exact OCCT checks on built parts.
+
+Checks, in order: build errors → pairwise solid clash → keep-outs → tool access →
+interface contracts. ``verify`` returns a ``GateResult`` whose ``conflicts`` are contract
+``Conflict`` models, ready to be sent as a ``gate.report`` event.
+
+Rules worth knowing:
+- Contact is not a clash: parts may touch (e.g. on a mating plane); only an overlap volume
+  above ``MIN_OVERLAP_MM3`` counts.
+- Broad phase: bounding boxes (inflated by ``BBOX_MARGIN_MM``) skip far pairs.
+- Yielder for a clash (DESIGN §5.2.5): owner of a locked interface keeps its geometry >
+  earlier claim (``priority``) > the part whose overlap is the smaller fraction of its own
+  volume yields (cheaper change).
+- A tool clearance blocked by another part is an error; blocked by the screw's own part it is
+  a warning (the agent should add an access hole, but the parts don't interfere).
+- When ``RUNOUT_ENABLED``, runout finds the colliding pairs on meshes; OCCT then computes the
+  exact volume, centroid and clash mesh for those pairs only (same report either way).
+"""
+
+from __future__ import annotations
+
+import itertools
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from build123d import Box, Cylinder, Pos, Shape
+
+from ..models.common import BBox
+from ..models.events import Conflict, ConflictType, GateScope, Severity
+from .gltf import export_glb
+from .runner import PartBuild, PartGeometry, load_geometry
+
+MIN_OVERLAP_MM3 = 0.01
+BBOX_MARGIN_MM = 0.01
+PROBE_FRACTION = 0.4  # contract hole probe radius as a fraction of the nominal thread Ø
+NOMINAL_D = {"M2": 2.0, "M2.5": 2.5, "M3": 3.0, "M4": 4.0}
+
+AssetUrl = Callable[[Path], str | None]
+
+
+@dataclass
+class GateResult:
+    passed: bool
+    parts: list[str]
+    conflicts: list[Conflict]
+    engine: str
+    duration_ms: float
+    scope: GateScope = GateScope.integration
+    neighbours: list[tuple[str, str, float]] = field(default_factory=list)
+
+    @property
+    def errors(self) -> list[Conflict]:
+        return [c for c in self.conflicts if c.severity is Severity.error]
+
+
+# ----------------------------------------------------------------------------- helpers
+
+
+def _bbox(shape: Shape, margin: float = 0.0) -> BBox:
+    b = shape.bounding_box()
+    return BBox(min=[b.min.X - margin, b.min.Y - margin, b.min.Z - margin],
+                max=[b.max.X + margin, b.max.Y + margin, b.max.Z + margin])
+
+
+def _bboxes_overlap(a: Shape, b: Shape, margin: float = BBOX_MARGIN_MM) -> bool:
+    ba, bb = a.bounding_box(), b.bounding_box()
+    return (ba.min.X - margin <= bb.max.X and bb.min.X - margin <= ba.max.X
+            and ba.min.Y - margin <= bb.max.Y and bb.min.Y - margin <= ba.max.Y
+            and ba.min.Z - margin <= bb.max.Z and bb.min.Z - margin <= ba.max.Z)
+
+
+def _intersection(a: Shape, b: Shape) -> tuple[Shape | None, float]:
+    """Exact common volume of two shapes (None, 0) if they don't overlap."""
+    if not _bboxes_overlap(a, b):
+        return None, 0.0
+    common = a & b
+    vol = common.volume if common is not None else 0.0
+    return (common, vol) if vol > MIN_OVERLAP_MM3 else (None, 0.0)
+
+
+def _centroid(shape: Shape) -> list[float]:
+    c = shape.center()
+    return [round(c.X, 3), round(c.Y, 3), round(c.Z, 3)]
+
+
+def _box_from_minmax(lo, hi) -> Shape:
+    size = [hi[i] - lo[i] for i in range(3)]
+    return Pos(*[(lo[i] + hi[i]) / 2 for i in range(3)]) * Box(*size)
+
+
+def _locked_owner_parts(spec: dict) -> set[str]:
+    return {i["owner"] for i in spec.get("interfaces", {}).values() if i.get("locked")}
+
+
+# ----------------------------------------------------------------------------- checks
+
+
+def _build_errors(builds: dict[str, PartBuild]) -> list[Conflict]:
+    out = []
+    for part, b in sorted(builds.items()):
+        if b.ok:
+            continue
+        err = b.error or {}
+        tb_tail = "\n".join((err.get("traceback") or "").strip().splitlines()[-6:])
+        msg = f"{part} failed to build ({err.get('kind', '?')}): {err.get('message', '')}"
+        out.append(Conflict(
+            id=f"build_error:{part}", type=ConflictType.build_error, severity=Severity.error,
+            part_a=part, message=msg + (f"\n{tb_tail}" if tb_tail else ""),
+        ))
+    return out
+
+
+def _pick_yielder(a: str, b: str, vol: float, geoms: dict[str, PartGeometry], spec: dict,
+                  priority: list[str]) -> tuple[str | None, bool]:
+    locked = _locked_owner_parts(spec)
+    if (a in locked) != (b in locked):
+        return (b if a in locked else a), True
+    if a in locked and b in locked:
+        return None, False  # two locked interface owners: a human decides
+    rank = {p: i for i, p in enumerate(priority)}
+    if a in rank and b in rank and rank[a] != rank[b]:
+        return (b if rank[a] < rank[b] else a), True
+    frac_a = vol / max(geoms[a].solid.volume, 1e-9)
+    frac_b = vol / max(geoms[b].solid.volume, 1e-9)
+    return (a if frac_a <= frac_b else b), True
+
+
+def _clashes(pairs: list[tuple[str, str]], geoms: dict[str, PartGeometry], spec: dict,
+             priority: list[str], out_dir: Path, asset_url: AssetUrl) -> list[Conflict]:
+    out = []
+    for a, b in pairs:
+        common, vol = _intersection(geoms[a].solid, geoms[b].solid)
+        if common is None:
+            continue
+        path = export_glb({f"clash__{a}__{b}": common}, out_dir / f"clash__{a}__{b}.glb")
+        yielder, auto = _pick_yielder(a, b, vol, geoms, spec, priority)
+        out.append(Conflict(
+            id=f"solid_clash:{a}:{b}", type=ConflictType.solid_clash, severity=Severity.error,
+            part_a=a, part_b=b, message=f"{a} and {b} overlap by {vol:.1f} mm³",
+            volume_mm3=round(vol, 3), centroid=_centroid(common), bbox=_bbox(common),
+            clash_mesh_url=asset_url(path), auto_resolvable=auto, suggested_yielder=yielder,
+        ))
+    return out
+
+
+def _keepouts(geoms: dict[str, PartGeometry], spec: dict) -> list[Conflict]:
+    zones: list[tuple[str, str, Shape, Severity, str]] = []  # (id, owner, shape, sev, reason)
+    for ko_id, note in sorted(spec.get("keepouts", {}).items()):
+        sev = Severity.error if note.get("severity", "hard") == "hard" else Severity.warning
+        for i, box in enumerate(note.get("geometry", {}).get("boxes", [])):
+            zones.append((f"{ko_id}[{i}]", note.get("owner", ""),
+                          _box_from_minmax(box["min"], box["max"]), sev,
+                          note.get("reason", "")))
+    for part, g in sorted(geoms.items()):
+        for i, k in enumerate(g.keepouts):
+            zones.append((f"{part}.keepout_{i}", part, k, Severity.error, ""))
+
+    out = []
+    for zone_id, owner, zone, sev, reason in zones:
+        for part, g in sorted(geoms.items()):
+            if part == owner:
+                continue
+            common, vol = _intersection(g.solid, zone)
+            if common is None:
+                continue
+            out.append(Conflict(
+                id=f"keepout_violation:{part}:{zone_id}", type=ConflictType.keepout_violation,
+                severity=sev, part_a=part, part_b=owner or None,
+                message=f"{part} enters keep-out {zone_id} by {vol:.1f} mm³"
+                        + (f" ({reason})" if reason else ""),
+                volume_mm3=round(vol, 3), centroid=_centroid(common), bbox=_bbox(common),
+                auto_resolvable=True, suggested_yielder=part,
+            ))
+    return out
+
+
+def _tool_access(geoms: dict[str, PartGeometry]) -> list[Conflict]:
+    out = []
+    for owner, g in sorted(geoms.items()):
+        for i, clearance in enumerate(g.tool_clearances):
+            for blocker, h in sorted(geoms.items()):
+                common, vol = _intersection(h.solid, clearance)
+                if common is None:
+                    continue
+                own = blocker == owner
+                out.append(Conflict(
+                    id=f"tool_access_blocked:{owner}.tool_clearance_{i}:{blocker}",
+                    type=ConflictType.tool_access_blocked,
+                    severity=Severity.warning if own else Severity.error,
+                    part_a=blocker, part_b=owner,
+                    message=(f"{blocker} blocks screwdriver access to {owner} screw #{i} "
+                             f"({vol:.1f} mm³ inside the driver cylinder)"),
+                    volume_mm3=round(vol, 3), centroid=_centroid(common), bbox=_bbox(common),
+                    auto_resolvable=False, suggested_yielder=blocker,
+                ))
+    return out
+
+
+def _contracts(geoms: dict[str, PartGeometry], spec: dict) -> list[Conflict]:
+    """Hole probe: the owner must have a hole at each contract position, and a dependent
+    sitting on the plane must not cover it."""
+    out = []
+    for if_id, note in sorted(spec.get("interfaces", {}).items()):
+        geo = note.get("geometry", {})
+        plane_z = geo.get("plane_z_mm")
+        if plane_z is None:
+            continue
+        owner = note.get("owner")
+        for k, hole in enumerate(geo.get("holes", [])):
+            r = NOMINAL_D.get(hole.get("thread", "M3"), 3.0) * PROBE_FRACTION / 2
+            depth = float(hole.get("depth", 5))
+            x, y = hole["x"], hole["y"]
+            checks = []
+            if owner in geoms:  # probe inside the owner's material, below the plane
+                h = max(depth - 0.4, 0.2)
+                checks.append((owner, Pos(x, y, plane_z - 0.2 - h / 2) * Cylinder(r, h),
+                               "has no hole"))
+            for dep in note.get("dependents", []):
+                if dep in geoms:  # probe just above the plane, through the dependent's base
+                    checks.append((dep, Pos(x, y, plane_z + 1.7) * Cylinder(r, 3.0),
+                                   "covers the hole"))
+            for part, probe, what in checks:
+                common, vol = _intersection(geoms[part].solid, probe)
+                if common is None or vol < 0.01 * probe.volume:
+                    continue
+                out.append(Conflict(
+                    id=f"contract_mismatch:{part}:{if_id}[{k}]",
+                    type=ConflictType.contract_mismatch, severity=Severity.error,
+                    part_a=part, part_b=owner if part != owner else None,
+                    message=(f"{part} {what} at {if_id} hole #{k} ({x}, {y}) "
+                             f"— interface rev {note.get('rev', '?')}"),
+                    centroid=[float(x), float(y), float(plane_z)], bbox=_bbox(probe),
+                    auto_resolvable=True, suggested_yielder=part,
+                ))
+    return out
+
+
+def _candidate_pairs(geoms: dict[str, PartGeometry], use_runout: bool) -> tuple[list, str]:
+    parts = sorted(geoms)
+    pairs = [(a, b) for a, b in itertools.combinations(parts, 2)
+             if _bboxes_overlap(geoms[a].solid, geoms[b].solid)]
+    if use_runout and pairs:
+        from .runout_adapter import colliding_pairs
+
+        flagged = colliding_pairs({p: geoms[p].solid for p in parts})
+        if flagged is not None:
+            return [p for p in pairs if p in flagged], "runout"
+    return pairs, "occt"
+
+
+def neighbour_pairs(geoms: dict[str, PartGeometry], margin_mm: float) -> list[
+        tuple[str, str, float]]:
+    """Ghost-first proximity (DESIGN §5.2.3): pairs whose ghosts (or solids, if no ghost)
+    are closer than ``margin_mm``. Returns (a, b, distance_mm), distance 0 if overlapping."""
+    out = []
+    shapes = {p: (g.ghost or g.solid) for p, g in geoms.items()}
+    for a, b in itertools.combinations(sorted(shapes), 2):
+        if not _bboxes_overlap(shapes[a], shapes[b], margin=margin_mm):
+            continue
+        d = shapes[a].distance_to(shapes[b])
+        if d < margin_mm:
+            out.append((a, b, round(d, 3)))
+    return out
+
+
+# ----------------------------------------------------------------------------- entry point
+
+
+def verify(
+    builds: dict[str, PartBuild],
+    spec: dict,
+    out_dir: Path,
+    asset_url: AssetUrl = lambda p: None,
+    priority: list[str] | None = None,
+    scope: GateScope = GateScope.integration,
+    use_runout: bool = False,
+    neighbour_margin_mm: float | None = None,
+) -> GateResult:
+    """Run the gate on a set of part builds. ``spec`` is the dict from ``load_spec``."""
+    t0 = time.perf_counter()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    geoms = {p: load_geometry(b) for p, b in builds.items() if b.ok}
+
+    conflicts = _build_errors(builds)
+    pairs, engine = _candidate_pairs(geoms, use_runout)
+    conflicts += _clashes(pairs, geoms, spec, priority or [], out_dir, asset_url)
+    conflicts += _keepouts(geoms, spec)
+    conflicts += _tool_access(geoms)
+    conflicts += _contracts(geoms, spec)
+    neighbours = neighbour_pairs(geoms, neighbour_margin_mm) if neighbour_margin_mm else []
+
+    return GateResult(
+        passed=not any(c.severity is Severity.error for c in conflicts),
+        parts=sorted(builds), conflicts=conflicts, engine=engine,
+        duration_ms=round((time.perf_counter() - t0) * 1000, 1), scope=scope,
+        neighbours=neighbours,
+    )

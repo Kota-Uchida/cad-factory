@@ -125,6 +125,13 @@ the region from raycast hits. 20 backend tests. Walkthrough for FE: `contract/RE
 pass; screw clearance blocked by a plate → `tool_access_blocked`; spec diff reports changed
 fields and affected parts. Optional: the same clash test passes with runout when installed.
 
+**Status (done 2026-12-05):** all accept checks pass (`tests/test_verifier.py`,
+`test_runner.py`, `test_spec_store.py`; 45 tests + 1 runout test, which passes with
+`--extra runout`). Also covered: keep-out violation, contract mismatch after a spec change
+(the demo's step 6), locked-owner yielder, build errors/timeouts reported verbatim,
+cache invalidation on spec change, neighbour pairs from ghosts. Parts build in our own
+subprocess harness, not `agentcad run` (DESIGN §2). Chassis build ≈ 3 s cold, 0 s cached.
+
 ## M2 — Design repo, worktrees, guard (P0, BE)
 - `vcs/git_manager.py`: init design repo from template, create/remove worktrees, merge to
   integration branch, checkpoints with tags, revert-by-new-commit.

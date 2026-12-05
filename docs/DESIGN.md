@@ -41,7 +41,7 @@ supervision so the design never collapses."**
 | Topic | Decision | Reason |
 |---|---|---|
 | CAD kernel | **build123d** (Python, OCCT) | Text source → Git diff/merge/worktrees; headless; STEP/GLB export; most agent-CAD prior art uses it. |
-| CAD tooling | **agentcad** as library/CLI (run, inspect, measure, render, export; JSON stdout) | Already agent-shaped; saves building our own runner. Wrap it behind `cad_runner.py` so it is swappable. |
+| CAD tooling | Parts are built by our own subprocess harness (`app/cad/runner.py` + `child.py`); **agentcad** is used for headless render (and later inspect/measure) | `agentcad run` expects its own project layout and `show_object()`, while our part contract is `build(spec) -> dict` with ghost/keepouts/clearances; a 100-line harness gives timeouts, verbatim errors and a content-addressed cache. Decided in M1 (2026-12-05). |
 | Geometry gate | **OCCT boolean checks** (baseline, always on) + **runout** (optional, `RUNOUT_ENABLED`) | OCCT works on exact B-rep solids, needs no GPU and keeps tests deterministic. runout (Warp GPU, CPU fallback) adds fast clearance/overlap on meshes and clash STL export; verified in WSL on 2026-12-05 (see §12.2). Tests never depend on runout. |
 | Agent runtime | **Claude Agent SDK (Python)** for orchestrator and workers | Native tools, hooks, sub-processes; lets us enforce guardrails with PreToolUse hooks (the same mechanism gstack's guard uses). |
 | Shared memory | **Markdown notes in `workspace/spec/`** (YAML frontmatter + `[[wikilinks]]`) as the source of truth, written only by our Python `SpecStore`; workers read them through plain `read_spec` / `search_spec` tools | Files stay authoritative and diffable in Git. gbrain (indexing + MCP search) was considered and **deferred** for time; the note format stays gbrain-compatible so it can be added later. |
@@ -205,24 +205,31 @@ actually meet:
 
 ## 6. Verification gate
 
-`verifier.verify(assembly) -> Report`. Checks, in order:
+`verifier.verify(builds, spec, out_dir) -> GateResult` (`app/cad/verifier.py`). Input is the
+runner's per-part builds (exact B-rep, re-imported from `.brep`); output conflicts are the
+contract `Conflict` model, ready for a `gate.report` event. Checks, in order:
 
 | Check | Engine | Failure type |
 |---|---|---|
-| Build succeeds, solids valid | build123d / agentcad | `build_error` |
+| Build succeeds, solids valid (OCCT `is_valid`, ≥ 1 solid) | runner subprocess | `build_error` |
 | Pairwise solid overlap > 0.01 mm³ | OCCT boolean (fallback) / runout | `solid_clash` |
-| Solid ∩ hard keep-out | OCCT / runout | `keepout_violation` |
+| Solid ∩ keep-out (spec `keepouts/` boxes + part-returned keep-outs; owner exempt) | OCCT | `keepout_violation` (hard = error, soft = warning) |
 | Clearance below `default_clearance_mm` on non-mated pairs | runout (P1) | `clearance` (warning) |
-| Tool clearance ∩ any other solid | OCCT / runout | `tool_access_blocked` |
+| Tool clearance ∩ any solid | OCCT | `tool_access_blocked` (other part = error, own part = warning) |
 | Wall thickness < `min_wall_mm` | runout `wall` (P2) | `thin_wall` (warning) |
-| Interface conformance (hole positions match contract) | custom probe | `contract_mismatch` |
+| Interface conformance: owner has a hole at each contract position; a dependent does not cover it | OCCT probe cylinder (0.4 × thread Ø) | `contract_mismatch` |
 
-Pairs that share an interface contract are allowed to touch at the mating plane (contact is
-not a clash; overlap volume is). Broad phase uses bounding-box overlap to skip far pairs.
+Contact is never a clash, only overlap volume is, so parts on a mating plane pass without
+special-casing. Broad phase uses bounding-box overlap to skip far pairs. With
+`RUNOUT_ENABLED`, runout picks the colliding pairs on meshes (penetration > 0.1 mm) and OCCT
+computes the exact volume, centroid and clash mesh for those only, so the report is identical.
+`clearance` and `thin_wall` are not implemented (P1/P2). The same module provides
+`neighbour_pairs(geoms, margin)` for the ghost-first proximity pass (§5.2.3).
 
 Each conflict carries `type, part_a, part_b, volume_mm3, centroid, bbox, clash_mesh_url,
-auto_resolvable, suggested_yielder`. The report is stored in `build/report.json` and pushed to
-the UI.
+auto_resolvable, suggested_yielder`. The yielder follows §5.2.5; two locked-interface owners
+clashing → no yielder, `auto_resolvable = false` (a human decides). The report is pushed to
+the UI as `gate.report`.
 
 `tool_access_blocked` and unresolved clashes produce **Proposal Cards**: an LLM-drafted
 set of 2–3 concrete options (e.g. "Ø8 access hole in side_cover" vs "move holes −10 mm in X"),
