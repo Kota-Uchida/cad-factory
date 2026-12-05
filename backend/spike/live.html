@@ -671,7 +671,16 @@ $('resizer').onpointerdown = (e) => {
 };
 
 // ================================================================ events
+const PAGE_OPENED = Date.now();
+function dropStaleRun() {   // replayed history of a finished run: start with a clean page
+  liveEvents.length = 0; liveRunId = null; runInfo = null; graphSel = null; $('detail').style.display = 'none';
+  for (const w of work.values()) { if (w.current) workRoot.remove(w.current); if (w.ghost) workRoot.remove(w.ghost); }
+  work.clear(); for (const b of basePart.values()) b.visible = true; for (const h of focusBoxes.values()) overlay.remove(h); focusBoxes.clear(); clearClash();
+  agents.clear(); thoughts.clear(); tools.clear(); code.clear(); selected = null;
+  renderCards(); renderCode(); renderGraph(); $('gate').innerHTML = 'gate: –'; setStatus('idle'); $('attention').innerHTML = '';
+}
 async function onEvent(e) {
+  if (e.type === 'run.finished' && Date.parse(e.ts) < PAGE_OPENED - 1000) { dropStaleRun(); return; }
   if (e.run_id) { if (e.run_id !== liveRunId) { liveRunId = e.run_id; liveEvents.length = 0; if (shownRun === 'live') { graphSel = null; $('detail').style.display = 'none'; } }
     liveEvents.push(e); if (shownRun === 'live' && !(e.type === 'agent.thought' && !e.done) && !(e.type === 'agent.code' && e.status === 'typing')) scheduleGraph(); }
   switch (e.type) {
@@ -822,6 +831,7 @@ function renderRefs() {
   $('refs').querySelectorAll('.x').forEach((x) => (x.onclick = () => { const id = x.dataset.id; $('prompt').value = $('prompt').value.replace(new RegExp(`\\[${id}[^\\]]*\\]\\s?`, 'g'), ''); refs.delete(id); renderRefs(); }));
 }
 async function openChatAt(h) {
+  $('tip').style.display = 'none';
   const ref = await fetchRef(h); if (!ref) return;
   if (!chat) { chat = { items: [] }; clearPick(); }
   if (chat.items.some((it) => it.ref.ref_id === ref.ref_id)) return;
@@ -890,6 +900,7 @@ renderer.domElement.addEventListener('pointermove', (ev) => {
     setHover(null); clearTimeout(pickTimer); pickTimer = setTimeout(() => pickAt(h), 90); tipPick(); return;
   }
   if (pickHover && !chat) { clearPick(); pickHover = null; }
+  if (chat) { $('tip').style.display = 'none'; setHover(null); return; }   // keep the chat box readable
   if (!h?.part) { $('tip').style.display = 'none'; setHover(null); return; }
   setHover(h.mesh);
   const info = partInfo.get(h.part); const agent = [...agents.values()].find((a) => a.part === h.part && ACTIVE.includes(a.status));
