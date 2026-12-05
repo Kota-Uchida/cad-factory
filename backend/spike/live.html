@@ -63,6 +63,14 @@
     .ref b { font-family: ui-monospace, monospace; color:#fdba74; white-space:nowrap; }
     .ref span { color:#e7e5e4; flex:1; } .ref .x { cursor:pointer; color:#a8a29e; }
     canvas.picking { cursor: crosshair; }
+    #chat { position:absolute; display:none; z-index:15; width:320px; background:rgba(20,22,28,.97);
+            border:1px solid #ea580c; border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,.45); }
+    #chat .hd { padding:7px 10px; border-bottom:1px solid #3f3f46; font-size:12px; }
+    #chat .hd b { font-family: ui-monospace, monospace; color:#fdba74; }
+    #chat .hd .lab { color:#d6d3d1; margin-top:2px; }
+    #chat textarea { width:100%; height:62px; border:0; border-radius:0 0 10px 10px; background:transparent; outline:none; }
+    #chat .ft { display:flex; justify-content:space-between; align-items:center; padding:0 10px 8px; font-size:11px; color:#a8a29e; }
+    #chat:before { content:''; position:absolute; left:-7px; top:14px; border:7px solid transparent; border-left:0; border-right-color:#ea580c; }
     #tip { position:fixed; pointer-events:none; display:none; z-index:20; background:rgba(16,18,22,.95);
            border:1px solid #475569; border-radius:6px; padding:6px 9px; font-size:12px; line-height:1.4; }
     #tip b { font-family: ui-monospace, monospace; font-size:13px; }
@@ -101,6 +109,9 @@
     <div id="agents"></div>
   </aside>
   <main><div id="gate" class="muted">gate: –</div>
+    <div id="chat"><div class="hd"><b id="chat-title"></b><div class="lab" id="chat-label"></div></div>
+      <textarea id="chat-text" placeholder="What should change here?  (Enter = run, Shift+Enter = newline, Esc = close)"></textarea>
+      <div class="ft"><span>the request is about this place</span><button id="chat-send">Run ↵</button></div></div>
     <div id="code"><div class="hd"><b id="code-title">code</b>
       <span><button class="ghost" id="code-mode">diff</button> <button class="ghost" id="code-close">×</button></span></div>
       <pre id="code-body"></pre></div></main>
@@ -363,7 +374,7 @@ function setPickMode(on) {
   if (!on) { clearPickHighlight(); pickHover = null; }
 }
 document.getElementById('pickbtn').onclick = () => setPickMode(!pickMode);
-addEventListener('keydown', (e) => { if (e.key === 'Escape') setPickMode(false); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') { setPickMode(false); closeChat(); } });
 function clearPickHighlight() { while (pickRoot.children.length) pickRoot.remove(pickRoot.children[0]); }
 async function showPickHighlight(ref) {
   clearPickHighlight(); if (!ref.highlight_url) return;
@@ -401,6 +412,63 @@ function renderRefs() {
   }));
 }
 
+// ---------------------------------------------------------------- anchored chat (C or Ctrl+click)
+let chat = null;                               // {ref, pin: Object3D, point: Vector3}
+const pinMat = new THREE.MeshBasicMaterial({ color: 0xea580c, depthTest: false });
+async function openChatAt(h) {
+  const r = await fetch('/api/pick', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ part: h.part, point: h.point.toArray(), normal: null }) });
+  if (!r.ok) { logLine(`pick failed: ${(await r.json()).detail}`, 'error'); return; }
+  const ref = await r.json();
+  closeChat();
+  const pin = new THREE.Mesh(new THREE.SphereGeometry(2.2, 16, 10), pinMat);
+  pin.position.copy(h.point); pin.renderOrder = 13; overlay.add(pin);
+  chat = { ref, pin, point: h.point.clone() };
+  await showPickHighlight(ref);
+  document.getElementById('chat-title').textContent = ref.title;
+  document.getElementById('chat-label').textContent = ref.label;
+  const box = document.getElementById('chat'); box.style.display = 'block';
+  placeChat(); const ta = document.getElementById('chat-text'); ta.value = ''; ta.focus();
+}
+function closeChat() {
+  if (!chat) return; overlay.remove(chat.pin); chat = null;
+  document.getElementById('chat').style.display = 'none';
+  if (!pickMode) clearPickHighlight();
+}
+function placeChat() {                         // keep the box next to its 3D point
+  if (!chat) return;
+  const v = chat.point.clone().project(camera); const box = document.getElementById('chat');
+  const w = main.clientWidth, hgt = main.clientHeight;
+  const x = (v.x + 1) / 2 * w, y = (1 - v.y) / 2 * hgt;
+  const behind = v.z > 1;
+  box.style.visibility = behind ? 'hidden' : 'visible';
+  box.style.left = Math.min(x + 16, w - 330) + 'px'; box.style.top = Math.max(8, Math.min(y - 20, hgt - 150)) + 'px';
+}
+async function sendChat() {
+  if (!chat) return; const text = document.getElementById('chat-text').value.trim(); if (!text) return;
+  const ref = chat.ref;
+  const prompt = `[${ref.ref_id} ${ref.title}] ${text}`;
+  document.getElementById('prompt').value = prompt;   // visible record of what was asked
+  closeChat();
+  const r = await fetch('/api/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt, mode: document.getElementById('mode').value, references: [ref] }) });
+  const body = await r.json();
+  if (!r.ok) logLine(`error ${r.status}: ${body.detail}`, 'error');
+  else { document.getElementById('go').disabled = true; logLine(`💬 ${prompt}`); }
+}
+document.getElementById('chat-send').onclick = sendChat;
+document.getElementById('chat-text').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
+  if (e.key === 'Escape') { e.preventDefault(); closeChat(); }
+  e.stopPropagation();                          // typing 'c' here must not reopen the box
+});
+let lastHit = null;
+addEventListener('keydown', (e) => {
+  const typing = ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement?.tagName);
+  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if ((e.key === 'c' || e.key === 'C') && lastHit?.part) { e.preventDefault(); openChatAt(lastHit); }
+});
+
 // ---------------------------------------------------------------- hover + click to name parts
 const ray = new THREE.Raycaster(); const ptr = new THREE.Vector2();
 let hovered = null; let downAt = null;
@@ -421,7 +489,7 @@ function setHover(mesh) {
 }
 let pickTimer = null;
 renderer.domElement.addEventListener('pointermove', (ev) => {
-  const tip = document.getElementById('tip'); const h = pick(ev); lastEv = ev;
+  const tip = document.getElementById('tip'); const h = pick(ev); lastEv = ev; lastHit = h;
   if (pickMode || ev.altKey) {
     if (!h || !h.part) { tip.style.display = 'none'; clearPickHighlight(); pickHover = null; return; }
     setHover(null); clearTimeout(pickTimer);
@@ -436,7 +504,7 @@ renderer.domElement.addEventListener('pointermove', (ev) => {
   tip.innerHTML = `<b>${h.part}</b>` +
     (agent ? `<div style="color:${agent.color}">being edited by ${agent.agent_id} (${agent.status})</div>` : '') +
     (info ? `<div class="muted">owner ${info.owner} · ${size}${info.mass_g ? ' · ' + Math.round(info.mass_g) + ' g' : ''}</div>` : '') +
-    `<div class="muted">at (${h.point.toArray().map((v) => Math.round(v)).join(', ')}) mm · click to add to prompt</div>`;
+    `<div class="muted">at (${h.point.toArray().map((v) => Math.round(v)).join(', ')}) mm · click: add name · <b>C</b> / Ctrl+click: ask about this spot</div>`;
   tip.style.display = 'block'; tip.style.left = ev.clientX + 14 + 'px'; tip.style.top = ev.clientY + 14 + 'px';
 });
 renderer.domElement.addEventListener('pointerleave', () => { document.getElementById('tip').style.display = 'none'; setHover(null); });
@@ -444,6 +512,7 @@ renderer.domElement.addEventListener('pointerdown', (ev) => (downAt = [ev.client
 renderer.domElement.addEventListener('pointerup', (ev) => {   // a click, not an orbit drag
   if (!downAt || Math.hypot(ev.clientX - downAt[0], ev.clientY - downAt[1]) > 4) return;
   const h = pick(ev); if (!h?.part) return;
+  if (ev.ctrlKey || ev.metaKey) { openChatAt(h); return; }
   if (pickMode || ev.altKey) {
     fetch('/api/pick', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ part: h.part, point: h.point.toArray(), normal: null }) })
@@ -453,7 +522,7 @@ renderer.domElement.addEventListener('pointerup', (ev) => {   // a click, not an
 
 function resize() { const w = main.clientWidth, h = main.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
-renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+renderer.setAnimationLoop(() => { controls.update(); placeChat(); renderer.render(scene, camera); });
 </script>
 </body>
 </html>
