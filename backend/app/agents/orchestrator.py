@@ -50,6 +50,7 @@ from ..models.events import (
     AgentTool,
     AgentUpdate,
     AssemblyUpdated,
+    BriefUpdated,
     CheckpointCreated,
     CodeStatus,
     Focus,
@@ -60,6 +61,8 @@ from ..models.events import (
     PlanItem,
     PlanItemState,
     ProposalCreated,
+    ReviewRequired,
+    ReviewResolved,
     RunFinished,
     RunMode,
     RunOutcome,
@@ -69,6 +72,7 @@ from ..models.events import (
 )
 from ..spec.store import SpecStore
 from ..vcs.design_repo import DesignRepo
+from .brief import BRIEF_FIELDS, brief_note_text, brief_prompt_text, review
 from .guard import GuardPolicy, make_hook
 from .prompts import PLANNER_SCHEMA, PLANNER_SYSTEM, worker_system
 
@@ -157,6 +161,9 @@ class Orchestrator:
         # finished agents' conversations: agent_id -> {"task": Task, "response_id": str}
         self.sessions: dict[str, dict] = {}
         self.pending: list[tuple[str, str]] = []  # follow-ups queued during a run
+        self.brief_session: str | None = None  # brief chat conversation (OpenAI)
+        self.pending_review: dict | None = None
+        self._review_n = 0
         self.baseline_good: dict[str, PartBuild] = {}
         self._proposal_n = 0
 
@@ -254,7 +261,8 @@ class Orchestrator:
         return self.settings.llm_provider
 
     async def plan(self, prompt: str) -> tuple[str, list[Task]]:
-        user = f"Current assembly:\n{self.assembly_summary()}\n\nUser request:\n{prompt}"
+        user = (f"{brief_prompt_text(self.brief())}\n\nCurrent assembly:\n"
+                f"{self.assembly_summary()}\n\nUser request:\n{prompt}")
         if self.references_text():
             user += "\n\n" + self.references_text()
         data = None
@@ -605,6 +613,10 @@ class Orchestrator:
         if t.action == "edit" and cur.exists():
             lines += ["", ("This part exists. Modify it as requested and keep everything else "
                       "as it is. Current script:"), "```python", cur.read_text(), "```"]
+        if self.brief():
+            lines += ["", brief_prompt_text(self.brief()), ("Follow these principles in every "
+                      "design decision; if the task seems to contradict one, say so in your "
+                      "final message.")]
         if self.references_text(t.part):
             lines += ["", self.references_text(t.part), ("Find the code that creates each picked "
                       "feature (match position and size) and change exactly that.")]
@@ -683,6 +695,75 @@ class Orchestrator:
 
     # ------------------------------------------------------------------ follow-up runs
 
+    # ------------------------------------------------------------------ brief + review
+
+    def brief(self) -> dict | None:
+        notes = self.store.load()
+        if "brief" not in notes:
+            return None
+        fm = notes["brief"].frontmatter
+        return {k: fm.get(k) for k in BRIEF_FIELDS}
+
+    def brief_rev(self) -> int:
+        notes = self.store.load()
+        return notes["brief"].rev if "brief" in notes else 0
+
+    def write_brief(self, brief: dict, changes: list[str]) -> int:
+        rev = self.brief_rev() + 1
+        (self.ws / "spec" / "brief.md").write_text(brief_note_text(brief, rev), encoding="utf-8")
+        self.repo.commit(f"brief rev {rev}: {brief.get('product', '')}"
+                         + ("\n\n" + "\n".join(f"- {c}" for c in changes) if changes else ""),
+                         author="human", paths=["spec/brief.md"])
+        self.emit(BriefUpdated, run_id=None, rev=rev, product=brief.get("product", ""),
+                  changes=changes)
+        self.log(f"product brief rev {rev} confirmed" + (f": {'; '.join(changes)}" if changes
+                                                          else ""))
+        return rev
+
+    async def review_gate(self, request: str) -> str | None:
+        """Judge the request against the brief. Returns the request to execute, or None."""
+        if self.provider != "openai" or not self.brief():
+            return request
+        self.log("Design review: checking the request against the product brief…")
+        res = await review(self, request, self.references_text())
+        if res["verdict"] == "aligned":
+            self.log(f"Design review: aligned — {res['summary']}")
+            return request
+        self._review_n += 1
+        rid = f"rv{self._review_n}"
+        loop = asyncio.get_running_loop()
+        self.pending_review = {"id": rid, "res": res, "request": request,
+                               "future": loop.create_future()}
+        self.emit(ReviewRequired, review_id=rid, request=request, verdict=res["verdict"],
+                  summary=res["summary"], conflicts=res["conflicts"],
+                  alternatives=res["alternatives"])
+        self.log(f"Design review: {res['verdict']} — waiting for your decision", level="warning")
+        try:
+            decision, alt = await self.pending_review["future"]
+        finally:
+            self.pending_review = None
+        if decision == "alternative":
+            chosen = res["alternatives"][alt]["prompt"]
+        elif decision == "proceed":
+            names = ", ".join(c["principle_id"] for c in res["conflicts"]) or "the brief"
+            chosen = (f"{request}\n\n(The user reviewed the conflict with {names} and decided "
+                      "to proceed anyway. Do exactly what was asked.)")
+        else:
+            chosen = ""
+        self.emit(ReviewResolved, review_id=rid, decision=decision, prompt=chosen)
+        return chosen or None
+
+    def resolve_review(self, decision: str, alternative: int | None) -> str:
+        pr = self.pending_review
+        if pr is None:
+            raise RuntimeError("no design review is waiting")
+        if decision == "alternative":
+            alts = pr["res"]["alternatives"]
+            if alternative is None or not 0 <= alternative < len(alts):
+                raise ValueError(f"alternative must be 0..{len(alts) - 1}")
+        pr["future"].set_result((decision, alternative))
+        return decision
+
     def session_list(self) -> list[dict]:
         return [{"agent_id": a, "part": s["task"].part, "color": s["task"].color,
                  "last_task": s["task"].title} for a, s in self.sessions.items()]
@@ -702,6 +783,12 @@ class Orchestrator:
     async def _continue(self, agent_id: str, text: str) -> None:
         if not self.last_good:
             await self.build_baseline()
+        reviewed = await self.review_gate(text)
+        if reviewed is None:
+            self.emit(RunFinished, outcome=RunOutcome.cancelled,
+                      summary="Not modelled: stopped at the design review.")
+            return
+        text = reviewed
         sess = self.sessions[agent_id]
         prev: Task = sess["task"]
         task = Task(agent_id=prev.agent_id, part=prev.part,
@@ -852,6 +939,12 @@ class Orchestrator:
     async def _run(self, prompt: str) -> None:
         if not self.last_good:
             await self.build_baseline()
+        reviewed = await self.review_gate(prompt)
+        if reviewed is None:
+            self.emit(RunFinished, outcome=RunOutcome.cancelled,
+                      summary="Not modelled: stopped at the design review.")
+            return
+        prompt = reviewed
         self.emit(LogEvent, message=f"Planning: {prompt}")
         summary, tasks = await self.plan(prompt)
         if not tasks:

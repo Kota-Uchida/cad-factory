@@ -186,6 +186,13 @@ battery box with lid", all merged in 96 s with two gate-driven repairs.
 Not done yet: scripted mock agents through the real gate (the fixture replay is the
 backup), negotiation rounds between two active agents, worker budget limits.
 
+### Design intent (2026-12-05)
+Product brief + design review are in (DESIGN §5.4). Verified: the onboarding chat asked 3
+targeted questions, then drafted 6 principles; "add four 6 mm ventilation holes on top of the
+battery_box_lid" was flagged as a conflict with "P3 Protect electronics from rain and dust",
+with two alternatives (sealed heat spreader, splash-protected side vents); choosing one ran
+that instead.
+
 ## M4 — Viewer + monitoring UI (P0, FE)
 Developed against `contract/fixtures` from M0.5, then against the live backend.
 - Vite/R3F app: assembly GLB, orbit controls, Z-up, part picking.

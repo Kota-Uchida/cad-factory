@@ -24,6 +24,11 @@ from .models import (
     AgentSessionList,
     AgentUndoRequest,
     AssemblyState,
+    BriefChatRequest,
+    BriefChatResponse,
+    BriefConfirmRequest,
+    BriefDoc,
+    BriefState,
     CheckpointInfo,
     CheckpointList,
     ContinueRequest,
@@ -36,6 +41,7 @@ from .models import (
     IntentResponse,
     PickRequest,
     ResetRequest,
+    ReviewDecisionRequest,
 )
 from .models.events import AgentMessage, RunMode
 from .replay import initial_assembly, load_fixture
@@ -122,6 +128,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/runs", response_model=CreateRunResponse, status_code=202, responses=errors)
     async def create_run(req: CreateRunRequest) -> CreateRunResponse:  # needs the event loop
         mode = req.mode or (RunMode.mock if settings.mock_llm else RunMode.real)
+        if mode is RunMode.real and orch is not None and orch.brief() is None:
+            raise HTTPException(409, "No product brief yet: describe the product first "
+                                     "(POST /api/brief/chat, then /api/brief/confirm).")
         try:
             run_id = runs.start(mode, req.prompt, req.references)
         except RunBusyError as e:
@@ -172,6 +181,45 @@ def create_app(settings: Settings | None = None) -> FastAPI:
               response_model=AgentControlResponse, responses=errors)
     async def agent_stop(run_id: str, agent_id: str):
         return _control(run_id, agent_id, "stop", lambda: orch.human_stop(agent_id))
+
+    @app.get("/api/brief", response_model=BriefState, responses=errors)
+    def get_brief() -> BriefState:
+        if orch is None:
+            raise HTTPException(501, "real agents not configured")
+        b = orch.brief()
+        return BriefState(exists=b is not None, rev=orch.brief_rev(),
+                          brief=BriefDoc(**b) if b else None)
+
+    @app.post("/api/brief/chat", response_model=BriefChatResponse, responses=errors)
+    async def brief_chat(req: BriefChatRequest) -> BriefChatResponse:
+        """Onboarding / editing chat: the AI asks questions and drafts the brief."""
+        if orch is None or settings.llm_provider != "openai":
+            raise HTTPException(501, "the brief chat needs LLM_PROVIDER=openai")
+        from .agents.brief import interview
+
+        return BriefChatResponse(**await interview(orch, req.message, req.restart))
+
+    @app.post("/api/brief/confirm", response_model=BriefState, responses=errors)
+    async def brief_confirm(req: BriefConfirmRequest) -> BriefState:
+        if orch is None:
+            raise HTTPException(501, "real agents not configured")
+        orch.repo.ensure(REPO_DIR / "workspace_template")
+        rev = await asyncio.to_thread(orch.write_brief, req.brief.model_dump(), req.changes)
+        orch.brief_session = None
+        return BriefState(exists=True, rev=rev, brief=req.brief)
+
+    @app.post("/api/runs/{run_id}/review", response_model=AgentControlResponse, responses=errors)
+    async def review_decision(run_id: str, req: ReviewDecisionRequest) -> AgentControlResponse:
+        if orch is None or runs.active_run_id != run_id:
+            raise HTTPException(404, f"no active run {run_id}")
+        try:
+            orch.resolve_review(req.decision, req.alternative)
+        except RuntimeError as e:
+            raise HTTPException(409, str(e)) from e
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+        return AgentControlResponse(agent_id="reviewer", action="message",
+                                    detail=f"decision: {req.decision}", run_id=run_id)
 
     @app.get("/api/agents", response_model=AgentSessionList, responses=errors)
     def agent_sessions() -> AgentSessionList:

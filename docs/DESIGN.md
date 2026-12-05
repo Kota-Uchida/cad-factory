@@ -206,6 +206,25 @@ actually meet:
 
 ---
 
+### 5.4 Design intent: product brief and design review (decided 2026-12-05)
+The geometry gate can only check rules; it cannot tell whether a change *makes sense for the
+product* (an open vent is good for cooling but wrong for a robot driven in the rain). So the
+user and the AI first agree on the **product brief** — `spec/brief.md`: use case,
+environment, users, manufacturing, priorities and numbered, checkable **design principles**
+(P1, P2, …). It is the shared consensus every change is judged against.
+
+- **Onboarding:** real-mode runs are refused until a brief exists. The AI interviews the user
+  (≤ 3 questions per turn, with defaults), drafts the brief, and the user confirms it
+  (`POST /api/brief/chat`, `/api/brief/confirm`). Editing later uses the same chat; the draft
+  lists its changes. Each confirmation is a commit (`brief rev N`). The brief carries no
+  geometry, so it never invalidates the build cache.
+- **Design review:** before planning (and before follow-ups), the request is judged against
+  the brief. `aligned` → proceed; `conflict` / `unclear` → the run pauses with a
+  `review.required` event naming the principles and offering alternatives that keep the
+  user's goal. The human chooses an alternative, **proceeds anyway** (recorded as a
+  deliberate exception and passed to the agents), edits the brief, or cancels.
+- Planner and workers receive the brief in their prompts and follow its principles.
+
 ## 6. Verification gate
 
 `verifier.verify(builds, spec, out_dir) -> GateResult` (`app/cad/verifier.py`). Input is the

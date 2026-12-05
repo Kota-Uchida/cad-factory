@@ -85,6 +85,27 @@
     .acts button { padding:3px 8px; font-size:12px; background:#2c3038; }
     .acts button.stop { background:#7f1d1d; } .acts button:hover { filter:brightness(1.25); }
     .chip.human { background:#6d28d9; color:#ede9fe; }
+    #brief-modal { position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:40; display:none; align-items:center; justify-content:center; }
+    #brief-modal .win { width:min(1100px, 94vw); height:min(760px, 90vh); background:var(--panel); border:1px solid #475569;
+                        border-radius:12px; display:grid; grid-template-columns: 1fr 1fr; overflow:hidden; }
+    #brief-modal .col { display:flex; flex-direction:column; min-height:0; }
+    #brief-modal .col + .col { border-left:1px solid var(--line); }
+    #brief-modal h2 { font-size:15px; margin:0; padding:12px 14px; border-bottom:1px solid var(--line); }
+    #bm-chat { flex:1; overflow-y:auto; padding:10px 14px; }
+    .msg { margin:8px 0; padding:8px 10px; border-radius:8px; max-width:92%; white-space:pre-wrap; }
+    .msg.user { background:#1e3a8a; margin-left:auto; } .msg.ai { background:#2c3038; }
+    .msg .q { margin-top:6px; padding:5px 8px; background:#1d2027; border-radius:6px; cursor:pointer; font-size:12px; }
+    .msg .q:hover { background:#3b4250; }
+    #bm-input { padding:10px 14px; border-top:1px solid var(--line); }
+    #bm-draft { flex:1; overflow-y:auto; padding:10px 14px; font-size:13px; }
+    #bm-draft .k { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.05em; margin-top:10px; }
+    #bm-draft .pr { margin:6px 0; padding:6px 8px; border-left:3px solid #ea580c; background:#22252d; border-radius:4px; }
+    #bm-draft .pr .why { color:var(--muted); font-size:12px; } .chg { color:#fde68a; }
+    #bm-foot { padding:10px 14px; border-top:1px solid var(--line); display:flex; gap:8px; align-items:center; }
+    .review { border:1px solid #dc2626; background:rgba(127,29,29,.18); border-radius:8px; padding:9px 11px; margin-top:8px; }
+    .review b.t { color:#fca5a5; } .review .cf { margin:6px 0; font-size:12px; } .review .cf b { color:#fecaca; }
+    .review .alt { display:block; width:100%; text-align:left; margin-top:6px; background:#14532d; }
+    .review .alt small { display:block; color:#bbf7d0; font-weight:400; margin-top:2px; }
     #tip { position:fixed; pointer-events:none; display:none; z-index:20; background:rgba(16,18,22,.95);
            border:1px solid #475569; border-radius:6px; padding:6px 9px; font-size:12px; line-height:1.4; }
     #tip b { font-family: ui-monospace, monospace; font-size:13px; }
@@ -99,10 +120,20 @@
 </head>
 <body>
 <div id="tip"></div>
+<div id="brief-modal"><div class="win">
+  <div class="col"><h2 id="bm-title">What will this product be?</h2>
+    <div id="bm-chat"></div>
+    <div id="bm-input"><textarea id="bm-text" placeholder="Describe the product: what it does, where it is used, how it is made…  (Enter = send)"></textarea>
+      <div class="row"><button id="bm-send">Send</button><span class="muted" id="bm-status"></span></div></div></div>
+  <div class="col"><h2>Product brief <span class="muted" id="bm-rev"></span></h2>
+    <div id="bm-draft"><div class="muted">The brief appears here as the AI drafts it. It is the design intent every change is checked against.</div></div>
+    <div id="bm-foot"><button id="bm-confirm" disabled>✔ Confirm brief</button><button id="bm-close" class="ghost">Close</button>
+      <span class="muted" id="bm-hint"></span></div></div>
+</div></div>
 <div id="app">
   <aside>
     <div class="box">
-      <h1>CadFactory — live agents</h1>
+      <h1>CadFactory — live agents <button id="brief-btn" class="ghost" style="float:right;padding:3px 9px;font-size:12px">📋 Brief</button></h1>
       <div class="muted">Backend dev page (the real UI is the frontend app).</div>
     </div>
     <div class="box">
@@ -118,6 +149,7 @@
       <div class="row"><select id="cp" style="flex:1" title="checkpoints"></select>
         <button id="reset" class="ghost" title="Restore the selected checkpoint (history is kept)">⟲ Reset</button></div>
     </div>
+    <div id="reviews" style="padding:0 14px"></div>
     <div id="proposals"></div>
     <div id="intervene"><div class="to">Intervene → <b id="iv-agent"></b> <span class="muted" id="iv-status"></span></div>
       <textarea id="iv-text" placeholder="Tell this agent something while it works, e.g. 'don't add a handle, only resize it'  (Enter = send)"></textarea>
@@ -416,6 +448,10 @@ async function onEvent(e) {
     case 'gate.report': await showGate(e); break;
     case 'log': if (e.level !== 'debug') logLine(`[${e.agent_id ?? 'orch'}] ${e.message}`, e.level); break;
     case 'checkpoint.created': logLine(`⚑ checkpoint ${e.checkpoint_id}: ${e.summary}`); loadCheckpoints(); break;
+    case 'review.required': addReview(e); logLine(`⚖ design review: ${e.verdict} — ${e.summary}`, 'warning'); break;
+    case 'review.resolved': document.getElementById(`review-${e.review_id}`)?.remove();
+      logLine(`⚖ review decision: ${e.decision}${e.prompt ? ' → ' + e.prompt.slice(0, 120) : ''}`); break;
+    case 'brief.updated': logLine(`📋 brief rev ${e.rev}: ${e.product}${e.changes.length ? ' — ' + e.changes.join('; ') : ''}`); break;
     case 'proposal.created': addProposal(e); logLine(`💡 suggestion: ${e.title}`); break;
     case 'run.finished': loadSessions(); document.getElementById('run').textContent = `■ ${e.outcome}: ${e.summary}`;
       document.getElementById('go').disabled = false; document.getElementById('cancel').disabled = true; logLine(`■ ${e.outcome}: ${e.summary}`); break;
@@ -435,7 +471,8 @@ document.getElementById('go').onclick = async () => {
   const r = await fetch('/api/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ prompt: document.getElementById('prompt').value, mode: document.getElementById('mode').value,
       references: [...refs.values()].filter((r) => document.getElementById('prompt').value.includes(`[${r.ref_id}`)) }) });
-  const body = await r.json(); if (!r.ok) { logLine(`error ${r.status}: ${body.detail}`, 'error'); btn.disabled = false; }
+  const body = await r.json(); if (!r.ok) { logLine(`error ${r.status}: ${body.detail}`, 'error'); btn.disabled = false;
+    if (r.status === 409 && /brief/i.test(body.detail)) openBrief(); }
 };
 async function loadCheckpoints() {
   const r = await fetch('/api/checkpoints'); if (!r.ok) return;
@@ -458,6 +495,100 @@ document.getElementById('reset').onclick = async () => {
 };
 loadCheckpoints();
 loadSessions();
+
+// ---------------------------------------------------------------- product brief (design intent)
+let briefState = null; let bmDraft = null; let bmChanges = []; let bmRestart = true;
+async function loadBrief() {
+  const r = await fetch('/api/brief'); if (!r.ok) return null;
+  briefState = await r.json(); return briefState;
+}
+function renderDraft(d, changes = [], label = '') {
+  const el = document.getElementById('bm-draft');
+  if (!d) return;
+  el.innerHTML = `${changes.length ? `<div class="k">Changes</div>${changes.map((c) => `<div class="chg">• ${esc(c)}</div>`).join('')}` : ''}
+    <div class="k">Product</div><div><b>${esc(d.product)}</b></div><div>${esc(d.use_case)}</div>
+    <div class="k">Environment</div><div>${esc(d.environment)}</div>
+    <div class="k">Users</div><div>${esc(d.users)}</div>
+    <div class="k">Manufacturing</div><div>${esc(d.manufacturing)}</div>
+    <div class="k">Priorities</div><div>${d.priorities.map(esc).join(' &gt; ')}</div>
+    <div class="k">Design principles</div>${d.principles.map((p) => `<div class="pr"><b>${esc(p.id)} ${esc(p.title)}</b><div>${esc(p.rule)}</div><div class="why">why: ${esc(p.why)}</div></div>`).join('')}
+    ${d.assumptions.length ? `<div class="k">Assumptions</div>${d.assumptions.map((a) => `<div class="muted">• ${esc(a)}</div>`).join('')}` : ''}`;
+  document.getElementById('bm-rev').textContent = label;
+}
+function chatMsg(role, text, questions = []) {
+  const el = document.createElement('div'); el.className = `msg ${role}`; el.textContent = text;
+  for (const q of questions) { const d = document.createElement('div'); d.className = 'q'; d.textContent = '❓ ' + q;
+    d.onclick = () => { const ta = document.getElementById('bm-text'); ta.value += (ta.value ? '\n' : '') + q.replace(/\?.*$/, '?') + ' '; ta.focus(); };
+    el.appendChild(d); }
+  const box = document.getElementById('bm-chat'); box.appendChild(el); box.scrollTop = box.scrollHeight;
+}
+async function openBrief(prefill = '') {
+  await loadBrief();
+  document.getElementById('brief-modal').style.display = 'flex';
+  document.getElementById('bm-chat').innerHTML = ''; bmDraft = null; bmChanges = []; bmRestart = true;
+  document.getElementById('bm-confirm').disabled = true;
+  if (briefState?.exists) {
+    document.getElementById('bm-title').textContent = 'Edit the product brief';
+    renderDraft(briefState.brief, [], `(rev ${briefState.rev}, confirmed)`);
+    chatMsg('ai', 'This is the current brief. Tell me what should change — e.g. "it will also be used in heavy rain" or "weight matters more than cost now".');
+    document.getElementById('bm-close').style.display = '';
+  } else {
+    document.getElementById('bm-title').textContent = 'What will this product be?';
+    chatMsg('ai', 'Before the agents start modelling, let\'s agree on what this product is for. Describe it: what it does, where it is used (indoor/outdoor, rain, dust), who maintains it, and how the parts are made.');
+    document.getElementById('bm-close').style.display = 'none';   // onboarding is required
+  }
+  const ta = document.getElementById('bm-text'); ta.value = prefill; ta.focus();
+}
+async function briefSend() {
+  const ta = document.getElementById('bm-text'); const message = ta.value.trim(); if (!message) return;
+  chatMsg('user', message); ta.value = ''; document.getElementById('bm-status').textContent = 'thinking…';
+  document.getElementById('bm-send').disabled = true;
+  try {
+    const r = await fetch('/api/brief/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message, restart: bmRestart }) });
+    const res = await r.json(); bmRestart = false;
+    if (!r.ok) { chatMsg('ai', `Error ${r.status}: ${res.detail}`); return; }
+    chatMsg('ai', res.reply, res.questions);
+    if (res.draft) { bmDraft = res.draft; bmChanges = res.changes; renderDraft(res.draft, res.changes, res.ready ? '(draft — ready to confirm)' : '(draft — questions open)');
+      document.getElementById('bm-confirm').disabled = false; }
+    document.getElementById('bm-hint').textContent = res.ready ? 'Ready: confirm, or keep refining.' : (res.draft ? 'You can confirm now or answer the questions first.' : '');
+  } finally { document.getElementById('bm-status').textContent = ''; document.getElementById('bm-send').disabled = false; }
+}
+document.getElementById('bm-send').onclick = briefSend;
+document.getElementById('bm-text').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); briefSend(); } e.stopPropagation(); });
+document.getElementById('bm-confirm').onclick = async () => {
+  if (!bmDraft) return;
+  const r = await fetch('/api/brief/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ brief: bmDraft, changes: bmChanges }) });
+  const res = await r.json(); if (!r.ok) { chatMsg('ai', `Error ${r.status}: ${res.detail}`); return; }
+  briefState = res; document.getElementById('brief-modal').style.display = 'none';
+  logLine(`📋 product brief rev ${res.rev} confirmed: ${res.brief.product}`);
+};
+document.getElementById('bm-close').onclick = () => (document.getElementById('brief-modal').style.display = 'none');
+document.getElementById('brief-btn').onclick = () => openBrief();
+loadBrief().then((b) => { if (b && !b.exists) openBrief(); });
+
+// ---------------------------------------------------------------- design review (run paused)
+function addReview(e) {
+  const el = document.createElement('div'); el.className = 'review'; el.id = `review-${e.review_id}`;
+  el.innerHTML = `<b class="t">⚖ Design review: ${e.verdict === 'conflict' ? 'conflicts with the brief' : 'unclear'}</b>
+    <div style="margin-top:4px">${esc(e.summary)}</div>
+    ${e.conflicts.map((c) => `<div class="cf"><b>${esc(c.principle_id)} ${esc(c.principle)}</b> — ${esc(c.explanation)}</div>`).join('')}
+    ${e.alternatives.map((a, i) => `<button class="alt" data-i="${i}">Use: ${esc(a.title)}<small>${esc(a.prompt)}</small></button>`).join('')}
+    <div class="row" style="flex-wrap:wrap"><button class="ghost" data-d="proceed">Proceed anyway</button>
+      <button class="ghost" data-d="edit_brief">Edit brief</button><button class="ghost" data-d="cancel">Cancel</button></div>`;
+  const decide = async (decision, alternative = null) => {
+    el.querySelectorAll('button').forEach((b) => (b.disabled = true));
+    const r = await fetch(`/api/runs/${e.run_id}/review`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision, alternative }) });
+    if (!r.ok) { logLine(`review decision failed: ${(await r.json()).detail}`, 'error'); return; }
+    if (decision === 'edit_brief') openBrief(`Change the brief so that this is allowed: ${e.request}`);
+  };
+  el.querySelectorAll('.alt').forEach((b) => (b.onclick = () => decide('alternative', +b.dataset.i)));
+  el.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => decide(b.dataset.d)));
+  document.getElementById('reviews').appendChild(el);
+}
 
 document.getElementById('cancel').onclick = () => runInfo && fetch(`/api/runs/${runInfo.run_id}/cancel`, { method: 'POST' });
 

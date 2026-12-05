@@ -119,5 +119,54 @@ class ContinueRequest(RequestModel):
     text: str = Field(min_length=1, description="Follow-up instruction for a finished agent")
 
 
+class BriefPrinciple(Model):
+    id: str = Field(description="P1, P2, ...")
+    title: str
+    rule: str = Field(description="Checkable design rule")
+    why: str
+
+
+class BriefDoc(Model):
+    """The design intent agreed with the user (spec/brief.md)."""
+
+    product: str
+    use_case: str
+    environment: str
+    users: str
+    manufacturing: str
+    priorities: list[str]
+    principles: list[BriefPrinciple]
+    assumptions: list[str]
+
+
+class BriefState(Model):
+    exists: bool
+    rev: int
+    brief: BriefDoc | None = None
+
+
+class BriefChatRequest(RequestModel):
+    message: str = Field(min_length=1)
+    restart: bool = Field(False, description="Start a new chat (onboarding or a new edit)")
+
+
+class BriefChatResponse(Model):
+    reply: str
+    questions: list[str]
+    draft: BriefDoc | None = None
+    ready: bool = Field(description="The draft is complete enough to confirm")
+    changes: list[str] = Field(description="When editing: what the draft changes")
+
+
+class BriefConfirmRequest(RequestModel):
+    brief: BriefDoc
+    changes: list[str] = Field(default_factory=list)
+
+
+class ReviewDecisionRequest(RequestModel):
+    decision: Literal["alternative", "proceed", "cancel", "edit_brief"]
+    alternative: int | None = Field(None, description="Index into the review's alternatives")
+
+
 class ErrorResponse(Model):
     detail: str

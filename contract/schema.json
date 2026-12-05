@@ -995,6 +995,249 @@
       "title": "BBox",
       "type": "object"
     },
+    "BriefChatRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "restart": {
+          "default": false,
+          "description": "Start a new chat (onboarding or a new edit)",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "BriefChatRequest",
+      "type": "object"
+    },
+    "BriefChatResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "reply": {
+          "type": "string"
+        },
+        "questions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "draft": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BriefDoc"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "ready": {
+          "description": "The draft is complete enough to confirm",
+          "type": "boolean"
+        },
+        "changes": {
+          "description": "When editing: what the draft changes",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "reply",
+        "questions",
+        "draft",
+        "ready",
+        "changes"
+      ],
+      "title": "BriefChatResponse",
+      "type": "object"
+    },
+    "BriefConfirmRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "brief": {
+          "$ref": "#/$defs/BriefDoc"
+        },
+        "changes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "brief"
+      ],
+      "title": "BriefConfirmRequest",
+      "type": "object"
+    },
+    "BriefDoc": {
+      "additionalProperties": false,
+      "description": "The design intent agreed with the user (spec/brief.md).",
+      "properties": {
+        "product": {
+          "type": "string"
+        },
+        "use_case": {
+          "type": "string"
+        },
+        "environment": {
+          "type": "string"
+        },
+        "users": {
+          "type": "string"
+        },
+        "manufacturing": {
+          "type": "string"
+        },
+        "priorities": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "principles": {
+          "items": {
+            "$ref": "#/$defs/BriefPrinciple"
+          },
+          "type": "array"
+        },
+        "assumptions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "product",
+        "use_case",
+        "environment",
+        "users",
+        "manufacturing",
+        "priorities",
+        "principles",
+        "assumptions"
+      ],
+      "title": "BriefDoc",
+      "type": "object"
+    },
+    "BriefPrinciple": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "P1, P2, ...",
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "rule": {
+          "description": "Checkable design rule",
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "rule",
+        "why"
+      ],
+      "title": "BriefPrinciple",
+      "type": "object"
+    },
+    "BriefState": {
+      "additionalProperties": false,
+      "properties": {
+        "exists": {
+          "type": "boolean"
+        },
+        "rev": {
+          "type": "integer"
+        },
+        "brief": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BriefDoc"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "exists",
+        "rev",
+        "brief"
+      ],
+      "title": "BriefState",
+      "type": "object"
+    },
+    "BriefUpdated": {
+      "additionalProperties": false,
+      "description": "The product brief (design intent) was confirmed or changed.",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "brief.updated",
+          "default": "brief.updated",
+          "type": "string"
+        },
+        "rev": {
+          "type": "integer"
+        },
+        "product": {
+          "type": "string"
+        },
+        "changes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "rev",
+        "product",
+        "changes"
+      ],
+      "title": "BriefUpdated",
+      "type": "object"
+    },
     "CameraPose": {
       "additionalProperties": false,
       "description": "three.js camera in world (design-frame) coordinates.",
@@ -2045,6 +2288,203 @@
       "title": "ResetRequest",
       "type": "object"
     },
+    "ReviewAlternative": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "prompt"
+      ],
+      "title": "ReviewAlternative",
+      "type": "object"
+    },
+    "ReviewConflict": {
+      "additionalProperties": false,
+      "properties": {
+        "principle_id": {
+          "type": "string"
+        },
+        "principle": {
+          "type": "string"
+        },
+        "explanation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "principle_id",
+        "principle",
+        "explanation"
+      ],
+      "title": "ReviewConflict",
+      "type": "object"
+    },
+    "ReviewDecisionRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "decision": {
+          "enum": [
+            "alternative",
+            "proceed",
+            "cancel",
+            "edit_brief"
+          ],
+          "type": "string"
+        },
+        "alternative": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Index into the review's alternatives"
+        }
+      },
+      "required": [
+        "decision"
+      ],
+      "title": "ReviewDecisionRequest",
+      "type": "object"
+    },
+    "ReviewRequired": {
+      "additionalProperties": false,
+      "description": "Design review against the product brief found a conflict: the run waits for the human.",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "review.required",
+          "default": "review.required",
+          "type": "string"
+        },
+        "review_id": {
+          "type": "string"
+        },
+        "request": {
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "conflict",
+            "unclear"
+          ],
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "conflicts": {
+          "items": {
+            "$ref": "#/$defs/ReviewConflict"
+          },
+          "type": "array"
+        },
+        "alternatives": {
+          "items": {
+            "$ref": "#/$defs/ReviewAlternative"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "review_id",
+        "request",
+        "verdict",
+        "summary",
+        "conflicts",
+        "alternatives"
+      ],
+      "title": "ReviewRequired",
+      "type": "object"
+    },
+    "ReviewResolved": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "review.resolved",
+          "default": "review.resolved",
+          "type": "string"
+        },
+        "review_id": {
+          "type": "string"
+        },
+        "decision": {
+          "enum": [
+            "alternative",
+            "proceed",
+            "cancel",
+            "edit_brief"
+          ],
+          "type": "string"
+        },
+        "prompt": {
+          "description": "The request that is executed (empty if cancelled)",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "review_id",
+        "decision",
+        "prompt"
+      ],
+      "title": "ReviewResolved",
+      "type": "object"
+    },
     "RunFinished": {
       "additionalProperties": false,
       "properties": {
@@ -2363,11 +2803,14 @@
           "agent.tool": "#/$defs/AgentTool",
           "agent.update": "#/$defs/AgentUpdate",
           "assembly.updated": "#/$defs/AssemblyUpdated",
+          "brief.updated": "#/$defs/BriefUpdated",
           "checkpoint.created": "#/$defs/CheckpointCreated",
           "gate.report": "#/$defs/GateReport",
           "intent.parsed": "#/$defs/IntentParsed",
           "log": "#/$defs/LogEvent",
           "proposal.created": "#/$defs/ProposalCreated",
+          "review.required": "#/$defs/ReviewRequired",
+          "review.resolved": "#/$defs/ReviewResolved",
           "run.finished": "#/$defs/RunFinished",
           "run.started": "#/$defs/RunStarted",
           "spec.changed": "#/$defs/SpecChanged"
@@ -2421,6 +2864,15 @@
           "$ref": "#/$defs/AgentMessage"
         },
         {
+          "$ref": "#/$defs/ReviewRequired"
+        },
+        {
+          "$ref": "#/$defs/ReviewResolved"
+        },
+        {
+          "$ref": "#/$defs/BriefUpdated"
+        },
+        {
           "$ref": "#/$defs/LogEvent"
         }
       ]
@@ -2445,6 +2897,21 @@
     },
     "agent_control_response": {
       "$ref": "#/$defs/AgentControlResponse"
+    },
+    "brief_state": {
+      "$ref": "#/$defs/BriefState"
+    },
+    "brief_chat_request": {
+      "$ref": "#/$defs/BriefChatRequest"
+    },
+    "brief_chat_response": {
+      "$ref": "#/$defs/BriefChatResponse"
+    },
+    "brief_confirm_request": {
+      "$ref": "#/$defs/BriefConfirmRequest"
+    },
+    "review_decision_request": {
+      "$ref": "#/$defs/ReviewDecisionRequest"
     },
     "agent_session_list": {
       "$ref": "#/$defs/AgentSessionList"
@@ -2493,6 +2960,11 @@
     "agent_message_request",
     "agent_undo_request",
     "agent_control_response",
+    "brief_state",
+    "brief_chat_request",
+    "brief_chat_response",
+    "brief_confirm_request",
+    "review_decision_request",
     "agent_session_list",
     "continue_request",
     "checkpoint_list",
@@ -2510,5 +2982,5 @@
   "title": "CadFactoryContract",
   "type": "object",
   "$comment": "Generated by backend/scripts/export_contract.py. Do not edit.",
-  "x-contract-version": "0.4.0"
+  "x-contract-version": "0.5.0"
 }

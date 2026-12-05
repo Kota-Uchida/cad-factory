@@ -7,6 +7,11 @@ from .api import (
     AgentSessionList,
     AgentUndoRequest,
     AssemblyState,
+    BriefChatRequest,
+    BriefChatResponse,
+    BriefConfirmRequest,
+    BriefDoc,
+    BriefState,
     CheckpointInfo,
     CheckpointList,
     ContinueRequest,
@@ -19,6 +24,7 @@ from .api import (
     IntentResponse,
     PickRequest,
     ResetRequest,
+    ReviewDecisionRequest,
 )
 from .common import CONTRACT_VERSION, BBox
 from .events import Event, EventAdapter
@@ -34,6 +40,11 @@ __all__ = [
     "AnnotationPayload",
     "AssemblyState",
     "BBox",
+    "BriefChatRequest",
+    "BriefChatResponse",
+    "BriefConfirmRequest",
+    "BriefDoc",
+    "BriefState",
     "CheckpointInfo",
     "CheckpointList",
     "ContinueRequest",
@@ -49,4 +60,5 @@ __all__ = [
     "IntentSpec",
     "PickRequest",
     "ResetRequest",
+    "ReviewDecisionRequest",
 ]

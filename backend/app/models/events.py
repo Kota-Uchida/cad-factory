@@ -282,6 +282,45 @@ class AgentMessage(EventBase):
     text: str
 
 
+class ReviewConflict(Model):
+    principle_id: str
+    principle: str
+    explanation: str
+
+
+class ReviewAlternative(Model):
+    title: str
+    prompt: str
+
+
+class ReviewRequired(EventBase):
+    """Design review against the product brief found a conflict: the run waits for the human."""
+
+    type: Literal["review.required"] = "review.required"
+    review_id: str
+    request: str
+    verdict: Literal["conflict", "unclear"]
+    summary: str
+    conflicts: list[ReviewConflict]
+    alternatives: list[ReviewAlternative]
+
+
+class ReviewResolved(EventBase):
+    type: Literal["review.resolved"] = "review.resolved"
+    review_id: str
+    decision: Literal["alternative", "proceed", "cancel", "edit_brief"]
+    prompt: str = Field(description="The request that is executed (empty if cancelled)")
+
+
+class BriefUpdated(EventBase):
+    """The product brief (design intent) was confirmed or changed."""
+
+    type: Literal["brief.updated"] = "brief.updated"
+    rev: int
+    product: str
+    changes: list[str]
+
+
 class ProposalCreated(EventBase):
     """A suggested follow-up change the human can apply (runs ``prompt``) or dismiss.
 
@@ -320,6 +359,9 @@ Event = Annotated[
     | AgentDiff
     | ProposalCreated
     | AgentMessage
+    | ReviewRequired
+    | ReviewResolved
+    | BriefUpdated
     | LogEvent,
     Field(discriminator="type"),
 ]

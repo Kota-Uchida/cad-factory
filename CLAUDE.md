@@ -57,6 +57,9 @@ Two developers working in parallel: **BE** owns `backend/` and `workspace_templa
   Node names use `__` as separator; part IDs are snake_case without `__`.
 - With ROS sourced, `PYTHONPATH` and `LD_LIBRARY_PATH` point into `/opt/ros`; pytest is
   configured to ignore ROS plugins, and runout needs `/usr/lib/wsl/lib` prepended.
+- Design intent (DESIGN §5.4): a confirmed product brief (`spec/brief.md`) is required
+  before real agents run; every request passes a design review against it, and conflicts
+  pause the run for the human. Planner and workers get the brief in their prompts.
 - Node 22 is required for the frontend (Ubuntu's Node 18 is too old for Vite); use nvm.
 
 ## Reference projects (READMEs checked 2026-12-05)

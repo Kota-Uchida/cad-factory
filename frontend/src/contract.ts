@@ -1,5 +1,5 @@
 /* Generated from contract/schema.json by backend/scripts/export_contract.py.
- * Contract version 0.4.0. Do not edit by hand. */
+ * Contract version 0.5.0. Do not edit by hand. */
 
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -21,6 +21,9 @@ export type Event =
   | AgentDiff
   | ProposalCreated
   | AgentMessage
+  | ReviewRequired
+  | ReviewResolved
+  | BriefUpdated
   | LogEvent;
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -109,6 +112,11 @@ export interface CadFactoryContract {
   agent_message_request: AgentMessageRequest;
   agent_undo_request: AgentUndoRequest;
   agent_control_response: AgentControlResponse;
+  brief_state: BriefState;
+  brief_chat_request: BriefChatRequest;
+  brief_chat_response: BriefChatResponse;
+  brief_confirm_request: BriefConfirmRequest;
+  review_decision_request: ReviewDecisionRequest;
   agent_session_list: AgentSessionList;
   continue_request: ContinueRequest;
   checkpoint_list: CheckpointList;
@@ -621,6 +629,81 @@ export interface AgentMessage {
   text: string;
 }
 /**
+ * Design review against the product brief found a conflict: the run waits for the human.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ReviewRequired".
+ */
+export interface ReviewRequired {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "review.required";
+  review_id: string;
+  request: string;
+  verdict: "conflict" | "unclear";
+  summary: string;
+  conflicts: ReviewConflict[];
+  alternatives: ReviewAlternative[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ReviewConflict".
+ */
+export interface ReviewConflict {
+  principle_id: string;
+  principle: string;
+  explanation: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ReviewAlternative".
+ */
+export interface ReviewAlternative {
+  title: string;
+  prompt: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ReviewResolved".
+ */
+export interface ReviewResolved {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "review.resolved";
+  review_id: string;
+  decision: "alternative" | "proceed" | "cancel" | "edit_brief";
+  /**
+   * The request that is executed (empty if cancelled)
+   */
+  prompt: string;
+}
+/**
+ * The product brief (design intent) was confirmed or changed.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "BriefUpdated".
+ */
+export interface BriefUpdated {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "brief.updated";
+  rev: number;
+  product: string;
+  changes: string[];
+}
+/**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
  * via the `definition` "LogEvent".
  */
@@ -690,6 +773,94 @@ export interface AgentControlResponse {
    * Set when a follow-up run was started
    */
   run_id: string | null;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "BriefState".
+ */
+export interface BriefState {
+  exists: boolean;
+  rev: number;
+  brief: BriefDoc | null;
+}
+/**
+ * The design intent agreed with the user (spec/brief.md).
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "BriefDoc".
+ */
+export interface BriefDoc {
+  product: string;
+  use_case: string;
+  environment: string;
+  users: string;
+  manufacturing: string;
+  priorities: string[];
+  principles: BriefPrinciple[];
+  assumptions: string[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "BriefPrinciple".
+ */
+export interface BriefPrinciple {
+  /**
+   * P1, P2, ...
+   */
+  id: string;
+  title: string;
+  /**
+   * Checkable design rule
+   */
+  rule: string;
+  why: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "BriefChatRequest".
+ */
+export interface BriefChatRequest {
+  message: string;
+  /**
+   * Start a new chat (onboarding or a new edit)
+   */
+  restart?: boolean;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "BriefChatResponse".
+ */
+export interface BriefChatResponse {
+  reply: string;
+  questions: string[];
+  draft: BriefDoc | null;
+  /**
+   * The draft is complete enough to confirm
+   */
+  ready: boolean;
+  /**
+   * When editing: what the draft changes
+   */
+  changes: string[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "BriefConfirmRequest".
+ */
+export interface BriefConfirmRequest {
+  brief: BriefDoc;
+  changes?: string[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ReviewDecisionRequest".
+ */
+export interface ReviewDecisionRequest {
+  decision: "alternative" | "proceed" | "cancel" | "edit_brief";
+  /**
+   * Index into the review's alternatives
+   */
+  alternative?: number | null;
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema

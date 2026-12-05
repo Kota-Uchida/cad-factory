@@ -28,6 +28,10 @@ from app.models import (
     AgentUndoRequest,
     AnnotationPayload,
     AssemblyState,
+    BriefChatRequest,
+    BriefChatResponse,
+    BriefConfirmRequest,
+    BriefState,
     CheckpointList,
     ContinueRequest,
     CreateRunRequest,
@@ -41,6 +45,7 @@ from app.models import (
     IntentSpec,
     PickRequest,
     ResetRequest,
+    ReviewDecisionRequest,
 )
 
 SCHEMA_PATH = CONTRACT_DIR / "schema.json"
@@ -59,6 +64,11 @@ class CadFactoryContract(BaseModel):
     agent_message_request: AgentMessageRequest
     agent_undo_request: AgentUndoRequest
     agent_control_response: AgentControlResponse
+    brief_state: BriefState
+    brief_chat_request: BriefChatRequest
+    brief_chat_response: BriefChatResponse
+    brief_confirm_request: BriefConfirmRequest
+    review_decision_request: ReviewDecisionRequest
     agent_session_list: AgentSessionList
     continue_request: ContinueRequest
     checkpoint_list: CheckpointList
