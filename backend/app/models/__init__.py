@@ -25,6 +25,8 @@ from .api import (
     PickRequest,
     ResetRequest,
     ReviewDecisionRequest,
+    RunHistory,
+    RunSummary,
 )
 from .common import CONTRACT_VERSION, BBox
 from .events import Event, EventAdapter
@@ -61,4 +63,6 @@ __all__ = [
     "PickRequest",
     "ResetRequest",
     "ReviewDecisionRequest",
+    "RunHistory",
+    "RunSummary",
 ]

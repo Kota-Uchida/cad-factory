@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 from datetime import UTC, datetime
+from pathlib import Path
 
 from .models.events import AssemblyUpdated, Event, EventBase, GateReport, RunStarted
 
@@ -17,7 +18,8 @@ QUEUE_SIZE = 1000
 
 
 class EventBus:
-    def __init__(self) -> None:
+    def __init__(self, persist_dir: Path | None = None) -> None:
+        self.persist_dir = persist_dir  # one JSONL per run (history, survives restarts)
         self._seq = itertools.count(1)
         self._subscribers: set[asyncio.Queue[Event]] = set()
         self._run_history: list[Event] = []
@@ -33,12 +35,24 @@ class EventBus:
         if isinstance(event, GateReport):
             self.last_report = event
         self._run_history.append(event)
+        self._persist(event)
         for queue in list(self._subscribers):
             try:
                 queue.put_nowait(event)
             except asyncio.QueueFull:  # a stuck client must not block the producers
                 self._subscribers.discard(queue)
         return event
+
+    def _persist(self, event: Event) -> None:
+        if self.persist_dir is None:
+            return
+        if (event.type == "agent.thought" and not event.done) or \
+                (event.type == "agent.code" and event.status == "typing"):
+            return  # streaming fragments: only the final text / saved code is kept
+        self.persist_dir.mkdir(parents=True, exist_ok=True)
+        name = event.run_id or "_global"
+        with (self.persist_dir / f"{name}.jsonl").open("a", encoding="utf-8") as f:
+            f.write(event.model_dump_json() + "\n")
 
     def snapshot(self) -> list[Event]:
         """Events a newly connected client needs: current assembly + the current run."""

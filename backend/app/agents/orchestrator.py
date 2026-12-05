@@ -41,6 +41,7 @@ from ..events import EventBus
 from ..models.common import BBox
 from ..models.events import (
     AgentAssets,
+    AgentBuild,
     AgentCode,
     AgentDiff,
     AgentInfo,
@@ -137,7 +138,9 @@ class WorkerState:
     diff_n: int = 0
     # human intervention while running
     inbox: list[str] = field(default_factory=list)
-    versions: list[str] = field(default_factory=list)
+    versions: list[tuple[str, str]] = field(default_factory=list)  # (version_id, content)
+    head_vid: str | None = None  # current version id
+    base_vid: str | None = None  # parent of the first version (follow-up: previous head)
     stop_requested: bool = False
     handle: asyncio.Task | None = None
     response_id: str | None = None  # last model turn (OpenAI), to continue later
@@ -371,6 +374,7 @@ class Orchestrator:
                   summary: str, duration_ms: float | None = None) -> None:
         self.emit(AgentTool, agent_id=st.task.agent_id, part=st.task.part, call_id=call_id,
                   tool=tool_name, status=ToolStatus(status), summary=summary[:200],
+                  version_id=st.head_vid,
                   duration_ms=None if duration_ms is None else round(duration_ms, 1))
 
     def emit_thought(self, st: WorkerState, thought_id: str, kind: str, text: str,
@@ -383,8 +387,11 @@ class Orchestrator:
                   path=f"parts/{st.task.part}.py", status=CodeStatus.typing,
                   version=st.code_version + 1, content=partial, diff=None)
 
-    def on_saved(self, st: WorkerState) -> None:
-        """The agent saved its script: emit code + diff, start a preview build."""
+    _UNSET = object()
+
+    def on_saved(self, st: WorkerState, parent=_UNSET) -> None:
+        """The agent saved its script: emit code + diff, start a preview build.
+        ``parent`` overrides the version this one derives from (undo forks)."""
         t = st.task
         path = self.ws / "parts" / f"{t.part}.py"
         new = path.read_text(encoding="utf-8") if path.exists() else ""
@@ -396,13 +403,25 @@ class Orchestrator:
             fromfile=f"v{st.code_version}", tofile=f"v{st.code_version + 1}", n=2))
         st.code_version += 1
         st.last_code = new
-        st.versions.append(new)
+        vid = f"{t.agent_id}@{self.run_id}:v{st.code_version}"
+        parent_id = (st.head_vid or st.base_vid) if parent is self._UNSET else parent
+        st.head_vid = vid
+        st.versions.append((vid, new))
         self.emit(AgentCode, agent_id=t.agent_id, part=t.part, path=f"parts/{t.part}.py",
                   status=CodeStatus.saved, version=st.code_version, content=new,
-                  diff=diff or None)
-        asyncio.get_running_loop().create_task(self.preview(st, st.code_version))
+                  diff=diff or None, version_id=vid, parent_id=parent_id)
+        asyncio.get_running_loop().create_task(self.preview(st, st.code_version, vid))
 
-    async def preview(self, st: WorkerState, version: int) -> None:
+    def emit_build(self, st: WorkerState, vid: str | None, kind: str, b: PartBuild) -> None:
+        self.emit(AgentBuild, agent_id=st.task.agent_id, part=st.task.part, version_id=vid,
+                  kind=kind, ok=b.ok,
+                  message="built" if b.ok else f"{b.error.get('kind')}: {b.error.get('message')}"[:300],
+                  build_s=b.meta.get("build_s") if b.ok else None,
+                  glb_url=self.url(b.out_dir / "solid.glb") if b.ok else None,
+                  ghost_url=self.url(b.out_dir / "ghost.glb")
+                  if b.ok and (b.out_dir / "ghost.glb").exists() else None)
+
+    async def preview(self, st: WorkerState, version: int, vid: str | None = None) -> None:
         """Quick build after a save (no gate): the 3D view follows every edit."""
         t = st.task
         async with st.build_lock:
@@ -411,6 +430,7 @@ class Orchestrator:
             b = await asyncio.to_thread(build_part, self.ws, t.part, self.build_root)
         if st.stop_requested:
             return
+        self.emit_build(st, vid, "preview", b)
         if not b.ok:
             self.log(f"preview v{version}: {b.error.get('message', '')[:160]}", t.agent_id,
                      "warning")
@@ -422,9 +442,9 @@ class Orchestrator:
         if st.status in (AgentStatus.planning, AgentStatus.ghosting):
             st.status = AgentStatus.modelling
         self.agent_update(st)
-        await self.emit_diff(st, b)
+        await self.emit_diff(st, b, vid)
 
-    async def emit_diff(self, st: WorkerState, b: PartBuild) -> None:
+    async def emit_diff(self, st: WorkerState, b: PartBuild, vid: str | None = None) -> None:
         """Added (green) / removed (red) material between the previous and this build."""
         t = st.task
         prev = st.prev_build or (self.last_good.get(t.part) if t.action == "edit" else None)
@@ -460,7 +480,8 @@ class Orchestrator:
         if res["added"][0] or res["removed"][0]:
             self.emit(AgentDiff, agent_id=t.agent_id, part=t.part, added_url=res["added"][0],
                       removed_url=res["removed"][0], added_mm3=round(res["added"][1], 1),
-                      removed_mm3=round(res["removed"][1], 1), bbox=_bbox(b.meta))
+                      removed_mm3=round(res["removed"][1], 1), bbox=_bbox(b.meta),
+                      version_id=vid)
 
     # ------------------------------------------------------------------ intervention
 
@@ -486,7 +507,8 @@ class Orchestrator:
         if self.provider != "openai":
             raise NotImplementedError("messages to running agents need LLM_PROVIDER=openai")
         st.inbox.append(text)
-        self.emit(AgentMessage, agent_id=agent_id, part=st.task.part, action="message", text=text)
+        self.emit(AgentMessage, agent_id=agent_id, part=st.task.part, action="message", text=text,
+                  version_id=st.head_vid)
         st.step = f"Got your message: {text[:80]}"
         self.agent_update(st)
         return "delivered at the agent's next step"
@@ -496,31 +518,33 @@ class Orchestrator:
         t = st.task
         path = self.ws / "parts" / f"{t.part}.py"
         if len(st.versions) >= 2:
-            st.versions.pop()
-            restore, label = st.versions.pop(), f"v{st.code_version - 1}"
+            undone_vid, _ = st.versions.pop()
+            parent_vid, restore = st.versions.pop()
+            label = parent_vid.rsplit(":", 1)[-1]
         else:
             head = self.repo.file_at("HEAD", f"parts/{t.part}.py")
             if head is None or not st.versions:
                 raise RuntimeError("nothing to undo: this is the agent's first version of a new "
                                    "part. Send it a message, or Stop it to discard the part.")
-            st.versions.pop()
-            restore, label = head, "the version before this run"
+            undone_vid, _ = st.versions.pop()
+            parent_vid, restore, label = st.base_vid, head, "the version before this run"
         path.write_text(restore, encoding="utf-8")
-        undone = st.code_version
-        self.on_saved(st)  # code + diff event and a preview of the restored version
+        undone = undone_vid.rsplit(":", 1)[-1]
+        self.emit(AgentMessage, agent_id=agent_id, part=t.part, action="undo",
+                  text=note or f"undo {undone}", version_id=undone_vid)
+        self.on_saved(st, parent=parent_vid)  # forks from the restored version
         # the restored version must pass the gate again before it can be merged
         st.passed = False
         if t.part in self.baseline_good:
             self.last_good[t.part] = self.baseline_good[t.part]
         else:
             self.last_good.pop(t.part, None)
-        msg = (f"I reverted your edit v{undone} and restored {label}. "
+        msg = (f"I reverted your edit {undone} and restored {label}. "
                + (f"Reason: {note}. " if note else "")
                + "Do not re-introduce that change. Re-read the file, then continue and run "
                  "build_and_check.")
         st.inbox.append(msg)
-        self.emit(AgentMessage, agent_id=agent_id, part=t.part, action="undo",
-                  text=note or f"undo v{undone}")
+
         return f"restored {label}"
 
     def human_stop(self, agent_id: str) -> str:
@@ -529,7 +553,7 @@ class Orchestrator:
         if st.handle is not None:
             st.handle.cancel()
         self.emit(AgentMessage, agent_id=agent_id, part=st.task.part, action="stop",
-                  text="stopped by the human")
+                  text="stopped by the human", version_id=st.head_vid)
         return "stopping; its changes are discarded, other agents continue"
 
     def report_progress(self, st: WorkerState, args: dict) -> str:
@@ -550,10 +574,12 @@ class Orchestrator:
         st.status = AgentStatus.ghosting if st.checks == 1 else AgentStatus.building
         st.step = st.step if st.checks > 1 else "Building first version (ghost + body)"
         self.agent_update(st)
+        vid = st.head_vid
         async with st.build_lock:  # a running preview of the same file finishes first
             b = await asyncio.to_thread(build_part, self.ws, t.part, self.build_root)
+        self.emit_build(st, vid, "check", b)
         if b.ok:
-            await self.emit_diff(st, b)
+            await self.emit_diff(st, b, vid)
         if not b.ok:
             st.status, st.last_failed = AgentStatus.repairing, True
             st.step = f"Fixing build error: {b.error.get('message', '')[:120]}"
@@ -576,7 +602,8 @@ class Orchestrator:
             verify, builds, self.store.build_spec(), gate_dir, self.url)
         mine = [c for c in result.conflicts if t.part in (c.part_a, c.part_b)]
         errors = [c for c in mine if c.severity is Severity.error]
-        self.emit(GateReport, report_id=f"g{self._gate_n}", scope=GateScope.integration,
+        self.emit(GateReport, agent_id=t.agent_id, version_id=vid,
+                  report_id=f"g{self._gate_n}", scope=GateScope.integration,
                   passed=not errors, engine=result.engine, parts=sorted(builds),
                   conflicts=mine, duration_ms=result.duration_ms)
 
@@ -677,7 +704,8 @@ class Orchestrator:
         except Exception as e:  # noqa: BLE001 — one failing worker must not kill the run
             self.log(f"worker crashed: {type(e).__name__}: {e}", t.agent_id, "error")
         if st.response_id:
-            self.sessions[t.agent_id] = {"task": t, "response_id": st.response_id}
+            self.sessions[t.agent_id] = {"task": t, "response_id": st.response_id,
+                                         "head_vid": st.head_vid if st.passed else st.base_vid}
         f = f"parts/{t.part}.py"
         unchanged = (self.ws / f).exists() and \
             self.repo.file_at("HEAD", f) == (self.ws / f).read_text(encoding="utf-8")
@@ -809,9 +837,10 @@ class Orchestrator:
                     material=prev.material, color=prev.color)
         st = WorkerState(task)
         st.response_id = sess["response_id"]
+        st.base_vid = sess.get("head_vid")
         self.references = []
         prompt = f"{agent_id}: {text}"
-        self.emit(RunStarted, prompt=prompt, mode=RunMode.real,
+        self.emit(RunStarted, prompt=prompt, mode=RunMode.real, base_commit=self.repo.head(),
                   agents=[AgentInfo(agent_id=agent_id, part=task.part, color=task.color,
                                     task=f"continue: {text[:80]}")])
         contacts_before = self.contacts()
@@ -861,6 +890,8 @@ class Orchestrator:
             tag, commit = self.repo.checkpoint(", ".join(t.title for t in done)[:120])
             self.publish_assembly(self.run_id)
             self.emit(CheckpointCreated, checkpoint_id=tag, commit=commit,
+                      merged=[{"agent_id": s.task.agent_id, "part": s.task.part,
+                               "version_id": s.head_vid} for s in states if s.passed],
                       summary=", ".join(t.title for t in done), thumbnail_url=None)
         if done:
             await asyncio.to_thread(self.propose_follow_ups, contacts_before, final,
@@ -965,8 +996,8 @@ class Orchestrator:
             return
         for t in tasks:
             self.prepare_spec(t)
-        self.emit(RunStarted, prompt=prompt, mode=RunMode.real,
-                  agents=[AgentInfo(agent_id=t.agent_id, part=t.part, color=t.color,
+        self.emit(RunStarted, prompt=prompt, mode=RunMode.real, base_commit=self.repo.head(),
+                  agents=[AgentInfo(agent_id=t.agent_id, part=t.part, color=t.color, after=t.after,
                                     task=f"{t.action}: {t.title}") for t in tasks])
         self.log(f"Plan: {summary} — " + "; ".join(f"{t.agent_id}→{t.part} ({t.action})"
                                                    for t in tasks))

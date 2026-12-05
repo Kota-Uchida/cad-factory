@@ -95,6 +95,7 @@ class AgentInfo(Model):
     part: PartId
     color: HexColor
     task: str
+    after: PartId | None = Field(None, description="Part that must be finished first")
 
 
 class Conflict(Model):
@@ -142,6 +143,7 @@ class RunStarted(EventBase):
     prompt: str
     mode: RunMode
     agents: list[AgentInfo]
+    base_commit: str | None = Field(None, description="Design-repo commit the run forks from")
 
 
 class RunFinished(EventBase):
@@ -173,6 +175,8 @@ class AgentInterrupted(EventBase):
 
 class GateReport(EventBase):
     type: Literal["gate.report"] = "gate.report"
+    agent_id: AgentId | None = Field(None, description="Agent whose check this is (None: final)")
+    version_id: str | None = Field(None, description="Code version that was checked")
     report_id: str
     scope: GateScope
     passed: bool
@@ -197,8 +201,16 @@ class SpecChanged(EventBase):
     affected_parts: list[PartId]
 
 
+class MergedVersion(Model):
+    agent_id: AgentId
+    part: PartId
+    version_id: str | None
+
+
 class CheckpointCreated(EventBase):
     type: Literal["checkpoint.created"] = "checkpoint.created"
+    merged: list[MergedVersion] = Field(default_factory=list,
+                                        description="Agent versions merged into this checkpoint")
     checkpoint_id: str
     commit: str
     summary: str
@@ -225,6 +237,7 @@ class AgentTool(EventBase):
     call_id: str
     tool: str
     status: ToolStatus
+    version_id: str | None = Field(None, description="Agent's code version when called")
     summary: str = Field(description="Short human-readable args (started) or result (done)")
     duration_ms: float | None = None
 
@@ -257,6 +270,25 @@ class AgentCode(EventBase):
     version: int
     content: str
     diff: str | None = Field(None, description="Unified diff vs the previous saved version")
+    version_id: str | None = Field(None, description="Unique id of a saved version")
+    parent_id: str | None = Field(None, description="Version this one was derived from; "
+                                  "None = the run's base. An undo forks from the restored one.")
+
+
+class AgentBuild(EventBase):
+    """A build of one code version (preview after a save, or a check). Carries the GLB, so
+    any version can be shown in 3D later (time travel)."""
+
+    type: Literal["agent.build"] = "agent.build"
+    agent_id: AgentId
+    part: PartId
+    version_id: str | None
+    kind: Literal["preview", "check"]
+    ok: bool
+    message: str
+    build_s: float | None = None
+    glb_url: AssetUrl | None = None
+    ghost_url: AssetUrl | None = None
 
 
 class AgentDiff(EventBase):
@@ -270,6 +302,7 @@ class AgentDiff(EventBase):
     added_mm3: float
     removed_mm3: float
     bbox: BBox | None = None
+    version_id: str | None = None
 
 
 class AgentMessage(EventBase):
@@ -280,6 +313,7 @@ class AgentMessage(EventBase):
     part: PartId
     action: Literal["message", "undo", "stop", "continue"]
     text: str
+    version_id: str | None = Field(None, description="Agent's code version at that moment")
 
 
 class ReviewConflict(Model):
@@ -366,6 +400,7 @@ Event = Annotated[
     | AgentThought
     | AgentCode
     | AgentDiff
+    | AgentBuild
     | ProposalCreated
     | AgentMessage
     | ReviewRequired

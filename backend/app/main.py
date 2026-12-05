@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -42,6 +43,8 @@ from .models import (
     PickRequest,
     ResetRequest,
     ReviewDecisionRequest,
+    RunHistory,
+    RunSummary,
 )
 from .models.events import AgentMessage, RunMode
 from .replay import initial_assembly, load_fixture
@@ -74,6 +77,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         WORKSPACE_BUILD.mkdir(parents=True, exist_ok=True)
         orch = Orchestrator(settings, bus, DesignRepo(WORKSPACE_DIR), WORKSPACE_BUILD)
+        bus.persist_dir = WORKSPACE_BUILD / "_runs"  # run history (real mode only)
     runs = RunManager(bus, fixture, settings.mock_speed,
                       real_runner=orch.run if orch else None)
 
@@ -181,6 +185,43 @@ def create_app(settings: Settings | None = None) -> FastAPI:
               response_model=AgentControlResponse, responses=errors)
     async def agent_stop(run_id: str, agent_id: str):
         return _control(run_id, agent_id, "stop", lambda: orch.human_stop(agent_id))
+
+    RUNS_DIR = WORKSPACE_BUILD / "_runs"
+
+    @app.get("/api/history", response_model=RunHistory)
+    def history(limit: int = 50) -> RunHistory:
+        """Past runs (newest first), from the persisted event logs."""
+        out = []
+        for f in RUNS_DIR.glob("r_*.jsonl"):
+            started = prompt = mode = outcome = summary = None
+            agents: list = []
+            first_ts = None
+            with f.open(encoding="utf-8") as fh:
+                for line in fh:
+                    try:
+                        ev = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    first_ts = first_ts or ev.get("ts")
+                    if ev.get("type") == "run.started":
+                        started, prompt, mode = ev["ts"], ev["prompt"], ev["mode"]
+                        agents = ev["agents"]
+                    elif ev.get("type") == "run.finished":
+                        outcome, summary = ev["outcome"], ev["summary"]
+            if prompt is None:  # stopped before planning (e.g. at the design review)
+                prompt = "(stopped before planning)"
+            out.append(RunSummary(run_id=f.stem, started=started or first_ts, prompt=prompt,
+                                  mode=mode, agents=agents, outcome=outcome, summary=summary))
+        out.sort(key=lambda r: r.started or "", reverse=True)
+        return RunHistory(runs=out[:limit])
+
+    @app.get("/api/runs/{run_id}/events")
+    def run_events(run_id: str) -> list[dict]:
+        """All persisted events of one run (Event[] — see the contract)."""
+        f = RUNS_DIR / f"{run_id}.jsonl"
+        if not f.is_file() or "/" in run_id:
+            raise HTTPException(404, f"no history for run {run_id}")
+        return [json.loads(line) for line in f.read_text(encoding="utf-8").splitlines() if line]
 
     @app.get("/api/brief", response_model=BriefState, responses=errors)
     def get_brief() -> BriefState:

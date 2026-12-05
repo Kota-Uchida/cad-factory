@@ -193,6 +193,16 @@ battery_box_lid" was flagged as a conflict with "P3 Protect electronics from rai
 with two alternatives (sealed heat spreader, splash-protected side vents); choosing one ran
 that instead.
 
+### Trajectory graph (2026-12-05)
+Agent work is shown as a git-log-style graph (live page, bottom panel): main lane = plan,
+design review, final gate, checkpoint; one lane per agent; one node per saved code version
+with build / gate / step badges; undo forks (abandoned versions greyed), `after` edges,
+merges into the checkpoint. Click a node for its diff, narration, steps and checks, and
+"show in 3D" (time travel to that version's build). Data: contract 0.7.0 (`version_id` /
+`parent_id` on agent.code, `agent.build`, attribution on gate/tool/diff/message, run
+`base_commit` + agent `after`, checkpoint `merged`); every run is persisted to
+`workspace/build/_runs/<run>.jsonl` (`GET /api/history`, `/api/runs/{id}/events`).
+
 ## M4 — Viewer + monitoring UI (P0, FE)
 Developed against `contract/fixtures` from M0.5, then against the live backend.
 - Vite/R3F app: assembly GLB, orbit controls, Z-up, part picking.

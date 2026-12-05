@@ -46,6 +46,7 @@ from app.models import (
     PickRequest,
     ResetRequest,
     ReviewDecisionRequest,
+    RunHistory,
 )
 
 SCHEMA_PATH = CONTRACT_DIR / "schema.json"
@@ -64,6 +65,7 @@ class CadFactoryContract(BaseModel):
     agent_message_request: AgentMessageRequest
     agent_undo_request: AgentUndoRequest
     agent_control_response: AgentControlResponse
+    run_history: RunHistory
     brief_state: BriefState
     brief_chat_request: BriefChatRequest
     brief_chat_response: BriefChatResponse

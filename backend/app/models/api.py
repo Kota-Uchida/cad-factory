@@ -170,5 +170,19 @@ class ReviewDecisionRequest(RequestModel):
     alternative: int | None = Field(None, description="Index into the review's alternatives")
 
 
+class RunSummary(Model):
+    run_id: str
+    started: str | None
+    prompt: str
+    mode: str | None
+    agents: list[dict[str, Any]]
+    outcome: str | None
+    summary: str | None
+
+
+class RunHistory(Model):
+    runs: list[RunSummary] = Field(description="Newest first")
+
+
 class ErrorResponse(Model):
     detail: str

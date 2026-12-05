@@ -3,119 +3,127 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CadFactory — live agents (backend dev page)</title>
+  <title>CadFactory — live agents</title>
   <style>
-    :root { --bg:#14161b; --panel:#1d2027; --line:#2c3038; --fg:#e7e9ee; --muted:#9aa1ad;
-            --ok:#4ade80; --err:#f87171; --warn:#fbbf24; }
-    * { box-sizing: border-box; }
-    html, body { margin:0; height:100%; background:var(--bg); color:var(--fg);
-                 font:13px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
-    #app { display:grid; grid-template-columns: 380px 1fr; grid-template-rows: 1fr 170px; height:100%; }
-    aside { grid-row: 1 / 3; background:var(--panel); border-right:1px solid var(--line);
-            display:flex; flex-direction:column; min-height:0; }
-    .box { padding:12px 14px; border-bottom:1px solid var(--line); }
-    h1 { font-size:15px; margin:0; } .muted { color:var(--muted); }
-    textarea { width:100%; height:74px; resize:vertical; background:#12141a; color:var(--fg);
-               border:1px solid var(--line); border-radius:6px; padding:8px; font:inherit; }
-    .row { display:flex; gap:8px; margin-top:8px; align-items:center; }
-    button { background:#2563eb; color:white; border:0; border-radius:6px; padding:7px 12px;
-             font:inherit; cursor:pointer; } button:disabled { opacity:.5; cursor:default; }
-    button.ghost { background:#2c3038; }
-    select { background:#12141a; color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:6px; }
-    #agents { overflow-y:auto; flex:1; padding:6px 14px 14px; }
-    .card { border:1px solid var(--line); border-left:4px solid; border-radius:8px; padding:8px 10px; margin:8px 0; }
-    .card .hd { display:flex; justify-content:space-between; gap:8px; }
-    .card b { font-size:13px; } .st { font-size:11px; font-weight:600; padding:1px 7px; border-radius:10px; background:#2c3038; }
-    .st.merged { background:var(--ok); color:#052e16; } .st.failed { background:var(--err); color:#450a0a; }
-    .st.repairing { background:var(--warn); color:#422006; }
-    .card .step { margin-top:4px; } .card ul { margin:6px 0 0; padding-left:18px; color:var(--muted); }
-    .card li.done { color:#7dd3a8; text-decoration: line-through; } .card li.active { color:var(--fg); font-weight:600; }
-    #run { font-weight:600; }
-    main { position:relative; min-height:0; }
-    #gate { position:absolute; top:10px; right:10px; background:rgba(29,32,39,.92); border:1px solid var(--line);
-            border-radius:8px; padding:8px 10px; max-width:420px; font-size:12px; }
-    #log { grid-column:2; background:#101216; border-top:1px solid var(--line); overflow-y:auto;
-           font:12px/1.4 ui-monospace, Menlo, monospace; padding:6px 10px; }
-    #log div { white-space:pre-wrap; } #log .warning { color:var(--warn); } #log .error { color:var(--err); }
-    canvas { display:block; }
-    .card { cursor:pointer; } .card.sel { outline:1px solid #64748b; }
-    .thought { margin-top:5px; color:#cbd5e1; font-style:italic; font-size:12px; max-height:4.4em; overflow:hidden; }
-    .thought.reasoning { color:#a5b4fc; }
-    .chips { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
-    .chip { font:11px ui-monospace, monospace; padding:1px 6px; border-radius:4px; background:#2c3038; color:#cbd5e1; }
-    .chip.started { background:#1e3a8a; color:#dbeafe; } .chip.error { background:#7f1d1d; color:#fee2e2; }
-    .chip.ok { background:#14532d; color:#dcfce7; }
-    #code { position:absolute; top:10px; left:10px; width:min(560px, 46%); bottom:10px; display:none;
-            flex-direction:column; background:rgba(16,18,22,.95); border:1px solid var(--line); border-radius:8px; }
-    #code .hd { padding:7px 10px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; gap:8px; }
-    #code pre { margin:0; padding:8px 10px; overflow:auto; flex:1; font:11.5px/1.45 ui-monospace, Menlo, monospace; }
-    #code .add { background:rgba(34,197,94,.16); color:#bbf7d0; } #code .del { background:rgba(239,68,68,.16); color:#fecaca; }
-    #code .hunk { color:#93c5fd; } .cursor { display:inline-block; width:7px; background:#e5e7eb; animation: blink 1s steps(1) infinite; }
-    @keyframes blink { 50% { opacity:0; } }
-    #proposals:empty { display:none; } #proposals { padding:4px 14px 10px; border-bottom:1px solid var(--line); }
-    .prop { border:1px solid #a16207; background:rgba(161,98,7,.12); border-radius:8px; padding:8px 10px; margin-top:8px; }
-    .prop b { color:#fde68a; } .prop .why { color:#d6d3d1; margin:3px 0 6px; font-size:12px; }
-    .prop textarea { height:54px; font-size:12px; } .prop .row { margin-top:6px; }
-    button.on { background:#ea580c; }
-    #refs:empty { display:none; } #refs { margin-top:8px; display:flex; flex-direction:column; gap:4px; }
-    .ref { display:flex; gap:6px; align-items:flex-start; background:#2a2118; border:1px solid #9a3412;
-           border-radius:6px; padding:4px 7px; font-size:12px; }
-    .ref b { font-family: ui-monospace, monospace; color:#fdba74; white-space:nowrap; }
-    .ref span { color:#e7e5e4; flex:1; } .ref .x { cursor:pointer; color:#a8a29e; }
-    canvas.picking { cursor: crosshair; }
-    #chat { position:absolute; display:none; z-index:15; width:320px; background:rgba(20,22,28,.97);
-            border:1px solid #ea580c; border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,.45); }
-    #chat .hd { padding:7px 10px; border-bottom:1px solid #3f3f46; font-size:12px; }
-    #chat .hd b { font-family: ui-monospace, monospace; color:#fdba74; }
-    #chat .hd .lab { color:#d6d3d1; margin-top:2px; }
-    #chat .item { display:flex; gap:6px; align-items:flex-start; margin:3px 0; }
-    #chat .num { flex:none; width:18px; height:18px; border-radius:9px; background:#ea580c; color:#fff;
-                 font:600 11px/18px system-ui; text-align:center; }
-    #chat .item .x { cursor:pointer; color:#a8a29e; margin-left:auto; }
-    .pinnum { position:absolute; z-index:14; pointer-events:none; width:18px; height:18px; border-radius:9px;
-              background:#ea580c; color:#fff; font:600 11px/18px system-ui; text-align:center;
-              transform:translate(-50%, -150%); box-shadow:0 1px 4px rgba(0,0,0,.6); }
-    #chat textarea { width:100%; height:62px; border:0; border-radius:0 0 10px 10px; background:transparent; outline:none; }
+    :root { --bg:#111318; --panel:#181b21; --panel2:#1f232b; --line:#2a2f38; --fg:#e8eaef; --muted:#959cab;
+            --ok:#4ade80; --err:#f87171; --warn:#fbbf24; --accent:#3b82f6; --human:#8b5cf6; --pick:#ea580c;
+            --bottom-h: 300px; }
+    * { box-sizing:border-box; }
+    html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    button { background:var(--accent); color:#fff; border:0; border-radius:6px; padding:6px 11px; font:inherit; cursor:pointer; white-space:nowrap; }
+    button:hover { filter:brightness(1.12); } button:disabled { opacity:.45; cursor:default; filter:none; }
+    button.ghost { background:#2a2f38; } button.danger { background:#7f1d1d; } button.on { background:var(--pick); }
+    button.sm { padding:3px 8px; font-size:12px; }
+    select, textarea, input { background:#0e1014; color:var(--fg); border:1px solid var(--line); border-radius:6px; font:inherit; }
+    select { padding:5px 6px; } textarea { width:100%; padding:8px; resize:vertical; }
+    .muted { color:var(--muted); } .mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
+    .row { display:flex; gap:6px; align-items:center; } .grow { flex:1; min-width:0; }
+    .pill { font-size:11px; font-weight:600; padding:1px 7px; border-radius:10px; background:#2a2f38; }
+    .pill.merged, .pill.ok { background:var(--ok); color:#052e16; } .pill.failed, .pill.cancelled, .pill.err { background:var(--err); color:#450a0a; }
+    .pill.repairing { background:var(--warn); color:#422006; }
+
+    /* ---------- layout ---------- */
+    #top { height:44px; display:flex; align-items:center; gap:10px; padding:0 12px; background:var(--panel); border-bottom:1px solid var(--line); }
+    #top h1 { font-size:15px; margin:0; letter-spacing:.2px; } #top .sub { color:var(--muted); font-size:12px; }
+    #conn { width:9px; height:9px; border-radius:5px; background:var(--err); } #conn.on { background:var(--ok); }
+    #app { display:grid; grid-template-columns: 360px 1fr; grid-template-rows: 1fr 6px var(--bottom-h); height:calc(100% - 44px); }
+    #side { grid-row:1 / 4; background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; overflow-y:auto; }
+    .sec { padding:10px 12px; border-bottom:1px solid var(--line); }
+    .sec > .hd { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; font-size:11px; font-weight:700;
+                 text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+    #view { position:relative; min-height:0; overflow:hidden; } canvas { display:block; } canvas.picking { cursor:crosshair; }
+    #resizer { grid-column:2; cursor:row-resize; background:var(--line); } #resizer:hover { background:#3b4250; }
+    #bottom { grid-column:2; display:flex; flex-direction:column; min-height:0; background:var(--panel); }
+
+    /* ---------- composer ---------- */
+    #prompt { height:70px; }
+    #refs:empty { display:none; } #refs { margin-top:6px; display:flex; flex-direction:column; gap:3px; }
+    .ref { display:flex; gap:6px; background:#2a1d12; border:1px solid #9a3412; border-radius:6px; padding:3px 7px; font-size:12px; }
+    .ref b { color:#fdba74; } .ref span { flex:1; } .ref .x { cursor:pointer; color:#a8a29e; }
+    #status { margin-top:6px; font-size:12px; color:var(--muted); }
+
+    /* ---------- attention ---------- */
+    #attention:empty { display:none; }
+    .review { border:1px solid #dc2626; background:rgba(127,29,29,.2); border-radius:8px; padding:9px 10px; margin-bottom:8px; }
+    .review b.t { color:#fca5a5; } .review .cf { margin:5px 0; font-size:12px; } .review .cf b { color:#fecaca; }
+    .review .alt { display:block; width:100%; text-align:left; margin-top:6px; background:#14532d; }
+    .review .alt small { display:block; color:#bbf7d0; font-weight:400; }
+    .prop, .fyi { border:1px solid #a16207; background:rgba(161,98,7,.13); border-radius:8px; padding:8px 10px; margin-bottom:8px; font-size:12px; }
+    .prop b, .fyi b { color:#fde68a; } .prop textarea { height:50px; font-size:12px; margin:5px 0; } .x { float:right; cursor:pointer; color:#a8a29e; }
+
+    /* ---------- agents ---------- */
+    #intervene { display:none; background:#1a2030; border:1px solid #2f3a55; border-radius:8px; padding:8px; margin-bottom:8px; }
+    #intervene textarea { height:46px; font-size:12px; margin:5px 0; }
+    .card { border:1px solid var(--line); border-left:4px solid; border-radius:8px; padding:7px 9px; margin-bottom:7px; cursor:pointer; background:var(--panel2); }
+    .card.sel { outline:1px solid #64748b; } .card .step { margin-top:3px; }
+    .card .thought { margin-top:4px; color:#c7cdd8; font-style:italic; font-size:12px; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+    .card .plan { margin-top:4px; font-size:12px; color:var(--muted); } .card .plan .done { color:#7dd3a8; } .card .plan .active { color:var(--fg); font-weight:600; }
+    .chips { display:flex; flex-wrap:wrap; gap:3px; margin-top:5px; }
+    .chip { font:11px ui-monospace, monospace; padding:0 5px; border-radius:4px; background:#2a2f38; color:#cbd5e1; }
+    .chip.started { background:#1e3a8a; } .chip.error { background:#7f1d1d; } .chip.ok { background:#14532d; } .chip.human { background:#5b21b6; }
+    .card .acts { display:flex; gap:5px; margin-top:6px; }
+    details > summary { cursor:pointer; color:var(--muted); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; }
+    .p { display:inline-block; margin:3px 4px 0 0; padding:1px 7px; border-radius:10px; background:#2a2f38; font:12px ui-monospace, monospace; cursor:pointer; }
+    .p:hover { background:#3b4250; }
+
+    /* ---------- viewport overlays ---------- */
+    #gate { position:absolute; top:10px; right:10px; background:rgba(24,27,33,.92); border:1px solid var(--line); border-radius:8px;
+            padding:6px 10px; max-width:420px; font-size:12px; z-index:5; }
+    #tt { position:absolute; top:10px; left:50%; transform:translateX(-50%); display:none; z-index:6; background:#312e81;
+          border:1px solid #6366f1; border-radius:8px; padding:6px 12px; font-size:12px; box-shadow:0 4px 16px rgba(0,0,0,.4); }
+    #code { position:absolute; top:10px; left:10px; bottom:10px; width:min(560px, 46%); display:none; flex-direction:column; z-index:6;
+            background:rgba(14,16,20,.96); border:1px solid var(--line); border-radius:8px; }
+    #code .hd { padding:6px 10px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; gap:8px; align-items:center; }
+    pre.code { margin:0; padding:8px 10px; overflow:auto; flex:1; font:11.5px/1.45 ui-monospace, Menlo, monospace; }
+    .add { background:rgba(34,197,94,.15); color:#bbf7d0; } .del { background:rgba(239,68,68,.15); color:#fecaca; } .hunk { color:#93c5fd; }
+    .cursor { display:inline-block; width:7px; background:#e5e7eb; animation:blink 1s steps(1) infinite; } @keyframes blink { 50% { opacity:0; } }
+    #tip { position:fixed; pointer-events:none; display:none; z-index:30; background:rgba(14,16,20,.96); border:1px solid #475569;
+           border-radius:6px; padding:6px 9px; font-size:12px; max-width:360px; } #tip b { font-family: ui-monospace, monospace; }
+    #chat { position:absolute; display:none; z-index:15; width:320px; background:rgba(20,22,28,.97); border:1px solid var(--pick); border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,.45); }
+    #chat .items { padding:7px 10px; border-bottom:1px solid #3f3f46; font-size:12px; }
+    #chat .item { display:flex; gap:6px; margin:3px 0; } #chat .item b { font-family: ui-monospace, monospace; color:#fdba74; }
+    #chat .num, .pinnum { width:18px; height:18px; border-radius:9px; background:var(--pick); color:#fff; font:600 11px/18px system-ui; text-align:center; flex:none; }
+    .pinnum { position:absolute; z-index:14; pointer-events:none; transform:translate(-50%, -150%); box-shadow:0 1px 4px rgba(0,0,0,.6); }
+    #chat textarea { height:58px; border:0; background:transparent; outline:none; }
     #chat .ft { display:flex; justify-content:space-between; align-items:center; padding:0 10px 8px; font-size:11px; color:#a8a29e; }
-    #chat:before { content:''; position:absolute; left:-7px; top:14px; border:7px solid transparent; border-left:0; border-right-color:#ea580c; }
-    #intervene { display:none; padding:8px 14px 10px; border-bottom:1px solid var(--line); background:#1a1f2b; }
-    #intervene textarea { height:48px; font-size:12px; margin-top:4px; }
-    #intervene .row { margin-top:6px; } #intervene .to b { font-family: ui-monospace, monospace; }
-    .acts { display:flex; gap:6px; margin-top:6px; }
-    .acts button { padding:3px 8px; font-size:12px; background:#2c3038; }
-    .acts button.stop { background:#7f1d1d; } .acts button:hover { filter:brightness(1.25); }
-    .chip.human { background:#6d28d9; color:#ede9fe; }
+
+    /* ---------- bottom: graph + log ---------- */
+    #tabs { display:flex; align-items:center; gap:4px; padding:5px 10px; border-bottom:1px solid var(--line); }
+    #tabs .tab { background:none; color:var(--muted); padding:4px 10px; border-radius:6px; } #tabs .tab.on { background:#2a2f38; color:var(--fg); }
+    #bottom-body { flex:1; min-height:0; display:flex; }
+    #graph-wrap { flex:1; min-width:0; overflow:auto; position:relative; }
+    #graph { position:relative; } #graph svg { position:absolute; left:0; top:0; pointer-events:none; }
+    .grow-row { position:absolute; left:0; right:0; height:28px; display:flex; align-items:center; gap:7px; white-space:nowrap; cursor:pointer;
+                font-size:12px; padding-right:10px; border-radius:4px; }
+    .grow-row:hover { background:rgba(255,255,255,.04); } .grow-row.sel { background:rgba(99,102,241,.16); }
+    .grow-row .lbl { overflow:hidden; text-overflow:ellipsis; } .grow-row .who { font-weight:600; }
+    .grow-row.abandoned .lbl { color:#6b7280; text-decoration:line-through; }
+    .bdg { font:10.5px ui-monospace, monospace; padding:0 5px; border-radius:4px; background:#2a2f38; color:#cbd5e1; }
+    .bdg.ok { background:#14532d; color:#dcfce7; } .bdg.err { background:#7f1d1d; color:#fee2e2; } .bdg.warn { background:#78350f; color:#fef3c7; }
+    #detail { width:440px; border-left:1px solid var(--line); overflow:auto; padding:10px 12px; display:none; }
+    #detail h3 { margin:0 0 4px; font-size:14px; } #detail .k { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.05em; margin-top:10px; }
+    #detail pre.code { max-height:260px; border:1px solid var(--line); border-radius:6px; }
+    #detail .tl div { font-size:12px; margin:2px 0; }
+    #log { flex:1; overflow-y:auto; font:12px/1.4 ui-monospace, Menlo, monospace; padding:6px 10px; display:none; }
+    #log div { white-space:pre-wrap; } #log .warning { color:var(--warn); } #log .error { color:var(--err); }
+    .empty { padding:20px; color:var(--muted); }
+
+    /* ---------- brief modal ---------- */
     #brief-modal { position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:40; display:none; align-items:center; justify-content:center; }
-    #brief-modal .win { width:min(1100px, 94vw); height:min(760px, 90vh); background:var(--panel); border:1px solid #475569;
-                        border-radius:12px; display:grid; grid-template-columns: 1fr 1fr; overflow:hidden; }
-    #brief-modal .col { display:flex; flex-direction:column; min-height:0; }
-    #brief-modal .col + .col { border-left:1px solid var(--line); }
+    #brief-modal .win { width:min(1100px, 94vw); height:min(760px, 90vh); background:var(--panel); border:1px solid #475569; border-radius:12px;
+                        display:grid; grid-template-columns:1fr 1fr; overflow:hidden; }
+    #brief-modal .col { display:flex; flex-direction:column; min-height:0; } #brief-modal .col + .col { border-left:1px solid var(--line); }
     #brief-modal h2 { font-size:15px; margin:0; padding:12px 14px; border-bottom:1px solid var(--line); }
     #bm-chat { flex:1; overflow-y:auto; padding:10px 14px; }
     .msg { margin:8px 0; padding:8px 10px; border-radius:8px; max-width:92%; white-space:pre-wrap; }
-    .msg.user { background:#1e3a8a; margin-left:auto; } .msg.ai { background:#2c3038; }
-    .msg .q { margin-top:6px; padding:5px 8px; background:#1d2027; border-radius:6px; cursor:pointer; font-size:12px; }
-    .msg .q:hover { background:#3b4250; }
-    #bm-input { padding:10px 14px; border-top:1px solid var(--line); }
-    #bm-draft { flex:1; overflow-y:auto; padding:10px 14px; font-size:13px; }
+    .msg.user { background:#1e3a8a; margin-left:auto; } .msg.ai { background:#2a2f38; }
+    .msg .q { margin-top:6px; padding:5px 8px; background:#181b21; border-radius:6px; cursor:pointer; font-size:12px; } .msg .q:hover { background:#3b4250; }
+    #bm-input, #bm-foot { padding:10px 14px; border-top:1px solid var(--line); } #bm-text { height:70px; }
+    #bm-draft { flex:1; overflow-y:auto; padding:10px 14px; }
     #bm-draft .k { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.05em; margin-top:10px; }
-    #bm-draft .pr { margin:6px 0; padding:6px 8px; border-left:3px solid #ea580c; background:#22252d; border-radius:4px; }
-    #bm-draft .pr .why { color:var(--muted); font-size:12px; } .chg { color:#fde68a; }
-    #bm-foot { padding:10px 14px; border-top:1px solid var(--line); display:flex; gap:8px; align-items:center; }
-    .sev { font-size:10px; font-weight:700; padding:1px 6px; border-radius:8px; margin-left:6px; vertical-align:1px; }
-    .sev.critical { background:#dc2626; color:#fff; } .sev.guideline { background:#3f3f46; color:#d4d4d8; }
-    .fyi { border:1px solid #a16207; background:rgba(161,98,7,.12); border-radius:8px; padding:7px 10px; margin-top:8px; font-size:12px; }
-    .fyi b { color:#fde68a; } .fyi .x { float:right; cursor:pointer; color:#a8a29e; }
-    .review { border:1px solid #dc2626; background:rgba(127,29,29,.18); border-radius:8px; padding:9px 11px; margin-top:8px; }
-    .review b.t { color:#fca5a5; } .review .cf { margin:6px 0; font-size:12px; } .review .cf b { color:#fecaca; }
-    .review .alt { display:block; width:100%; text-align:left; margin-top:6px; background:#14532d; }
-    .review .alt small { display:block; color:#bbf7d0; font-weight:400; margin-top:2px; }
-    #tip { position:fixed; pointer-events:none; display:none; z-index:20; background:rgba(16,18,22,.95);
-           border:1px solid #475569; border-radius:6px; padding:6px 9px; font-size:12px; line-height:1.4; }
-    #tip b { font-family: ui-monospace, monospace; font-size:13px; }
-    #parts { padding:8px 14px; border-bottom:1px solid var(--line); }
-    #parts .p { display:inline-block; margin:2px 4px 2px 0; padding:2px 7px; border-radius:10px; background:#2c3038;
-                font:12px ui-monospace, monospace; cursor:pointer; } #parts .p:hover { background:#3b4250; }
+    #bm-draft .pr { margin:6px 0; padding:6px 8px; border-left:3px solid #52525b; background:#22252d; border-radius:4px; }
+    #bm-draft .why { color:var(--muted); font-size:12px; } .chg { color:#fde68a; }
+    .sev { font-size:10px; font-weight:700; padding:1px 6px; border-radius:8px; margin-left:6px; } .sev.critical { background:#dc2626; } .sev.guideline { background:#3f3f46; }
   </style>
   <script type="importmap">
     { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -123,55 +131,83 @@
   </script>
 </head>
 <body>
+<header id="top">
+  <span id="conn" title="backend connection"></span>
+  <h1>CadFactory</h1><span class="sub" id="product">—</span>
+  <span class="grow"></span>
+  <button class="ghost sm" id="brief-btn" title="Product brief: the design intent every change is checked against">📋 Brief</button>
+  <select id="cp" title="checkpoints (newest first)" style="max-width:300px"></select>
+  <button class="ghost sm" id="reset" title="Restore the selected checkpoint (saved as a new commit; history is kept)">⟲ Reset</button>
+  <select id="mode" title="agents"><option value="real">GPT agents</option><option value="mock">mock replay</option></select>
+</header>
+
+<div id="app">
+  <aside id="side">
+    <div class="sec">
+      <div class="hd">Request</div>
+      <textarea id="prompt" placeholder="Describe a change… (or hover the model and press C to ask about a spot)">Add a LiDAR mount on the front deck holes and a battery box at the rear.</textarea>
+      <div id="refs"></div>
+      <div class="row" style="margin-top:6px">
+        <button id="go" class="grow">▶ Run agents</button>
+        <button id="pickbtn" class="ghost" title="Pick mode: click a hole, slot or face to reference it (or hold Alt)">🎯 Pick</button>
+        <button id="cancel" class="ghost" disabled title="Cancel the whole run">■</button>
+      </div>
+      <div id="status">idle</div>
+    </div>
+    <div class="sec" id="attention-sec" style="display:none"><div class="hd">Needs your attention</div><div id="attention"></div></div>
+    <div class="sec" style="flex:1">
+      <div class="hd">Agents <span id="agents-count" class="muted"></span></div>
+      <div id="intervene"><div class="row"><b id="iv-agent" class="mono"></b><span class="muted" id="iv-status"></span></div>
+        <textarea id="iv-text"></textarea>
+        <div class="row"><button class="sm" id="iv-send">💬 Send</button><button class="sm" id="iv-continue">▶ Continue</button>
+          <button class="sm ghost" id="iv-undo" title="Restore its previous version (text above = reason)">↶ Undo edit</button>
+          <button class="sm danger" id="iv-stop">■ Stop</button><span class="grow"></span><button class="sm ghost" id="iv-close">×</button></div></div>
+      <div id="agents"><div class="muted">No agents yet. Write a request and press Run.</div></div>
+    </div>
+    <div class="sec"><details><summary>Parts &amp; earlier agents</summary>
+      <div class="muted" style="margin-top:6px;font-size:12px">Click a part to add its name to the request.</div><div id="parts-list"></div>
+      <div id="sessions-box" style="display:none;margin-top:8px"><div class="muted" style="font-size:12px">Continue an earlier agent:</div><div id="sessions-list"></div></div>
+    </details></div>
+  </aside>
+
+  <main id="view">
+    <div id="gate" class="muted">gate: –</div>
+    <div id="tt"><span id="tt-label"></span> &nbsp;<button class="sm" id="tt-back">Back to live</button></div>
+    <div id="code"><div class="hd"><b id="code-title" class="mono">code</b>
+      <span><button class="sm ghost" id="code-mode">diff</button> <button class="sm ghost" id="code-close">×</button></span></div>
+      <pre class="code" id="code-body"></pre></div>
+    <div id="chat"><div class="items" id="chat-items"></div>
+      <textarea id="chat-text" placeholder="What should change here?  (Enter = run, Esc = close)"></textarea>
+      <div class="ft"><span>Ctrl+click more spots to add them</span><button class="sm" id="chat-send">Run ↵</button></div></div>
+  </main>
+
+  <div id="resizer" title="drag to resize"></div>
+
+  <section id="bottom">
+    <div id="tabs">
+      <button class="tab on" data-tab="graph">🌿 Graph</button><button class="tab" data-tab="log">📜 Log</button>
+      <span class="grow"></span>
+      <label class="muted" style="font-size:12px"><input type="checkbox" id="show-tools"> tool steps</label>
+      <select id="run-sel" title="which run to show" style="max-width:420px"></select>
+    </div>
+    <div id="bottom-body">
+      <div id="graph-wrap"><div id="graph"><div class="empty">The agents' steps will appear here as a graph: one lane per agent, one node per code version.</div></div></div>
+      <div id="detail"></div>
+      <div id="log"></div>
+    </div>
+  </section>
+</div>
+
 <div id="tip"></div>
 <div id="brief-modal"><div class="win">
-  <div class="col"><h2 id="bm-title">What will this product be?</h2>
-    <div id="bm-chat"></div>
+  <div class="col"><h2 id="bm-title">What will this product be?</h2><div id="bm-chat"></div>
     <div id="bm-input"><textarea id="bm-text" placeholder="Describe the product: what it does, where it is used, how it is made…  (Enter = send)"></textarea>
-      <div class="row"><button id="bm-send">Send</button><span class="muted" id="bm-status"></span></div></div></div>
+      <div class="row" style="margin-top:6px"><button id="bm-send">Send</button><span class="muted" id="bm-status"></span></div></div></div>
   <div class="col"><h2>Product brief <span class="muted" id="bm-rev"></span></h2>
-    <div id="bm-draft"><div class="muted">The brief appears here as the AI drafts it. It is the design intent every change is checked against.</div></div>
-    <div id="bm-foot"><button id="bm-confirm" disabled>✔ Confirm brief</button><button id="bm-close" class="ghost">Close</button>
-      <span class="muted" id="bm-hint"></span></div></div>
+    <div id="bm-draft"><div class="muted">The brief appears here as the AI drafts it. It is the design intent every change is checked against; only <b>critical</b> principles can pause a request.</div></div>
+    <div id="bm-foot" class="row"><button id="bm-confirm" disabled>✔ Confirm brief</button><button id="bm-close" class="ghost">Close</button><span class="muted" id="bm-hint"></span></div></div>
 </div></div>
-<div id="app">
-  <aside>
-    <div class="box">
-      <h1>CadFactory — live agents <button id="brief-btn" class="ghost" style="float:right;padding:3px 9px;font-size:12px">📋 Brief</button></h1>
-      <div class="muted">Backend dev page (the real UI is the frontend app).</div>
-    </div>
-    <div class="box">
-      <textarea id="prompt">Add a LiDAR mount on the front deck holes and a battery box at the rear.</textarea>
-      <div class="row">
-        <button id="go">Run agents</button>
-        <select id="mode"><option value="real">real agents (GPT)</option><option value="mock">mock replay</option></select>
-        <button id="cancel" class="ghost" disabled>Cancel</button>
-        <button id="pickbtn" class="ghost" title="Pick mode: click a hole, slot or face to reference it (or hold Alt)">🎯 Pick</button>
-      </div>
-      <div id="refs"></div>
-      <div class="row muted" id="run">idle</div>
-      <div class="row"><select id="cp" style="flex:1" title="checkpoints"></select>
-        <button id="reset" class="ghost" title="Restore the selected checkpoint (history is kept)">⟲ Reset</button></div>
-    </div>
-    <div id="reviews" style="padding:0 14px"></div>
-    <div id="proposals"></div>
-    <div id="intervene"><div class="to">Intervene → <b id="iv-agent"></b> <span class="muted" id="iv-status"></span></div>
-      <textarea id="iv-text" placeholder="Tell this agent something while it works, e.g. 'don't add a handle, only resize it'  (Enter = send)"></textarea>
-      <div class="row"><button id="iv-send">💬 Send</button><button id="iv-continue" style="display:none">▶ Continue</button><button id="iv-undo" class="ghost" title="Restore its previous code version (the text above is sent as the reason)">↶ Undo last edit</button>
-        <button id="iv-stop" class="ghost" style="background:#7f1d1d">■ Stop agent</button></div></div>
-    <div id="parts"><span class="muted">Parts (hover in 3D, click to add to the prompt):</span><div id="parts-list"></div>
-      <div id="sessions-box" style="display:none; margin-top:6px"><span class="muted">Agents you can continue:</span><div id="sessions-list"></div></div></div>
-    <div id="agents"></div>
-  </aside>
-  <main><div id="gate" class="muted">gate: –</div>
-    <div id="chat"><div class="hd" id="chat-items"></div>
-      <textarea id="chat-text" placeholder="What should change here?  (Enter = run, Shift+Enter = newline, Esc = close)"></textarea>
-      <div class="ft"><span id="chat-hint">Ctrl+click / C on more spots to add them</span><button id="chat-send">Run ↵</button></div></div>
-    <div id="code"><div class="hd"><b id="code-title">code</b>
-      <span><button class="ghost" id="code-mode">diff</button> <button class="ghost" id="code-close">×</button></span></div>
-      <pre id="code-body"></pre></div></main>
-  <div id="log"></div>
-</div>
+
 <script type="module">
 // DESIGN §7.5: world frame = design frame (mm, Z-up); every GLB goes under one root group.
 import * as THREE from 'three';
@@ -179,625 +215,654 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const main = document.querySelector('main');
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+const ACTIVE = ['planning', 'ghosting', 'modelling', 'building', 'verifying', 'repairing'];
+
+// ================================================================ 3D viewport
+const view = $('view');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(devicePixelRatio);
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-main.appendChild(renderer.domElement);
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x14161b);
+renderer.setPixelRatio(devicePixelRatio); renderer.toneMapping = THREE.ACESFilmicToneMapping;
+view.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x111318);
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(200, -300, 500); scene.add(sun);
-const camera = new THREE.PerspectiveCamera(38, 1, 1, 20000); camera.up.set(0, 0, 1);
-camera.position.set(330, -430, 330);
+const camera = new THREE.PerspectiveCamera(38, 1, 1, 20000); camera.up.set(0, 0, 1); camera.position.set(330, -430, 330);
 const controls = new OrbitControls(camera, renderer.domElement); controls.target.set(0, 0, 50);
-const grid = new THREE.GridHelper(800, 40, 0x3a404b, 0x262a32); grid.rotation.x = Math.PI / 2; scene.add(grid);
-
+const grid = new THREE.GridHelper(800, 40, 0x363c47, 0x22262e); grid.rotation.x = Math.PI / 2; scene.add(grid);
 function rootGroup() { const g = new THREE.Group(); g.rotation.set(Math.PI / 2, 0, 0); g.scale.setScalar(1000); scene.add(g); return g; }
-const baseRoot = rootGroup(), workRoot = rootGroup(), clashRoot = rootGroup();
-const overlay = new THREE.Group(); scene.add(overlay);       // world-space markers
-const loader = new GLTFLoader(); const cache = new Map();
-const load = (url) => { if (!cache.has(url)) cache.set(url, new Promise((ok, err) => loader.load(url, (g) => ok(g.scene), undefined, err))); return cache.get(url).then((s) => s.clone(true)); };
-
+const baseRoot = rootGroup(), workRoot = rootGroup(), clashRoot = rootGroup(), pickRoot = rootGroup(), ttRoot = rootGroup();
+const overlay = new THREE.Group(); scene.add(overlay);
+const loader = new GLTFLoader(); const glbCache = new Map();
+const load = (url) => { if (!glbCache.has(url)) glbCache.set(url, new Promise((ok, err) => loader.load(url, (g) => ok(g.scene), undefined, err))); return glbCache.get(url).then((s) => s.clone(true)); };
 const edgeMat = new THREE.LineBasicMaterial({ color: 0x0b0d10, transparent: true, opacity: .55 });
-function addEdges(mesh) { const e = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 28), edgeMat); mesh.add(e); }
+const addEdges = (mesh) => mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 28), edgeMat));
+const overlayMat = (color, opacity = .9) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, side: THREE.DoubleSide });
 
-// ---------------------------------------------------------------- state
-const basePart = new Map();     // part -> Object3D (merged assembly)
-const work = new Map();         // agent -> {ghost, current, urls}
-const agents = new Map();       // agent -> last agent.update
-const thoughts = new Map();     // agent -> {text, kind}
-const tools = new Map();        // agent -> [{call_id, tool, status, summary, duration_ms}]
-const code = new Map();         // agent -> {status, version, content, diff}
-const diffs = new Map();        // agent -> Object3D[]
-let selected = null; let codeMode = 'diff';
-let runInfo = null;
+// ================================================================ live state
+const basePart = new Map(), partInfo = new Map(), work = new Map(), agents = new Map(), thoughts = new Map(),
+  tools = new Map(), code = new Map(), diffs = new Map(), focusBoxes = new Map(), sessions = new Map(), refs = new Map();
+let selected = null, codeMode = 'diff', runInfo = null;
 
-const partInfo = new Map();     // part -> PartInfo from assembly.updated
-function renderPartsList() {
-  document.getElementById('parts-list').innerHTML = [...partInfo.keys()].sort()
-    .map((p) => `<span class="p" data-part="${p}">${p}</span>`).join('');
-  document.querySelectorAll('#parts .p').forEach((el) => (el.onclick = () => insertPart(el.dataset.part)));
+function logLine(text, cls = '') {
+  const el = $('log'); const d = document.createElement('div'); d.className = cls;
+  d.textContent = `${new Date().toLocaleTimeString()}  ${text}`; el.appendChild(d); el.scrollTop = el.scrollHeight;
 }
-function insertPart(name) {
-  const ta = document.getElementById('prompt');
-  const pos = ta.selectionStart ?? ta.value.length;
-  const pre = ta.value.slice(0, pos), post = ta.value.slice(pos);
-  const sep = pre && !/\s$/.test(pre) ? ' ' : '';
-  ta.value = pre + sep + name + ' ' + post; ta.focus();
-  ta.selectionStart = ta.selectionEnd = (pre + sep + name + ' ').length;
-}
+function setStatus(text) { $('status').textContent = text; }
 
+// ---------------------------------------------------------------- assembly + working copies
 async function setBase(parts) {
-  partInfo.clear(); parts.forEach((p) => partInfo.set(p.part, p)); renderPartsList();
+  partInfo.clear(); parts.forEach((p) => partInfo.set(p.part, p)); renderParts();
   for (const o of basePart.values()) baseRoot.remove(o); basePart.clear();
   for (const p of parts) {
     const s = await load(p.glb_url);
     s.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); addEdges(o); } });
-    s.userData.part = p.part; baseRoot.add(s); basePart.set(p.part, s);
+    baseRoot.add(s); basePart.set(p.part, s);
   }
   for (const w of work.values()) { if (w.current) workRoot.remove(w.current); if (w.ghost) workRoot.remove(w.ghost); }
   work.clear(); clearClash();
 }
-
 async function setWork(a) {
   const w = work.get(a.agent_id) ?? { urls: {} }; work.set(a.agent_id, w);
   const color = new THREE.Color(a.color);
   if (a.assets.ghost && a.assets.ghost !== w.urls.ghost) {
     w.urls.ghost = a.assets.ghost; const s = await load(a.assets.ghost);
-    s.traverse((o) => o.isMesh && (o.material = new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: .35 })));
+    s.traverse((o) => o.isMesh && (o.material = new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: .3 })));
     if (w.ghost) workRoot.remove(w.ghost); w.ghost = s; workRoot.add(s);
   }
   if (a.assets.current && a.assets.current !== w.urls.current) {
     w.urls.current = a.assets.current; const s = await load(a.assets.current);
     s.traverse((o) => { if (o.isMesh) { o.material = new THREE.MeshStandardMaterial({ color, roughness: .5, metalness: .1 }); addEdges(o); } });
     if (w.current) workRoot.remove(w.current); w.current = s; workRoot.add(s);
-    const base = basePart.get(a.part); if (base) base.visible = false;   // editing an existing part
+    const base = basePart.get(a.part); if (base) base.visible = false;
   }
-  setFocus(a);
-}
-
-const focusBoxes = new Map();
-function setFocus(a) {
   const old = focusBoxes.get(a.agent_id); if (old) overlay.remove(old);
-  if (!a.focus?.bbox || ['merged', 'failed'].includes(a.status)) return;
-  const b = new THREE.Box3(new THREE.Vector3(...a.focus.bbox.min), new THREE.Vector3(...a.focus.bbox.max));
-  const h = new THREE.Box3Helper(b, new THREE.Color(a.color)); h.material.depthTest = false; h.renderOrder = 9;
-  overlay.add(h); focusBoxes.set(a.agent_id, h);
+  if (a.focus?.bbox && ACTIVE.includes(a.status)) {
+    const h = new THREE.Box3Helper(new THREE.Box3(new THREE.Vector3(...a.focus.bbox.min), new THREE.Vector3(...a.focus.bbox.max)), new THREE.Color(a.color));
+    h.material.depthTest = false; h.renderOrder = 9; overlay.add(h); focusBoxes.set(a.agent_id, h);
+  }
 }
-
 function clearClash() { while (clashRoot.children.length) clashRoot.remove(clashRoot.children[0]); for (const m of [...overlay.children]) if (m.userData.clash) overlay.remove(m); }
 async function showGate(g) {
-  const el = document.getElementById('gate');
-  el.innerHTML = `<b style="color:${g.passed ? 'var(--ok)' : 'var(--err)'}">gate ${g.scope}: ${g.passed ? 'PASS' : 'FAIL'}</b> <span class="muted">${g.duration_ms} ms · ${g.engine}</span>` +
-    g.conflicts.map((c) => `<div style="color:${c.severity === 'error' ? 'var(--err)' : 'var(--warn)'}">${c.type}: ${c.message}</div>`).join('');
+  $('gate').innerHTML = `<b style="color:${g.passed ? 'var(--ok)' : 'var(--err)'}">gate ${g.scope}${g.agent_id ? ' · ' + g.agent_id : ''}: ${g.passed ? 'PASS' : 'FAIL'}</b> <span class="muted">${g.duration_ms} ms</span>` +
+    g.conflicts.map((c) => `<div style="color:${c.severity === 'error' ? 'var(--err)' : 'var(--warn)'}">${esc(c.type)}: ${esc(c.message)}</div>`).join('');
   clearClash();
   for (const c of g.conflicts) {
-    if (c.clash_mesh_url) { const s = await load(c.clash_mesh_url);
-      s.traverse((o) => { if (o.isMesh) { o.material = new THREE.MeshBasicMaterial({ color: 0xef4444, depthTest: false, transparent: true, opacity: .9 }); o.renderOrder = 10; } });
-      clashRoot.add(s); }
+    if (c.clash_mesh_url) { const s = await load(c.clash_mesh_url); s.traverse((o) => { if (o.isMesh) { o.material = overlayMat(0xef4444); o.renderOrder = 10; } }); clashRoot.add(s); }
     if (c.centroid) { const m = new THREE.Mesh(new THREE.SphereGeometry(2.5, 16, 10), new THREE.MeshBasicMaterial({ color: 0xef4444, depthTest: false }));
       m.position.set(...c.centroid); m.renderOrder = 11; m.userData.clash = true; overlay.add(m); }
   }
 }
-
-// ---------------------------------------------------------------- UI
-function renderCards() {
-  const el = document.getElementById('agents');
-  el.innerHTML = [...agents.values()].map((a) => `
-    <div class="card" style="border-left-color:${a.color}">
-      <div class="hd"><b>${a.agent_id} → ${a.part}</b><span class="st ${a.status}">${a.status}</span></div>
-      <div class="step">${a.step}</div>
-      <div class="muted">attempt ${a.attempt}</div>
-      <ul>${a.plan.map((p) => `<li class="${p.state}">${p.text}</li>`).join('')}</ul>
-      ${thoughts.get(a.agent_id) ? `<div class="thought ${thoughts.get(a.agent_id).kind}">💭 ${esc(thoughts.get(a.agent_id).text.slice(-300))}</div>` : ''}
-      ${ACTIVE.includes(a.status) ? `<div class="acts"><button data-act="msg" data-id="${a.agent_id}">💬 Message</button>
-        <button data-act="undo" data-id="${a.agent_id}">↶ Undo edit</button><button class="stop" data-act="stop" data-id="${a.agent_id}">■ Stop</button></div>`
-        : sessions.has(a.agent_id) ? `<div class="acts"><button data-act="cont" data-id="${a.agent_id}">💬 Continue</button></div>` : ''}
-      <div class="chips">${(tools.get(a.agent_id) ?? []).slice(-12).map((c) =>
-        `<span class="chip ${c.status}" title="${esc(c.summary)}">${c.tool.replace('_', ' ')}${c.duration_ms != null ? ' ' + (c.duration_ms / 1000).toFixed(1) + 's' : ''}</span>`).join('')}</div>
-    </div>`).join('');
-  document.querySelectorAll('.card').forEach((el, i) => {
-    const id = [...agents.keys()][i]; el.classList.toggle('sel', id === selected);
-    el.onclick = () => { selected = id; renderCards(); renderCode(); renderIntervene(); };
-  });
-  document.querySelectorAll('.acts button').forEach((b) => (b.onclick = (ev) => {
-    ev.stopPropagation(); selected = b.dataset.id; renderCards(); renderCode(); renderIntervene();
-    if (b.dataset.act === 'msg' || b.dataset.act === 'cont') document.getElementById('iv-text').focus();
-    if (b.dataset.act === 'undo') intervene('undo');
-    if (b.dataset.act === 'stop') intervene('stop');
-  }));
-  renderIntervene();
-}
-const ACTIVE = ['planning', 'ghosting', 'modelling', 'building', 'verifying', 'repairing'];
-const sessions = new Map();   // agent_id -> {part, color, last_task}: finished agents to continue
-async function loadSessions() {
-  const r = await fetch('/api/agents'); if (!r.ok) return;
-  sessions.clear(); (await r.json()).agents.forEach((a) => sessions.set(a.agent_id, a));
-  document.getElementById('sessions-box').style.display = sessions.size ? 'block' : 'none';
-  document.getElementById('sessions-list').innerHTML = [...sessions.values()].map((a) =>
-    `<span class="p" data-agent="${a.agent_id}" title="last: ${esc(a.last_task)}" style="border-left:3px solid ${a.color}">${a.agent_id} → ${a.part}</span>`).join('');
-  document.querySelectorAll('#sessions-list .p').forEach((el) => (el.onclick = () => {
-    selected = el.dataset.agent; renderCards(); renderCode(); renderIntervene(); document.getElementById('iv-text').focus(); }));
-  renderCards();
-}
-function renderIntervene() {
-  const a = selected && (agents.get(selected) ?? (sessions.has(selected) ? { ...sessions.get(selected), agent_id: selected, status: 'finished' } : null));
-  const box = document.getElementById('intervene');
-  if (!a) { box.style.display = 'none'; return; }
-  box.style.display = 'block';
-  document.getElementById('iv-agent').textContent = `${a.agent_id} → ${a.part}`;
-  document.getElementById('iv-agent').style.color = a.color;
-  const live = ACTIVE.includes(a.status); const canContinue = !live && sessions.has(a.agent_id);
-  document.getElementById('iv-status').textContent = live ? `(${a.status})`
-    : canContinue ? `(${a.status} — send a follow-up to continue its work)` : `(${a.status} — finished)`;
-  document.getElementById('iv-text').placeholder = live
-    ? "Tell this agent something while it works, e.g. 'don't add a handle, only resize it'  (Enter = send)"
-    : "Follow-up for this agent, e.g. 'now add two M3 holes on the top plate'  (Enter = continue)";
-  document.getElementById('iv-send').style.display = live ? '' : 'none';
-  document.getElementById('iv-undo').style.display = live ? '' : 'none';
-  document.getElementById('iv-stop').style.display = live ? '' : 'none';
-  document.getElementById('iv-continue').style.display = canContinue ? '' : 'none';
-  document.getElementById('iv-text').disabled = !(live || canContinue);
-}
-async function continueAgent() {
-  const id = selected; const ta = document.getElementById('iv-text'); const text = ta.value.trim();
-  if (!id || !text) { ta.focus(); return; }
-  const r = await fetch(`/api/agents/${id}/continue`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
-  const res = await r.json();
-  if (!r.ok) { logLine(`▶ continue ${id} failed (${r.status}): ${res.detail}`, 'error'); return; }
-  logLine(`▶ continue → ${id}: ${res.detail}`); ta.value = '';
-}
-document.getElementById('iv-continue').onclick = continueAgent;
-async function intervene(action) {
-  const a = selected && agents.get(selected); if (!a || !runInfo) return;
-  const ta = document.getElementById('iv-text'); const text = ta.value.trim();
-  if (action === 'message' && !text) { ta.focus(); return; }
-  if (action === 'stop' && !confirm(`Stop ${a.agent_id}? Its changes in this run are discarded; other agents continue.`)) return;
-  const url = `/api/runs/${runInfo.run_id}/agents/${a.agent_id}/${action}`;
-  const body = action === 'message' ? { text } : action === 'undo' ? { note: text } : undefined;
-  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
-  const res = await r.json();
-  if (!r.ok) { logLine(`✋ ${action} ${a.agent_id} failed (${r.status}): ${res.detail}`, 'error'); return; }
-  logLine(`✋ ${action} → ${a.agent_id}: ${res.detail}`); if (action !== 'stop') ta.value = '';
-}
-document.getElementById('iv-send').onclick = () => intervene('message');
-document.getElementById('iv-undo').onclick = () => intervene('undo');
-document.getElementById('iv-stop').onclick = () => intervene('stop');
-document.getElementById('iv-text').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) {
-    e.preventDefault();
-    const a = selected && agents.get(selected);
-    if (a && ACTIVE.includes(a.status)) intervene('message'); else continueAgent();
-  }
-  e.stopPropagation();
-});
-const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-function renderCode() {
-  const box = document.getElementById('code');
-  const c = selected && code.get(selected);
-  if (!selected) { box.style.display = 'none'; return; }
-  box.style.display = 'flex';
-  const a = agents.get(selected);
-  document.getElementById('code-title').textContent =
-    `${selected} · parts/${a?.part}.py · ${c ? (c.status === 'typing' ? 'typing v' + c.version + '…' : 'saved v' + c.version) : 'no code yet'}`;
-  const body = document.getElementById('code-body');
-  if (!c) { body.textContent = ''; return; }
-  if (c.status === 'typing' || codeMode === 'full' || !c.diff) {
-    body.innerHTML = esc(c.content) + (c.status === 'typing' ? '<span class="cursor">&nbsp;</span>' : '');
-    if (c.status === 'typing') body.scrollTop = body.scrollHeight;
-  } else {
-    body.innerHTML = c.diff.split('\n').map((l) => {
-      const cls = l.startsWith('@@') ? 'hunk' : l.startsWith('+') && !l.startsWith('+++') ? 'add' : l.startsWith('-') && !l.startsWith('---') ? 'del' : '';
-      return `<div class="${cls}">${esc(l) || '&nbsp;'}</div>`; }).join('');
-  }
-}
-document.getElementById('code-close').onclick = () => { selected = null; renderCards(); renderCode(); };
-document.getElementById('code-mode').onclick = (e) => { codeMode = codeMode === 'diff' ? 'full' : 'diff'; e.target.textContent = codeMode; renderCode(); };
-
-function addProposal(p) {
-  const el = document.createElement('div'); el.className = 'prop';
-  el.innerHTML = `<b>💡 ${esc(p.title)}</b><div class="why">${esc(p.reason)}</div>
-    <textarea>${esc(p.prompt)}</textarea>
-    <div class="row"><button class="apply">Apply</button><button class="ghost dismiss">Dismiss</button>
-    <span class="muted">${p.source === 'planner' ? 'suggested by the planner' : 'found by the geometry check'}</span></div>`;
-  el.querySelector('.dismiss').onclick = () => el.remove();
-  el.querySelector('.apply').onclick = () => {
-    document.getElementById('prompt').value = el.querySelector('textarea').value;
-    el.remove(); document.getElementById('go').click();
-  };
-  document.getElementById('proposals').appendChild(el);
-  for (const part of p.parts) {            // flash the parts the suggestion is about
-    const o = basePart.get(part); if (!o) continue;
-    o.traverse((m) => m.isMesh && m.material.emissive && m.material.emissive.setHex(0x7c4a03));
-    setTimeout(() => o.traverse((m) => m.isMesh && m.material.emissive && m.material.emissive.setHex(0)), 4000);
-  }
-}
-
 async function showDiff(e) {
   for (const o of diffs.get(e.agent_id) ?? []) workRoot.remove(o);
   const objs = [];
-  for (const [url, color, opacity] of [[e.added_url, 0x22c55e, .85], [e.removed_url, 0xef4444, .55]]) {
-    if (!url) continue;
-    const s = await load(url);
-    s.traverse((o) => { if (o.isMesh) { o.material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false }); o.renderOrder = 8; } });
-    workRoot.add(s); objs.push(s);
+  for (const [url, color, op] of [[e.added_url, 0x22c55e, .85], [e.removed_url, 0xef4444, .55]]) {
+    if (!url) continue; const s = await load(url);
+    s.traverse((o) => { if (o.isMesh) { o.material = overlayMat(color, op); o.renderOrder = 8; } }); workRoot.add(s); objs.push(s);
   }
   diffs.set(e.agent_id, objs);
   setTimeout(() => { if (diffs.get(e.agent_id) === objs) { objs.forEach((o) => workRoot.remove(o)); diffs.delete(e.agent_id); } }, 9000);
 }
-function logLine(text, cls = '') { const el = document.getElementById('log'); const d = document.createElement('div');
-  d.className = cls; d.textContent = text; el.appendChild(d); el.scrollTop = el.scrollHeight; }
 
-async function onEvent(e) {
-  switch (e.type) {
-    case 'assembly.updated': await setBase(e.parts); logLine(`◆ assembly: ${e.parts.map((p) => p.part).join(', ')}`); break;
-    case 'run.started': { const keep = e.agents.length === 1 && e.agents[0].agent_id === selected ? selected : null;
-      document.getElementById('proposals').innerHTML = ''; refs.clear(); renderRefs(); clearPickHighlight(); setPickMode(false); runInfo = e; agents.clear(); thoughts.clear(); tools.clear(); code.clear(); selected = keep; renderCode(); renderCards(); } document.getElementById('run').textContent = `▶ ${e.run_id}: ${e.agents.map((a) => `${a.agent_id}→${a.part}`).join(', ')}`;
-      document.getElementById('cancel').disabled = false; logLine(`▶ run ${e.run_id} (${e.mode})`); break;
-    case 'agent.update': agents.set(e.agent_id, e); renderCards(); await setWork(e);
-      if (['merged', 'failed'].includes(e.status)) { for (const o of diffs.get(e.agent_id) ?? []) workRoot.remove(o); diffs.delete(e.agent_id); }
-      break;
-    case 'agent.thought': thoughts.set(e.agent_id, { text: e.text, kind: e.kind }); renderCards(); break;
-    case 'agent.tool': { const list = tools.get(e.agent_id) ?? []; const i = list.findIndex((c) => c.call_id === e.call_id);
-      if (i >= 0) list[i] = e; else list.push(e); tools.set(e.agent_id, list); renderCards();
-      if (e.status !== 'started') logLine(`[${e.agent_id}] ${e.tool} ${e.status} ${e.duration_ms ? (e.duration_ms / 1000).toFixed(1) + 's' : ''} — ${e.summary}`, e.status === 'error' ? 'warning' : '');
-      break; }
-    case 'agent.message': { const list = tools.get(e.agent_id) ?? [];
-      list.push({ call_id: `h${e.seq}`, tool: `you: ${e.action}`, status: 'human', summary: e.text, duration_ms: null });
-      tools.set(e.agent_id, list); renderCards(); logLine(`✋ you → ${e.agent_id} (${e.action}): ${e.text}`); break; }
-    case 'agent.code': code.set(e.agent_id, e); if (!selected) selected = e.agent_id; if (selected === e.agent_id) renderCode();
-      if (e.status === 'saved') logLine(`[${e.agent_id}] saved parts/${e.part}.py v${e.version}`); break;
-    case 'agent.diff': await showDiff(e); logLine(`[${e.agent_id}] change: +${e.added_mm3} mm³ / −${e.removed_mm3} mm³`); break;
-    case 'gate.report': await showGate(e); break;
-    case 'log': if (e.level !== 'debug') logLine(`[${e.agent_id ?? 'orch'}] ${e.message}`, e.level); break;
-    case 'checkpoint.created': logLine(`⚑ checkpoint ${e.checkpoint_id}: ${e.summary}`); loadCheckpoints(); break;
-    case 'review.required': addReview(e); logLine(`⚖ design review: ${e.verdict} — ${e.summary}`, 'warning'); break;
-    case 'review.noted': { const el = document.createElement('div'); el.className = 'fyi';
-      el.innerHTML = `<span class="x" title="dismiss">×</span><b>FYI from the design review</b> (proceeding): ${esc(e.summary)}` +
-        e.conflicts.map((c) => `<div class="muted">• ${esc(c.principle_id)} ${esc(c.principle)} — ${esc(c.explanation)}</div>`).join('');
-      el.querySelector('.x').onclick = () => el.remove(); document.getElementById('reviews').appendChild(el);
-      logLine(`⚖ review note (proceeding): ${e.summary}`); break; }
-    case 'review.resolved': document.getElementById(`review-${e.review_id}`)?.remove();
-      logLine(`⚖ review decision: ${e.decision}${e.prompt ? ' → ' + e.prompt.slice(0, 120) : ''}`); break;
-    case 'brief.updated': logLine(`📋 brief rev ${e.rev}: ${e.product}${e.changes.length ? ' — ' + e.changes.join('; ') : ''}`); break;
-    case 'proposal.created': addProposal(e); logLine(`💡 suggestion: ${e.title}`); break;
-    case 'run.finished': loadSessions(); document.getElementById('run').textContent = `■ ${e.outcome}: ${e.summary}`;
-      document.getElementById('go').disabled = false; document.getElementById('cancel').disabled = true; logLine(`■ ${e.outcome}: ${e.summary}`); break;
-  }
+// ---------------------------------------------------------------- parts + sessions
+function renderParts() {
+  $('parts-list').innerHTML = [...partInfo.keys()].sort().map((p) => `<span class="p" data-part="${p}">${p}</span>`).join('');
+  document.querySelectorAll('#parts-list .p').forEach((el) => (el.onclick = () => insertText(el.dataset.part)));
+}
+function insertText(text) {
+  const ta = $('prompt'); const pos = ta.selectionStart ?? ta.value.length;
+  const pre = ta.value.slice(0, pos), post_ = ta.value.slice(pos); const sep = pre && !/\s$/.test(pre) ? ' ' : '';
+  ta.value = pre + sep + text + ' ' + post_; ta.focus(); ta.selectionStart = ta.selectionEnd = (pre + sep + text + ' ').length;
+}
+async function loadSessions() {
+  const r = await fetch('/api/agents'); if (!r.ok) return;
+  sessions.clear(); (await r.json()).agents.forEach((a) => sessions.set(a.agent_id, a));
+  $('sessions-box').style.display = sessions.size ? 'block' : 'none';
+  $('sessions-list').innerHTML = [...sessions.values()].map((a) => `<span class="p" data-agent="${a.agent_id}" title="last: ${esc(a.last_task)}" style="border-left:3px solid ${a.color}">${a.agent_id} → ${a.part}</span>`).join('');
+  document.querySelectorAll('#sessions-list .p').forEach((el) => (el.onclick = () => selectAgent(el.dataset.agent, true)));
+  renderCards();
 }
 
-let queue = Promise.resolve();
-function connect() {
-  const ws = new WebSocket(`ws://${location.host}/ws/events`);
-  ws.onmessage = (m) => { const e = JSON.parse(m.data); queue = queue.then(() => onEvent(e)).catch(console.error); };
-  ws.onclose = () => setTimeout(connect, 1000);
+// ---------------------------------------------------------------- agent cards + intervention
+function selectAgent(id, focus = false) { selected = id; renderCards(); renderCode(); if (focus) $('iv-text').focus(); }
+function renderCards() {
+  const el = $('agents');
+  $('agents-count').textContent = agents.size ? `${agents.size}` : '';
+  if (!agents.size) { el.innerHTML = '<div class="muted">No agents yet. Write a request and press Run.</div>'; renderIntervene(); return; }
+  el.innerHTML = [...agents.values()].map((a) => {
+    const th = thoughts.get(a.agent_id); const done = a.plan.filter((p) => p.state === 'done').length;
+    const act = a.plan.find((p) => p.state === 'active');
+    return `<div class="card ${a.agent_id === selected ? 'sel' : ''}" data-id="${a.agent_id}" style="border-left-color:${a.color}">
+      <div class="row"><b class="grow">${a.agent_id} <span class="muted">→ ${a.part}</span></b><span class="pill ${a.status}">${a.status}</span></div>
+      <div class="step">${esc(a.step)}</div>
+      ${a.plan.length ? `<div class="plan">plan ${done}/${a.plan.length}${act ? ` · <span class="active">${esc(act.text)}</span>` : ''} · attempt ${a.attempt}</div>` : ''}
+      ${th ? `<div class="thought">💭 ${esc(th.text.slice(-240))}</div>` : ''}
+      <div class="chips">${(tools.get(a.agent_id) ?? []).slice(-8).map((c) => `<span class="chip ${c.status}" title="${esc(c.summary)}">${esc(c.tool.replace('_', ' '))}${c.duration_ms != null ? ' ' + (c.duration_ms / 1000).toFixed(1) + 's' : ''}</span>`).join('')}</div>
+      <div class="acts">${ACTIVE.includes(a.status) ? `<button class="sm ghost" data-act="msg">💬</button><button class="sm ghost" data-act="undo">↶</button><button class="sm danger" data-act="stop">■</button>`
+        : sessions.has(a.agent_id) ? `<button class="sm ghost" data-act="msg">💬 Continue</button>` : ''}<span class="grow"></span><button class="sm ghost" data-act="code">&lt;/&gt; code</button></div>
+    </div>`; }).join('');
+  el.querySelectorAll('.card').forEach((c) => (c.onclick = () => selectAgent(c.dataset.id)));
+  el.querySelectorAll('[data-act]').forEach((b) => (b.onclick = (ev) => {
+    ev.stopPropagation(); const id = b.closest('.card').dataset.id; selectAgent(id);
+    if (b.dataset.act === 'msg') $('iv-text').focus();
+    if (b.dataset.act === 'undo') intervene('undo');
+    if (b.dataset.act === 'stop') intervene('stop');
+    if (b.dataset.act === 'code') { $('code').style.display = 'flex'; renderCode(); }
+  }));
+  renderIntervene();
 }
-connect();
+function renderIntervene() {
+  const a = selected && (agents.get(selected) ?? (sessions.has(selected) ? { ...sessions.get(selected), agent_id: selected, status: 'finished' } : null));
+  if (!a) { $('intervene').style.display = 'none'; return; }
+  $('intervene').style.display = 'block';
+  $('iv-agent').textContent = `${a.agent_id} → ${a.part}`; $('iv-agent').style.color = a.color;
+  const live = ACTIVE.includes(a.status), cont = !live && sessions.has(a.agent_id);
+  $('iv-status').textContent = live ? ` working (${a.status})` : cont ? ' finished — send a follow-up' : ' finished';
+  $('iv-text').placeholder = live ? "Tell this agent something while it works (Enter = send)" : "Follow-up for this agent, e.g. 'now add two M3 holes' (Enter)";
+  for (const [id, show] of [['iv-send', live], ['iv-undo', live], ['iv-stop', live], ['iv-continue', cont]]) $(id).style.display = show ? '' : 'none';
+  $('iv-text').disabled = !(live || cont);
+}
+async function intervene(action) {
+  const a = selected && agents.get(selected); if (!a || !runInfo) return;
+  const text = $('iv-text').value.trim();
+  if (action === 'message' && !text) { $('iv-text').focus(); return; }
+  if (action === 'stop' && !confirm(`Stop ${a.agent_id}? Its changes in this run are discarded; other agents continue.`)) return;
+  const r = await post(`/api/runs/${runInfo.run_id}/agents/${a.agent_id}/${action}`, action === 'message' ? { text } : action === 'undo' ? { note: text } : undefined);
+  const res = await r.json();
+  if (!r.ok) { logLine(`✋ ${action} ${a.agent_id} failed: ${res.detail}`, 'error'); alert(res.detail); return; }
+  logLine(`✋ ${action} → ${a.agent_id}: ${res.detail}`); if (action !== 'stop') $('iv-text').value = '';
+}
+async function continueAgent() {
+  const text = $('iv-text').value.trim(); if (!selected || !text) return;
+  const r = await post(`/api/agents/${selected}/continue`, { text }); const res = await r.json();
+  if (!r.ok) { logLine(`▶ continue failed: ${res.detail}`, 'error'); alert(res.detail); return; }
+  logLine(`▶ continue → ${selected}: ${res.detail}`); $('iv-text').value = '';
+}
+$('iv-send').onclick = () => intervene('message'); $('iv-undo').onclick = () => intervene('undo');
+$('iv-stop').onclick = () => intervene('stop'); $('iv-continue').onclick = continueAgent;
+$('iv-close').onclick = () => { selected = null; renderCards(); renderCode(); };
+$('iv-text').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); const a = selected && agents.get(selected); (a && ACTIVE.includes(a.status)) ? intervene('message') : continueAgent(); }
+  e.stopPropagation();
+});
+function diffHtml(diff) {
+  return (diff || '').split('\n').map((l) => `<div class="${l.startsWith('@@') ? 'hunk' : l.startsWith('+') && !l.startsWith('+++') ? 'add' : l.startsWith('-') && !l.startsWith('---') ? 'del' : ''}">${esc(l) || '&nbsp;'}</div>`).join('');
+}
+function renderCode() {
+  const c = selected && code.get(selected); const a = selected && agents.get(selected);
+  if (!selected) { $('code').style.display = 'none'; return; }
+  $('code-title').textContent = `${selected} · parts/${a?.part ?? '?'}.py · ${c ? (c.status === 'typing' ? 'typing v' + c.version + '…' : 'v' + c.version) : 'no code yet'}`;
+  const body = $('code-body'); if (!c) { body.textContent = ''; return; }
+  if (c.status === 'typing' || codeMode === 'full' || !c.diff) { body.innerHTML = esc(c.content) + (c.status === 'typing' ? '<span class="cursor">&nbsp;</span>' : ''); if (c.status === 'typing') body.scrollTop = body.scrollHeight; }
+  else body.innerHTML = diffHtml(c.diff);
+}
+$('code-close').onclick = () => ($('code').style.display = 'none');
+$('code-mode').onclick = (e) => { codeMode = codeMode === 'diff' ? 'full' : 'diff'; e.target.textContent = codeMode; renderCode(); };
 
-document.getElementById('go').onclick = async () => {
-  document.querySelectorAll('#reviews .fyi').forEach((x) => x.remove());
-  const btn = document.getElementById('go'); btn.disabled = true;
-  const r = await fetch('/api/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt: document.getElementById('prompt').value, mode: document.getElementById('mode').value,
-      references: [...refs.values()].filter((r) => document.getElementById('prompt').value.includes(`[${r.ref_id}`)) }) });
-  const body = await r.json(); if (!r.ok) { logLine(`error ${r.status}: ${body.detail}`, 'error'); btn.disabled = false;
-    if (r.status === 409 && /brief/i.test(body.detail)) openBrief(); }
-};
-async function loadCheckpoints() {
-  const r = await fetch('/api/checkpoints'); if (!r.ok) return;
-  const { checkpoints } = await r.json(); const sel = document.getElementById('cp');
-  sel.innerHTML = checkpoints.slice().reverse().map((c) =>
-    `<option value="${c.tag}">${c.tag} — ${esc(c.summary).slice(0, 60)}</option>`).join('');
-  sel.value = 'cp/0';
-}
-document.getElementById('reset').onclick = async () => {
-  const cp = document.getElementById('cp').value;
-  if (!confirm(`Reset the design to ${cp}? This is saved as a new commit; you can return to later checkpoints.`)) return;
-  const btn = document.getElementById('reset'); btn.disabled = true; btn.textContent = '⟲ Resetting…';
-  const r = await fetch('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ checkpoint: cp }) });
-  const body = await r.json(); btn.disabled = false; btn.textContent = '⟲ Reset';
-  if (!r.ok) { logLine(`reset failed (${r.status}): ${body.detail}`, 'error'); return; }
-  agents.clear(); thoughts.clear(); tools.clear(); code.clear(); selected = null; renderCards(); renderCode();
-  document.getElementById('proposals').innerHTML = ''; document.getElementById('gate').innerHTML = 'gate: –';
-  document.getElementById('run').textContent = `⟲ reset to ${cp}`; logLine(`⟲ reset to ${cp}`);
-  loadCheckpoints();
-};
-loadCheckpoints();
-loadSessions();
-
-// ---------------------------------------------------------------- product brief (design intent)
-let briefState = null; let bmDraft = null; let bmChanges = []; let bmRestart = true;
-async function loadBrief() {
-  const r = await fetch('/api/brief'); if (!r.ok) return null;
-  briefState = await r.json(); return briefState;
-}
-function renderDraft(d, changes = [], label = '') {
-  const el = document.getElementById('bm-draft');
-  if (!d) return;
-  el.innerHTML = `${changes.length ? `<div class="k">Changes</div>${changes.map((c) => `<div class="chg">• ${esc(c)}</div>`).join('')}` : ''}
-    <div class="k">Product</div><div><b>${esc(d.product)}</b></div><div>${esc(d.use_case)}</div>
-    <div class="k">Environment</div><div>${esc(d.environment)}</div>
-    <div class="k">Users</div><div>${esc(d.users)}</div>
-    <div class="k">Manufacturing</div><div>${esc(d.manufacturing)}</div>
-    <div class="k">Priorities</div><div>${d.priorities.map(esc).join(' &gt; ')}</div>
-    <div class="k">Design principles <span class="muted" style="text-transform:none;letter-spacing:0">— only <b>critical</b> ones can pause a request</span></div>${d.principles.map((p) => `<div class="pr" style="border-left-color:${p.severity === 'critical' ? '#dc2626' : '#52525b'}"><b>${esc(p.id)} ${esc(p.title)}</b><span class="sev ${p.severity || 'guideline'}">${p.severity || 'guideline'}</span><div>${esc(p.rule)}</div><div class="why">why: ${esc(p.why)}</div></div>`).join('')}
-    ${d.assumptions.length ? `<div class="k">Assumptions</div>${d.assumptions.map((a) => `<div class="muted">• ${esc(a)}</div>`).join('')}` : ''}`;
-  document.getElementById('bm-rev').textContent = label;
-}
-function chatMsg(role, text, questions = []) {
-  const el = document.createElement('div'); el.className = `msg ${role}`; el.textContent = text;
-  for (const q of questions) { const d = document.createElement('div'); d.className = 'q'; d.textContent = '❓ ' + q;
-    d.onclick = () => { const ta = document.getElementById('bm-text'); ta.value += (ta.value ? '\n' : '') + q.replace(/\?.*$/, '?') + ' '; ta.focus(); };
-    el.appendChild(d); }
-  const box = document.getElementById('bm-chat'); box.appendChild(el); box.scrollTop = box.scrollHeight;
-}
-async function openBrief(prefill = '') {
-  await loadBrief();
-  document.getElementById('brief-modal').style.display = 'flex';
-  document.getElementById('bm-chat').innerHTML = ''; bmDraft = null; bmChanges = []; bmRestart = true;
-  document.getElementById('bm-confirm').disabled = true;
-  if (briefState?.exists) {
-    document.getElementById('bm-title').textContent = 'Edit the product brief';
-    renderDraft(briefState.brief, [], `(rev ${briefState.rev}, confirmed)`);
-    chatMsg('ai', 'This is the current brief. Tell me what should change — e.g. "it will also be used in heavy rain" or "weight matters more than cost now".');
-    document.getElementById('bm-close').style.display = '';
-  } else {
-    document.getElementById('bm-title').textContent = 'What will this product be?';
-    chatMsg('ai', 'Before the agents start modelling, let\'s agree on what this product is for. Describe it: what it does, where it is used (indoor/outdoor, rain, dust), who maintains it, and how the parts are made.');
-    document.getElementById('bm-close').style.display = 'none';   // onboarding is required
-  }
-  const ta = document.getElementById('bm-text'); ta.value = prefill; ta.focus();
-}
-async function briefSend() {
-  const ta = document.getElementById('bm-text'); const message = ta.value.trim(); if (!message) return;
-  chatMsg('user', message); ta.value = ''; document.getElementById('bm-status').textContent = 'thinking…';
-  document.getElementById('bm-send').disabled = true;
-  try {
-    const r = await fetch('/api/brief/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message, restart: bmRestart }) });
-    const res = await r.json(); bmRestart = false;
-    if (!r.ok) { chatMsg('ai', `Error ${r.status}: ${res.detail}`); return; }
-    chatMsg('ai', res.reply, res.questions);
-    if (res.draft) { bmDraft = res.draft; bmChanges = res.changes; renderDraft(res.draft, res.changes, res.ready ? '(draft — ready to confirm)' : '(draft — questions open)');
-      document.getElementById('bm-confirm').disabled = false; }
-    document.getElementById('bm-hint').textContent = res.ready ? 'Ready: confirm, or keep refining.' : (res.draft ? 'You can confirm now or answer the questions first.' : '');
-  } finally { document.getElementById('bm-status').textContent = ''; document.getElementById('bm-send').disabled = false; }
-}
-document.getElementById('bm-send').onclick = briefSend;
-document.getElementById('bm-text').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); briefSend(); } e.stopPropagation(); });
-document.getElementById('bm-confirm').onclick = async () => {
-  if (!bmDraft) return;
-  const r = await fetch('/api/brief/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ brief: bmDraft, changes: bmChanges }) });
-  const res = await r.json(); if (!r.ok) { chatMsg('ai', `Error ${r.status}: ${res.detail}`); return; }
-  briefState = res; document.getElementById('brief-modal').style.display = 'none';
-  logLine(`📋 product brief rev ${res.rev} confirmed: ${res.brief.product}`);
-};
-document.getElementById('bm-close').onclick = () => (document.getElementById('brief-modal').style.display = 'none');
-document.getElementById('brief-btn').onclick = () => openBrief();
-loadBrief().then((b) => { if (b && !b.exists) openBrief(); });
-
-// ---------------------------------------------------------------- design review (run paused)
+// ---------------------------------------------------------------- attention: reviews, suggestions, FYI
+function attention(el) { $('attention').appendChild(el); syncAttention(); }
+function syncAttention() { $('attention-sec').style.display = $('attention').children.length ? '' : 'none'; }
+new MutationObserver(syncAttention).observe($('attention'), { childList: true });
 function addReview(e) {
   const el = document.createElement('div'); el.className = 'review'; el.id = `review-${e.review_id}`;
-  el.innerHTML = `<b class="t">⚖ Design review: this breaks a critical requirement</b>
-    <div style="margin-top:4px">${esc(e.summary)}</div>
+  el.innerHTML = `<b class="t">⚖ This breaks a critical requirement</b><div style="margin-top:3px">${esc(e.summary)}</div>
     ${e.conflicts.map((c) => `<div class="cf"><b>${esc(c.principle_id)} ${esc(c.principle)}</b> — ${esc(c.explanation)}</div>`).join('')}
     ${e.alternatives.map((a, i) => `<button class="alt" data-i="${i}">Use: ${esc(a.title)}<small>${esc(a.prompt)}</small></button>`).join('')}
-    <div class="row" style="flex-wrap:wrap"><button class="ghost" data-d="proceed">Proceed anyway</button>
-      <button class="ghost" data-d="edit_brief">Edit brief</button><button class="ghost" data-d="cancel">Cancel</button></div>`;
+    <div class="row" style="margin-top:6px;flex-wrap:wrap"><button class="sm ghost" data-d="proceed">Proceed anyway</button><button class="sm ghost" data-d="edit_brief">Edit brief</button><button class="sm ghost" data-d="cancel">Cancel</button></div>`;
   const decide = async (decision, alternative = null) => {
     el.querySelectorAll('button').forEach((b) => (b.disabled = true));
-    const r = await fetch(`/api/runs/${e.run_id}/review`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ decision, alternative }) });
+    const r = await post(`/api/runs/${e.run_id}/review`, { decision, alternative });
     if (!r.ok) { logLine(`review decision failed: ${(await r.json()).detail}`, 'error'); return; }
     if (decision === 'edit_brief') openBrief(`Change the brief so that this is allowed: ${e.request}`);
   };
   el.querySelectorAll('.alt').forEach((b) => (b.onclick = () => decide('alternative', +b.dataset.i)));
   el.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => decide(b.dataset.d)));
-  document.getElementById('reviews').appendChild(el);
+  attention(el);
+}
+function addFyi(e) {
+  const el = document.createElement('div'); el.className = 'fyi';
+  el.innerHTML = `<span class="x" title="dismiss">×</span><b>FYI from the design review</b> (proceeding): ${esc(e.summary)}` +
+    e.conflicts.map((c) => `<div class="muted">• ${esc(c.principle_id)} ${esc(c.principle)} — ${esc(c.explanation)}</div>`).join('');
+  el.querySelector('.x').onclick = () => el.remove(); attention(el);
+}
+function addProposal(p) {
+  const el = document.createElement('div'); el.className = 'prop';
+  el.innerHTML = `<span class="x" title="dismiss">×</span><b>💡 ${esc(p.title)}</b><div>${esc(p.reason)}</div><textarea>${esc(p.prompt)}</textarea>
+    <button class="sm apply">Apply</button> <span class="muted">${p.source === 'planner' ? 'suggested by the planner' : 'found by the geometry check'}</span>`;
+  el.querySelector('.x').onclick = () => el.remove();
+  el.querySelector('.apply').onclick = () => { $('prompt').value = el.querySelector('textarea').value; el.remove(); $('go').click(); };
+  attention(el);
+  for (const part of p.parts) { const o = basePart.get(part); if (!o) continue;
+    o.traverse((m) => m.isMesh && m.material.emissive?.setHex(0x7c4a03)); setTimeout(() => o.traverse((m) => m.isMesh && m.material.emissive?.setHex(0)), 4000); }
 }
 
-document.getElementById('cancel').onclick = () => runInfo && fetch(`/api/runs/${runInfo.run_id}/cancel`, { method: 'POST' });
+// ================================================================ graph (one lane per agent, one node per code version)
+// BEGIN buildGraph — pure: events of one run -> {lanes, rows, edges}
+function buildGraph(events, showTools = false) {
+  const lanes = [{ id: '_main', label: 'main', color: '#94a3b8', x: 0 }];
+  const laneOf = new Map(); const agentColor = new Map(); const after = new Map();
+  const ensureLane = (agent, color) => { if (!laneOf.has(agent)) { laneOf.set(agent, lanes.length); lanes.push({ id: agent, label: agent, color: color || '#64748b', x: lanes.length }); } return laneOf.get(agent); };
+  const evs = [...events].sort((a, b) => a.seq - b.seq);
+  for (const e of evs) if (e.type === 'run.started') for (const a of e.agents) { agentColor.set(a.agent_id, a.color); ensureLane(a.agent_id, a.color); if (a.after) after.set(a.agent_id, a.after); }
+  const partToAgent = new Map(); for (const e of evs) if (e.agent_id && e.part) partToAgent.set(e.part, e.agent_id);
+  const rows = []; const vrow = new Map(); const lastThought = new Map(); const rowOfAgentEnd = new Map();
+  const addRow = (r) => { r.i = rows.length; rows.push(r); return r; };
+  let planRow = null, ckRow = null;
+  for (const e of evs) {
+    switch (e.type) {
+      case 'review.required': addRow({ kind: 'review', lane: 0, icon: '⚖', label: `review: conflict — ${e.summary}`, cls: 'warn', ev: e }); break;
+      case 'review.noted': addRow({ kind: 'review', lane: 0, icon: '⚖', label: `review note (proceeding): ${e.summary}`, ev: e }); break;
+      case 'review.resolved': addRow({ kind: 'review', lane: 0, icon: '⚖', label: `decision: ${e.decision}${e.prompt ? ' → ' + e.prompt : ''}`, ev: e }); break;
+      case 'run.started': planRow = addRow({ kind: 'plan', lane: 0, icon: '🗺', label: `${e.prompt}`, sub: e.agents.map((a) => `${a.agent_id}→${a.part}`).join(', '), ev: e }); break;
+      case 'agent.thought': if (e.done) lastThought.set(e.agent_id, e.text); break;
+      case 'agent.code': if (e.status !== 'saved') break; {
+        const lane = ensureLane(e.agent_id, agentColor.get(e.agent_id));
+        const st = (e.diff || '').split('\n'); const add = st.filter((l) => l.startsWith('+') && !l.startsWith('+++')).length, del = st.filter((l) => l.startsWith('-') && !l.startsWith('---')).length;
+        const r = addRow({ kind: 'version', lane, agent: e.agent_id, vid: e.version_id || `${e.agent_id}:v${e.version}`, parent: e.parent_id, version: e.version,
+          label: lastThought.get(e.agent_id) || `saved parts/${e.part}.py`, add, del, builds: [], gates: [], tools: [], ev: e });
+        lastThought.delete(e.agent_id); vrow.set(r.vid, r); break; }
+      case 'agent.build': { const r = vrow.get(e.version_id); if (r) r.builds.push(e); break; }
+      case 'gate.report':
+        if (e.scope === 'final') addRow({ kind: 'gate', lane: 0, icon: e.passed ? '✔' : '✖', label: `final gate ${e.passed ? 'passed' : 'failed'}${e.conflicts.length ? ': ' + e.conflicts.map((c) => c.type).join(', ') : ''}`, cls: e.passed ? 'ok' : 'err', ev: e });
+        else { const r = vrow.get(e.version_id); if (r) r.gates.push(e); }
+        break;
+      case 'agent.tool': if (e.status === 'started') break; {
+        const r = vrow.get(e.version_id); if (r) r.tools.push(e);
+        else if (showTools) { const lane = ensureLane(e.agent_id, agentColor.get(e.agent_id)); addRow({ kind: 'tool', lane, agent: e.agent_id, icon: '·', label: `${e.tool} ${e.status} — ${e.summary}`, ev: e }); }
+        break; }
+      case 'agent.message': { const lane = ensureLane(e.agent_id, agentColor.get(e.agent_id));
+        addRow({ kind: 'human', lane, agent: e.agent_id, icon: '✋', label: `you: ${e.action}${e.text ? ' — ' + e.text : ''}`, ev: e }); break; }
+      case 'agent.update':
+        if (['merged', 'failed', 'cancelled'].includes(e.status) && !rowOfAgentEnd.has(e.agent_id)) {
+          const lane = ensureLane(e.agent_id, e.color);
+          rowOfAgentEnd.set(e.agent_id, addRow({ kind: 'end', lane, agent: e.agent_id, status: e.status, icon: e.status === 'merged' ? '◆' : '✖', label: `${e.status}: ${e.step}`, ev: e }));
+        } break;
+      case 'checkpoint.created': ckRow = addRow({ kind: 'checkpoint', lane: 0, icon: '⚑', label: `${e.checkpoint_id} — ${e.summary}`, ev: e }); break;
+      case 'proposal.created': addRow({ kind: 'proposal', lane: 0, icon: '💡', label: e.title, ev: e }); break;
+      case 'run.finished': addRow({ kind: 'finish', lane: 0, icon: '■', label: `${e.outcome}: ${e.summary}`, cls: e.outcome === 'succeeded' ? 'ok' : 'err', ev: e }); break;
+    }
+  }
+  // per agent: mainline = ancestors of the last saved version; the rest was undone (abandoned)
+  const byAgent = new Map(); for (const r of rows) if (r.kind === 'version') { if (!byAgent.has(r.agent)) byAgent.set(r.agent, []); byAgent.get(r.agent).push(r); }
+  for (const vs of byAgent.values()) {
+    const main = new Set(); let cur = vs[vs.length - 1];
+    while (cur) { main.add(cur.vid); cur = cur.parent ? vrow.get(cur.parent) : null; }
+    for (const v of vs) v.abandoned = !main.has(v.vid);
+  }
+  const edges = [];
+  const first = new Map(), last = new Map();
+  for (const r of rows) if (r.lane > 0 && !r.abandoned) { if (!first.has(r.agent)) first.set(r.agent, r); last.set(r.agent, r); }
+  for (const r of rows) if (r.kind === 'version') {
+    const p = r.parent && vrow.get(r.parent);
+    if (p) { if (r.abandoned || p.abandoned || p.lane !== r.lane) edges.push({ from: p, to: r, kind: r.abandoned ? 'abandoned' : 'fork' }); }
+    else if (planRow && first.get(r.agent) === r) edges.push({ from: planRow, to: r, kind: 'fork' });
+  }
+  for (const [agent, f] of first) if (f.kind !== 'version' && planRow) edges.push({ from: planRow, to: f, kind: 'fork' });
+  for (const [agent, end] of rowOfAgentEnd) if (end.status === 'merged' && ckRow) edges.push({ from: end, to: ckRow, kind: 'merge' });
+  for (const [agent, part] of after) { const pred = partToAgent.get(part); const a = last.get(pred), b = first.get(agent); if (a && b) edges.push({ from: rowOfAgentEnd.get(pred) || a, to: b, kind: 'after' }); }
+  return { lanes, rows, edges, first, last };
+}
+// END buildGraph
 
-// ---------------------------------------------------------------- pick mode (features)
-const pickRoot = rootGroup();
-const refs = new Map();           // ref_id -> FeatureRef
-let pickMode = false; let pickHover = null; let pickBusy = false; let pickQueued = null;
-function setPickMode(on) {
-  pickMode = on; document.getElementById('pickbtn').classList.toggle('on', on);
-  renderer.domElement.classList.toggle('picking', on);
-  if (!on) { clearPickHighlight(); pickHover = null; }
+const ROW = 28, LANE = 24, GX = 16;
+let graphSel = null; let graphModel = null;
+const liveEvents = []; let liveRunId = null; let shownRun = 'live'; let histEvents = [];
+function renderGraph() {
+  const events = shownRun === 'live' ? liveEvents : histEvents;
+  const g = $('graph');
+  if (!events.some((e) => ['run.started', 'review.required', 'agent.code'].includes(e.type))) {
+    g.innerHTML = `<div class="empty">${shownRun === 'live' ? 'The agents\' steps will appear here: one lane per agent, one node per code version. Older runs are in the menu on the right.' : 'This run has no recorded steps.'}</div>`; return;
+  }
+  const m = buildGraph(events, $('show-tools').checked); graphModel = m;
+  const nl = m.lanes.length; const subW = 10; const gw = GX + nl * LANE + subW + 8;
+  const X = (r) => GX + r.lane * LANE + (r.abandoned ? subW : 0); const Y = (r) => r.i * ROW + ROW / 2;
+  const color = (lane) => m.lanes[lane]?.color || '#64748b';
+  let svg = '';
+  // lane lines
+  for (const lane of m.lanes) {
+    const rs = m.rows.filter((r) => r.lane === lane.x && !r.abandoned); if (!rs.length) continue;
+    const y0 = lane.x === 0 ? Y(rs[0]) : Y(m.first.get(lane.id) || rs[0]); const y1 = Y(rs[rs.length - 1]);
+    svg += `<line x1="${GX + lane.x * LANE}" y1="${y0}" x2="${GX + lane.x * LANE}" y2="${y1}" stroke="${lane.color}" stroke-width="2.5" opacity=".75"/>`;
+  }
+  for (const e of m.edges) {
+    const x1 = X(e.from), y1 = Y(e.from), x2 = X(e.to), y2 = Y(e.to); const my = (y1 + y2) / 2;
+    const c = e.kind === 'merge' ? color(e.from.lane) : e.kind === 'abandoned' ? '#6b7280' : e.kind === 'after' ? '#e5e7eb' : color(e.to.lane);
+    const dash = e.kind === 'after' ? ' stroke-dasharray="4 3"' : e.kind === 'abandoned' ? ' stroke-dasharray="2 3"' : '';
+    svg += `<path d="M${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}" fill="none" stroke="${c}" stroke-width="2"${dash} opacity=".85"/>`;
+  }
+  for (const r of m.rows) {
+    const x = X(r), y = Y(r), c = r.abandoned ? '#6b7280' : color(r.lane);
+    if (r.kind === 'version') svg += `<circle cx="${x}" cy="${y}" r="5.5" fill="${r.abandoned ? '#111318' : c}" stroke="${c}" stroke-width="2"/>`;
+    else if (r.kind === 'checkpoint') svg += `<rect x="${x - 6}" y="${y - 6}" width="12" height="12" rx="2" fill="#e5e7eb"/>`;
+    else if (r.kind === 'end') svg += `<rect x="${x - 5}" y="${y - 5}" width="10" height="10" transform="rotate(45 ${x} ${y})" fill="${r.status === 'merged' ? c : '#ef4444'}"/>`;
+    else if (r.kind === 'human') svg += `<circle cx="${x}" cy="${y}" r="5" fill="#8b5cf6"/>`;
+    else svg += `<circle cx="${x}" cy="${y}" r="3.5" fill="${r.cls === 'err' ? '#ef4444' : r.cls === 'warn' ? '#f59e0b' : c}"/>`;
+  }
+  const H = m.rows.length * ROW + 6;
+  const badges = (r) => {
+    if (r.kind !== 'version') return '';
+    let b = `<span class="bdg">v${r.version}</span><span class="bdg">+${r.add} −${r.del}</span>`;
+    const bl = r.builds[r.builds.length - 1]; if (bl) b += `<span class="bdg ${bl.ok ? 'ok' : 'err'}">${bl.ok ? 'build ' + (bl.build_s ?? '') + 's' : 'build ✖'}</span>`;
+    const gt = r.gates[r.gates.length - 1]; if (gt) b += `<span class="bdg ${gt.passed ? 'ok' : 'err'}">gate ${gt.passed ? '✔' : '✖ ' + gt.conflicts.map((c) => c.type).join(',')}</span>`;
+    if (r.tools.length) b += `<span class="bdg">${r.tools.length} steps</span>`;
+    return b;
+  };
+  const html = m.rows.map((r) => `<div class="grow-row ${r.abandoned ? 'abandoned' : ''} ${graphSel === r.i ? 'sel' : ''}" data-i="${r.i}" style="top:${r.i * ROW}px;padding-left:${gw}px">
+      ${r.lane > 0 ? `<span class="who" style="color:${color(r.lane)}">${esc(r.agent)}</span>` : `<span class="who muted">${r.icon || ''}</span>`}
+      ${badges(r)}<span class="lbl ${r.cls === 'err' ? '' : ''}">${r.kind === 'version' ? '' : (r.lane > 0 ? (r.icon || '') + ' ' : '')}${esc(r.label)}${r.sub ? ` <span class="muted">(${esc(r.sub)})</span>` : ''}</span></div>`).join('');
+  g.style.height = H + 'px';
+  g.innerHTML = `<svg width="${gw}" height="${H}">${svg}</svg>${html}`;
+  g.querySelectorAll('.grow-row').forEach((el) => (el.onclick = () => { graphSel = +el.dataset.i; renderGraph(); showDetail(m.rows[graphSel]); }));
+  if (shownRun === 'live' && !graphSel) $('graph-wrap').scrollTop = $('graph-wrap').scrollHeight;
 }
-document.getElementById('pickbtn').onclick = () => setPickMode(!pickMode);
-addEventListener('keydown', (e) => { if (e.key === 'Escape') { setPickMode(false); closeChat(); } });
-function clearPickHighlight() { while (pickRoot.children.length) pickRoot.remove(pickRoot.children[0]); }
-async function showPickHighlight(ref) {
-  clearPickHighlight(); if (!ref.highlight_url) return;
-  const s = await load(ref.highlight_url);
-  s.traverse((o) => { if (o.isMesh) { o.material = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: .9, depthTest: false, side: THREE.DoubleSide }); o.renderOrder = 12; } });
-  pickRoot.add(s);
+let graphTimer = null; const scheduleGraph = () => { clearTimeout(graphTimer); graphTimer = setTimeout(renderGraph, 150); };
+$('show-tools').onchange = renderGraph;
+
+function showDetail(r) {
+  const d = $('detail'); d.style.display = 'block';
+  const ev = r.ev; let h = '';
+  if (r.kind === 'version') {
+    const bl = r.builds.filter((b) => b.ok).pop();
+    h += `<h3 style="color:${graphModel.lanes[r.lane].color}">${esc(r.agent)} · v${r.version}${r.abandoned ? ' <span class="pill err">undone</span>' : ''}</h3>
+      <div class="muted mono" style="font-size:11px">${esc(r.vid)}${r.parent ? ' ← ' + esc(r.parent) : ' (first version)'}</div>
+      <div class="row" style="margin-top:6px">${bl ? `<button class="sm" id="tt-show">👁 Show this version in 3D</button>` : '<span class="muted">no successful build of this version</span>'}</div>
+      <div class="k">Why (agent's narration)</div><div>${esc(r.label)}</div>
+      <div class="k">Builds &amp; checks</div><div class="tl">${r.builds.map((b) => `<div>${b.ok ? '✔' : '✖'} ${b.kind} build ${b.build_s ? b.build_s + ' s' : ''} ${b.ok ? '' : esc(b.message)}</div>`).join('')}
+        ${r.gates.map((g) => `<div>${g.passed ? '✔ gate passed' : '✖ gate failed'} ${g.conflicts.map((c) => `<div class="muted">· ${esc(c.type)}: ${esc(c.message)}</div>`).join('')}</div>`).join('') || '<div class="muted">–</div>'}</div>
+      <div class="k">Steps after saving</div><div class="tl">${r.tools.map((t) => `<div>${t.status === 'ok' ? '·' : '✖'} <b class="mono">${esc(t.tool)}</b> ${t.duration_ms ? (t.duration_ms / 1000).toFixed(1) + ' s' : ''} <span class="muted">${esc(t.summary)}</span></div>`).join('') || '<div class="muted">–</div>'}</div>
+      <div class="k">Code change (+${r.add} −${r.del})</div><pre class="code">${ev.diff ? diffHtml(ev.diff) : esc(ev.content)}</pre>`;
+    d.innerHTML = h;
+    if (bl) $('tt-show').onclick = () => timeTravel(r, bl);
+    return;
+  }
+  const t = { plan: 'Plan', review: 'Design review', gate: 'Final gate', checkpoint: 'Checkpoint', proposal: 'Suggestion', finish: 'Run finished', human: 'Your intervention', end: 'Agent finished', tool: 'Tool step' }[r.kind] || r.kind;
+  h += `<h3>${r.icon || ''} ${t}</h3><div>${esc(r.label)}</div>`;
+  if (ev.type === 'run.started') h += `<div class="k">Agents</div>${ev.agents.map((a) => `<div><b style="color:${a.color}">${a.agent_id}</b> → ${a.part}: ${esc(a.task)}${a.after ? ` <span class="muted">(after ${a.after})</span>` : ''}</div>`).join('')}<div class="k">Forked from</div><div class="mono">${esc(ev.base_commit || '?')}</div>`;
+  if (ev.conflicts?.length) h += `<div class="k">Details</div>${ev.conflicts.map((c) => `<div>• ${esc(c.principle_id || c.type)} ${esc(c.principle || '')} — ${esc(c.explanation || c.message)}</div>`).join('')}`;
+  if (ev.alternatives?.length) h += `<div class="k">Alternatives offered</div>${ev.alternatives.map((a) => `<div>• ${esc(a.title)}</div>`).join('')}`;
+  if (ev.merged?.length) h += `<div class="k">Merged versions</div>${ev.merged.map((m) => `<div class="mono">${esc(m.agent_id)} → ${esc(m.part)} @ ${esc(m.version_id || '?')}</div>`).join('')}`;
+  if (ev.reason) h += `<div class="k">Reason</div><div>${esc(ev.reason)}</div>`;
+  d.innerHTML = h;
 }
-async function pickAt(h) {               // one request at a time; keep only the latest hover
-  if (pickBusy) { pickQueued = h; return; }
-  pickBusy = true;
+// ---------------------------------------------------------------- 3D time travel
+async function timeTravel(r, build) {
+  while (ttRoot.children.length) ttRoot.remove(ttRoot.children[0]);
+  const color = new THREE.Color(graphModel.lanes[r.lane].color);
+  const s = await load(build.glb_url);
+  s.traverse((o) => { if (o.isMesh) { o.material = new THREE.MeshStandardMaterial({ color, roughness: .45, metalness: .1, emissive: color, emissiveIntensity: .15 }); addEdges(o); } });
+  ttRoot.add(s);
+  const part = r.ev.part;
+  basePart.get(part)?.traverse((o) => (o.visible = false));
+  for (const [aid, w] of work) if (agents.get(aid)?.part === part) { if (w.current) w.current.visible = false; }
+  [baseRoot, workRoot].forEach((root) => root.traverse((o) => { if (o.isMesh && o.material && !o.userData.ttDim) { o.userData.ttDim = o.material; const m = o.material.clone(); m.transparent = true; m.opacity = .25; o.material = m; } }));
+  $('tt-label').innerHTML = `🕒 Viewing <b>${esc(r.agent)} v${r.version}</b> of <span class="mono">${esc(part)}</span>${r.abandoned ? ' (undone)' : ''}`;
+  $('tt').style.display = 'block';
+}
+function endTimeTravel() {
+  while (ttRoot.children.length) ttRoot.remove(ttRoot.children[0]);
+  [baseRoot, workRoot].forEach((root) => root.traverse((o) => { o.visible = true; if (o.userData.ttDim) { o.material = o.userData.ttDim; delete o.userData.ttDim; } }));
+  for (const [aid, w] of work) { const a = agents.get(aid); if (a && w.current) { const base = basePart.get(a.part); if (base) base.visible = false; } }
+  $('tt').style.display = 'none';
+}
+$('tt-back').onclick = endTimeTravel;
+
+// ---------------------------------------------------------------- run history
+async function loadHistory() {
+  const r = await fetch('/api/history'); if (!r.ok) return;
+  const { runs } = await r.json(); const sel = $('run-sel'); const cur = sel.value || 'live';
+  sel.innerHTML = `<option value="live">● Live (current run)</option>` + runs.map((x) =>
+    `<option value="${x.run_id}">${(x.started || '').slice(11, 19)} · ${esc(x.prompt).slice(0, 70)}${x.outcome ? ' — ' + x.outcome : ''}</option>`).join('');
+  sel.value = [...sel.options].some((o) => o.value === cur) ? cur : 'live';
+}
+$('run-sel').onchange = async (e) => {
+  shownRun = e.target.value; graphSel = null; $('detail').style.display = 'none'; endTimeTravel();
+  if (shownRun !== 'live') { const r = await fetch(`/api/runs/${shownRun}/events`); histEvents = r.ok ? await r.json() : []; }
+  renderGraph();
+};
+
+// ---------------------------------------------------------------- tabs + resizer
+document.querySelectorAll('.tab').forEach((t) => (t.onclick = () => {
+  document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x === t));
+  const g = t.dataset.tab === 'graph';
+  $('graph-wrap').style.display = g ? '' : 'none'; $('detail').style.display = g && graphSel != null ? 'block' : 'none'; $('log').style.display = g ? 'none' : 'block';
+}));
+$('resizer').onpointerdown = (e) => {
+  const y0 = e.clientY, h0 = $('bottom').getBoundingClientRect().height;
+  const mv = (ev) => { document.documentElement.style.setProperty('--bottom-h', Math.max(120, Math.min(innerHeight - 200, h0 - (ev.clientY - y0))) + 'px'); resize(); };
+  const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+};
+
+// ================================================================ events
+async function onEvent(e) {
+  if (e.run_id) { if (e.run_id !== liveRunId) { liveRunId = e.run_id; liveEvents.length = 0; if (shownRun === 'live') { graphSel = null; $('detail').style.display = 'none'; } }
+    liveEvents.push(e); if (shownRun === 'live' && !(e.type === 'agent.thought' && !e.done) && !(e.type === 'agent.code' && e.status === 'typing')) scheduleGraph(); }
+  switch (e.type) {
+    case 'assembly.updated': await setBase(e.parts); logLine(`◆ assembly: ${e.parts.map((p) => p.part).join(', ')}`); break;
+    case 'run.started': { const keep = e.agents.length === 1 && e.agents[0].agent_id === selected ? selected : null;
+      refs.clear(); renderRefs(); setPickMode(false); runInfo = e; agents.clear(); thoughts.clear(); tools.clear(); code.clear(); selected = keep;
+      renderCode(); renderCards(); setStatus(`▶ running: ${e.agents.map((a) => `${a.agent_id}→${a.part}`).join(', ')}`); $('cancel').disabled = false;
+      logLine(`▶ run ${e.run_id}: ${e.prompt}`); break; }
+    case 'agent.update': agents.set(e.agent_id, e); renderCards(); await setWork(e);
+      if (['merged', 'failed', 'cancelled'].includes(e.status)) { for (const o of diffs.get(e.agent_id) ?? []) workRoot.remove(o); diffs.delete(e.agent_id); } break;
+    case 'agent.thought': thoughts.set(e.agent_id, { text: e.text, kind: e.kind }); renderCards(); break;
+    case 'agent.tool': { const list = tools.get(e.agent_id) ?? []; const i = list.findIndex((c) => c.call_id === e.call_id);
+      if (i >= 0) list[i] = e; else list.push(e); tools.set(e.agent_id, list); renderCards();
+      if (e.status !== 'started') logLine(`[${e.agent_id}] ${e.tool} ${e.status} ${e.duration_ms ? (e.duration_ms / 1000).toFixed(1) + 's' : ''} — ${e.summary}`, e.status === 'error' ? 'warning' : ''); break; }
+    case 'agent.message': { const list = tools.get(e.agent_id) ?? []; list.push({ call_id: `h${e.seq}`, tool: `you: ${e.action}`, status: 'human', summary: e.text });
+      tools.set(e.agent_id, list); renderCards(); logLine(`✋ you → ${e.agent_id} (${e.action}): ${e.text}`); break; }
+    case 'agent.code': code.set(e.agent_id, e); if (selected === e.agent_id) renderCode();
+      if (e.status === 'saved') logLine(`[${e.agent_id}] saved parts/${e.part}.py v${e.version}`); break;
+    case 'agent.diff': await showDiff(e); break;
+    case 'gate.report': await showGate(e); break;
+    case 'log': if (e.level !== 'debug') logLine(`[${e.agent_id ?? 'orch'}] ${e.message}`, e.level); break;
+    case 'checkpoint.created': logLine(`⚑ ${e.checkpoint_id}: ${e.summary}`); loadCheckpoints(); break;
+    case 'review.required': addReview(e); setStatus('⏸ waiting for your decision on the design review'); logLine(`⚖ review: ${e.summary}`, 'warning'); break;
+    case 'review.noted': addFyi(e); logLine(`⚖ review note: ${e.summary}`); break;
+    case 'review.resolved': $(`review-${e.review_id}`)?.remove(); logLine(`⚖ decision: ${e.decision}`); break;
+    case 'brief.updated': $('product').textContent = e.product; logLine(`📋 brief rev ${e.rev}: ${e.product}${e.changes.length ? ' — ' + e.changes.join('; ') : ''}`); break;
+    case 'proposal.created': addProposal(e); logLine(`💡 ${e.title}`); break;
+    case 'run.finished': loadSessions(); loadHistory(); setStatus(`■ ${e.outcome}: ${e.summary}`); $('go').disabled = false; $('cancel').disabled = true; logLine(`■ ${e.outcome}: ${e.summary}`); break;
+  }
+}
+let queue = Promise.resolve();
+function connect() {
+  const ws = new WebSocket(`ws://${location.host}/ws/events`);
+  ws.onopen = () => $('conn').classList.add('on');
+  ws.onmessage = (m) => { const e = JSON.parse(m.data); queue = queue.then(() => onEvent(e)).catch(console.error); };
+  ws.onclose = () => { $('conn').classList.remove('on'); setTimeout(connect, 1000); };
+}
+connect();
+
+// ---------------------------------------------------------------- run / cancel / checkpoints
+$('go').onclick = async () => {
+  document.querySelectorAll('#attention .fyi').forEach((x) => x.remove());
+  $('go').disabled = true; setStatus('⚖ design review…');
+  const prompt = $('prompt').value;
+  const r = await post('/api/runs', { prompt, mode: $('mode').value, references: [...refs.values()].filter((x) => prompt.includes(`[${x.ref_id}`)) });
+  const body = await r.json();
+  if (!r.ok) { logLine(`error ${r.status}: ${body.detail}`, 'error'); setStatus(`error: ${body.detail}`); $('go').disabled = false; if (r.status === 409 && /brief/i.test(body.detail)) openBrief(); }
+  else { shownRun = 'live'; $('run-sel').value = 'live'; }
+};
+$('cancel').onclick = () => runInfo && post(`/api/runs/${runInfo.run_id}/cancel`);
+async function loadCheckpoints() {
+  const r = await fetch('/api/checkpoints'); if (!r.ok) return;
+  const { checkpoints } = await r.json();
+  $('cp').innerHTML = checkpoints.slice().reverse().map((c) => `<option value="${c.tag}">${c.tag} — ${esc(c.summary).slice(0, 55)}</option>`).join('');
+  $('cp').value = 'cp/0';
+}
+$('reset').onclick = async () => {
+  const cp = $('cp').value;
+  if (!confirm(`Reset the design to ${cp}?\nThis is saved as a new commit, so you can return to later checkpoints.`)) return;
+  $('reset').disabled = true;
+  const r = await post('/api/reset', { checkpoint: cp }); const body = await r.json(); $('reset').disabled = false;
+  if (!r.ok) { alert(body.detail); return; }
+  agents.clear(); thoughts.clear(); tools.clear(); code.clear(); selected = null; renderCards(); renderCode(); endTimeTravel();
+  $('attention').innerHTML = ''; $('gate').innerHTML = 'gate: –'; setStatus(`⟲ reset to ${cp}`); logLine(`⟲ reset to ${cp}`); loadCheckpoints(); loadBrief();
+};
+
+// ================================================================ product brief
+let briefState = null, bmDraft = null, bmChanges = [], bmRestart = true;
+async function loadBrief() {
+  const r = await fetch('/api/brief'); if (!r.ok) return null; briefState = await r.json();
+  $('product').textContent = briefState.exists ? briefState.brief.product : 'no product brief yet'; return briefState;
+}
+function renderDraft(d, changes = [], label = '') {
+  if (!d) return;
+  $('bm-draft').innerHTML = `${changes.length ? `<div class="k">Changes</div>${changes.map((c) => `<div class="chg">• ${esc(c)}</div>`).join('')}` : ''}
+    <div class="k">Product</div><div><b>${esc(d.product)}</b></div><div>${esc(d.use_case)}</div>
+    <div class="k">Environment</div><div>${esc(d.environment)}</div><div class="k">Users</div><div>${esc(d.users)}</div>
+    <div class="k">Manufacturing</div><div>${esc(d.manufacturing)}</div><div class="k">Priorities</div><div>${d.priorities.map(esc).join(' &gt; ')}</div>
+    <div class="k">Design principles</div>${d.principles.map((p) => `<div class="pr" style="border-left-color:${p.severity === 'critical' ? '#dc2626' : '#52525b'}"><b>${esc(p.id)} ${esc(p.title)}</b><span class="sev ${p.severity || 'guideline'}">${p.severity || 'guideline'}</span><div>${esc(p.rule)}</div><div class="why">why: ${esc(p.why)}</div></div>`).join('')}
+    ${d.assumptions.length ? `<div class="k">Assumptions</div>${d.assumptions.map((a) => `<div class="muted">• ${esc(a)}</div>`).join('')}` : ''}`;
+  $('bm-rev').textContent = label;
+}
+function chatMsg(role, text, questions = []) {
+  const el = document.createElement('div'); el.className = `msg ${role}`; el.textContent = text;
+  for (const q of questions) { const d = document.createElement('div'); d.className = 'q'; d.textContent = '❓ ' + q;
+    d.onclick = () => { $('bm-text').value += ($('bm-text').value ? '\n' : '') + q.replace(/\?.*$/, '?') + ' '; $('bm-text').focus(); }; el.appendChild(d); }
+  $('bm-chat').appendChild(el); $('bm-chat').scrollTop = $('bm-chat').scrollHeight;
+}
+async function openBrief(prefill = '') {
+  await loadBrief(); $('brief-modal').style.display = 'flex'; $('bm-chat').innerHTML = ''; bmDraft = null; bmChanges = []; bmRestart = true; $('bm-confirm').disabled = true;
+  if (briefState?.exists) {
+    $('bm-title').textContent = 'Edit the product brief'; renderDraft(briefState.brief, [], `(rev ${briefState.rev}, confirmed)`);
+    chatMsg('ai', 'This is the current brief. Tell me what should change — e.g. "it will also be used in heavy rain" or "make P5 a guideline".'); $('bm-close').style.display = '';
+  } else {
+    $('bm-title').textContent = 'What will this product be?';
+    chatMsg('ai', "Before the agents start modelling, let's agree on what this product is for. Describe it: what it does, where it is used (indoor/outdoor, rain, dust), who maintains it, and how the parts are made.");
+    $('bm-close').style.display = 'none';
+  }
+  $('bm-text').value = prefill; $('bm-text').focus();
+}
+async function briefSend() {
+  const message = $('bm-text').value.trim(); if (!message) return;
+  chatMsg('user', message); $('bm-text').value = ''; $('bm-status').textContent = 'thinking…'; $('bm-send').disabled = true;
   try {
-    const r = await fetch('/api/pick', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ part: h.part, point: h.point.toArray(), normal: null }) });
-    if (r.ok) { pickHover = await r.json(); await showPickHighlight(pickHover); updatePickTip(); }
-  } finally { pickBusy = false; if (pickQueued) { const q = pickQueued; pickQueued = null; pickAt(q); } }
+    const r = await post('/api/brief/chat', { message, restart: bmRestart }); const res = await r.json(); bmRestart = false;
+    if (!r.ok) { chatMsg('ai', `Error ${r.status}: ${res.detail}`); return; }
+    chatMsg('ai', res.reply, res.questions);
+    if (res.draft) { bmDraft = res.draft; bmChanges = res.changes; renderDraft(res.draft, res.changes, res.ready ? '(draft — ready to confirm)' : '(draft — questions open)'); $('bm-confirm').disabled = false; }
+    $('bm-hint').textContent = res.ready ? 'Ready: confirm, or keep refining.' : res.draft ? 'You can confirm now or answer the questions first.' : '';
+  } finally { $('bm-status').textContent = ''; $('bm-send').disabled = false; }
 }
-let lastEv = null;
-function updatePickTip() {
-  if (!pickHover || !lastEv) return; const tip = document.getElementById('tip');
-  tip.innerHTML = `<b>${esc(pickHover.title)}</b><div>${esc(pickHover.label)}</div><div class="muted">click to reference it in the prompt</div>`;
-  tip.style.display = 'block'; tip.style.left = lastEv.clientX + 14 + 'px'; tip.style.top = lastEv.clientY + 14 + 'px';
-}
-function addRef(ref) {
-  refs.set(ref.ref_id, ref); renderRefs();
-  insertPart(`[${ref.ref_id} ${ref.title}]`);
-}
-function renderRefs() {
-  const el = document.getElementById('refs');
-  el.innerHTML = [...refs.values()].map((r) =>
-    `<div class="ref"><b>${r.ref_id}</b><span>${esc(r.title)} — ${esc(r.label)}</span><span class="x" data-id="${r.ref_id}" title="remove">×</span></div>`).join('');
-  el.querySelectorAll('.x').forEach((x) => (x.onclick = () => {
-    const ta = document.getElementById('prompt'); const id = x.dataset.id;
-    ta.value = ta.value.replace(new RegExp(`\\[${id}[^\\]]*\\]\\s?`, 'g'), '');
-    refs.delete(id); renderRefs();
-  }));
-}
+$('bm-send').onclick = briefSend;
+$('bm-text').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); briefSend(); } e.stopPropagation(); });
+$('bm-confirm').onclick = async () => {
+  if (!bmDraft) return; const r = await post('/api/brief/confirm', { brief: bmDraft, changes: bmChanges }); const res = await r.json();
+  if (!r.ok) { chatMsg('ai', `Error ${r.status}: ${res.detail}`); return; }
+  briefState = res; $('brief-modal').style.display = 'none'; $('product').textContent = res.brief.product;
+};
+$('bm-close').onclick = () => ($('brief-modal').style.display = 'none');
+$('brief-btn').onclick = () => openBrief();
 
-// ---------------------------------------------------------------- anchored chat (C or Ctrl+click)
-// One chat box, any number of picked features: [{ref, pin, point, badge}]
-let chat = null;
-const pinMat = new THREE.MeshBasicMaterial({ color: 0xea580c, depthTest: false });
-const NUM = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨'];
-async function fetchRef(h) {
-  const r = await fetch('/api/pick', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ part: h.part, point: h.point.toArray(), normal: null }) });
-  if (!r.ok) { logLine(`pick failed: ${(await r.json()).detail}`, 'error'); return null; }
-  return r.json();
+// ================================================================ picking, references, anchored chat
+let pickMode = false, pickHover = null, pickBusy = false, pickQueued = null, lastEv = null, lastHit = null, chat = null;
+function setPickMode(on) { pickMode = on; $('pickbtn').classList.toggle('on', on); renderer.domElement.classList.toggle('picking', on); if (!on && !chat) { clearPick(); pickHover = null; } }
+$('pickbtn').onclick = () => setPickMode(!pickMode);
+function clearPick() { while (pickRoot.children.length) pickRoot.remove(pickRoot.children[0]); }
+async function highlight(ref, replace = true) {
+  if (replace) clearPick(); if (!ref.highlight_url) return;
+  const s = await load(ref.highlight_url); s.traverse((o) => { if (o.isMesh) { o.material = overlayMat(0xf97316); o.renderOrder = 12; } });
+  s.userData.ref = ref.ref_id; pickRoot.add(s);
+}
+const fetchRef = async (h) => { const r = await post('/api/pick', { part: h.part, point: h.point.toArray(), normal: null }); return r.ok ? r.json() : null; };
+async function pickAt(h) {
+  if (pickBusy) { pickQueued = h; return; } pickBusy = true;
+  try { const ref = await fetchRef(h); if (ref) { pickHover = ref; await highlight(ref); tipPick(); } }
+  finally { pickBusy = false; if (pickQueued) { const q = pickQueued; pickQueued = null; pickAt(q); } }
+}
+function tipPick() { if (!pickHover || !lastEv) return; tipAt(`<b>${esc(pickHover.title)}</b><div>${esc(pickHover.label)}</div><div class="muted">click: reference it · C: ask about it</div>`, lastEv); }
+function tipAt(html, ev) { const t = $('tip'); t.innerHTML = html; t.style.display = 'block'; t.style.left = ev.clientX + 14 + 'px'; t.style.top = ev.clientY + 14 + 'px'; }
+function addRef(ref) { refs.set(ref.ref_id, ref); renderRefs(); insertText(`[${ref.ref_id} ${ref.title}]`); }
+function renderRefs() {
+  $('refs').innerHTML = [...refs.values()].map((r) => `<div class="ref"><b class="mono">${r.ref_id}</b><span>${esc(r.title)} — ${esc(r.label)}</span><span class="x" data-id="${r.ref_id}">×</span></div>`).join('');
+  $('refs').querySelectorAll('.x').forEach((x) => (x.onclick = () => { const id = x.dataset.id; $('prompt').value = $('prompt').value.replace(new RegExp(`\\[${id}[^\\]]*\\]\\s?`, 'g'), ''); refs.delete(id); renderRefs(); }));
 }
 async function openChatAt(h) {
   const ref = await fetchRef(h); if (!ref) return;
-  if (!chat) { chat = { items: [] }; clearPickHighlight(); }
-  if (chat.items.some((it) => it.ref.ref_id === ref.ref_id)) return;   // already selected
-  const pin = new THREE.Mesh(new THREE.SphereGeometry(2.2, 16, 10), pinMat);
+  if (!chat) { chat = { items: [] }; clearPick(); }
+  if (chat.items.some((it) => it.ref.ref_id === ref.ref_id)) return;
+  const pin = new THREE.Mesh(new THREE.SphereGeometry(2.2, 16, 10), new THREE.MeshBasicMaterial({ color: 0xea580c, depthTest: false }));
   pin.position.copy(h.point); pin.renderOrder = 13; overlay.add(pin);
-  const badge = document.createElement('div'); badge.className = 'pinnum'; main.appendChild(badge);
-  chat.items.push({ ref, pin, point: h.point.clone(), badge });
-  await addHighlight(ref);
-  renderChat();
-  const box = document.getElementById('chat'); box.style.display = 'block';
-  placeChat(); document.getElementById('chat-text').focus();
-}
-async function addHighlight(ref) {
-  if (!ref.highlight_url) return;
-  const s = await load(ref.highlight_url);
-  s.traverse((o) => { if (o.isMesh) { o.material = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: .9, depthTest: false, side: THREE.DoubleSide }); o.renderOrder = 12; } });
-  s.userData.ref = ref.ref_id; pickRoot.add(s);
+  const badge = document.createElement('div'); badge.className = 'pinnum'; view.appendChild(badge);
+  chat.items.push({ ref, pin, point: h.point.clone(), badge }); await highlight(ref, false); renderChat();
+  $('chat').style.display = 'block'; placeChat(); $('chat-text').focus();
 }
 function renderChat() {
-  if (!chat) return;
   chat.items.forEach((it, i) => (it.badge.textContent = i + 1));
-  const el = document.getElementById('chat-items');
-  el.innerHTML = chat.items.map((it, i) => `<div class="item"><span class="num">${i + 1}</span>
-    <div><b>${esc(it.ref.title)}</b><div class="lab">${esc(it.ref.label)}</div></div>
-    <span class="x" data-i="${i}" title="remove">×</span></div>`).join('');
-  el.querySelectorAll('.x').forEach((x) => (x.onclick = () => removeItem(+x.dataset.i)));
-  document.getElementById('chat-text').placeholder = chat.items.length > 1
-    ? `What should change at these ${chat.items.length} places?  (Enter = run)`
-    : 'What should change here?  (Enter = run, Shift+Enter = newline, Esc = close)';
+  $('chat-items').innerHTML = chat.items.map((it, i) => `<div class="item"><span class="num">${i + 1}</span><div class="grow"><b>${esc(it.ref.title)}</b><div>${esc(it.ref.label)}</div></div><span class="x" data-i="${i}">×</span></div>`).join('');
+  $('chat-items').querySelectorAll('.x').forEach((x) => (x.onclick = () => { const it = chat.items[+x.dataset.i]; overlay.remove(it.pin); it.badge.remove();
+    for (const o of [...pickRoot.children]) if (o.userData.ref === it.ref.ref_id) pickRoot.remove(o); chat.items.splice(+x.dataset.i, 1); chat.items.length ? renderChat() : closeChat(); }));
+  $('chat-text').placeholder = chat.items.length > 1 ? `What should change at these ${chat.items.length} places? (Enter = run)` : 'What should change here? (Enter = run, Esc = close)';
 }
-function removeItem(i) {
-  const it = chat.items[i]; overlay.remove(it.pin); it.badge.remove();
-  for (const o of [...pickRoot.children]) if (o.userData.ref === it.ref.ref_id) pickRoot.remove(o);
-  chat.items.splice(i, 1);
-  if (!chat.items.length) closeChat(); else renderChat();
-}
-function closeChat() {
+function closeChat() { if (!chat) return; for (const it of chat.items) { overlay.remove(it.pin); it.badge.remove(); } chat = null; $('chat').style.display = 'none'; clearPick(); }
+function screenOf(p) { const v = p.clone().project(camera); return { x: (v.x + 1) / 2 * view.clientWidth, y: (1 - v.y) / 2 * view.clientHeight, behind: v.z > 1 }; }
+function placeChat() {
   if (!chat) return;
-  for (const it of chat.items) { overlay.remove(it.pin); it.badge.remove(); }
-  chat = null; document.getElementById('chat').style.display = 'none';
-  clearPickHighlight();
-}
-function screenOf(p) {
-  const v = p.clone().project(camera);
-  return { x: (v.x + 1) / 2 * main.clientWidth, y: (1 - v.y) / 2 * main.clientHeight, behind: v.z > 1 };
-}
-function placeChat() {                         // box next to the first pin; badges on every pin
-  if (!chat) return;
-  for (const it of chat.items) { const s = screenOf(it.point);
-    it.badge.style.display = s.behind ? 'none' : 'block'; it.badge.style.left = s.x + 'px'; it.badge.style.top = s.y + 'px'; }
-  const s = screenOf(chat.items[0].point); const box = document.getElementById('chat');
-  box.style.visibility = s.behind ? 'hidden' : 'visible';
-  box.style.left = Math.min(s.x + 16, main.clientWidth - 330) + 'px';
-  box.style.top = Math.max(8, Math.min(s.y - 20, main.clientHeight - 60 - box.offsetHeight)) + 'px';
+  for (const it of chat.items) { const s = screenOf(it.point); it.badge.style.display = s.behind ? 'none' : 'block'; it.badge.style.left = s.x + 'px'; it.badge.style.top = s.y + 'px'; }
+  const s = screenOf(chat.items[0].point); const box = $('chat');
+  box.style.visibility = s.behind ? 'hidden' : 'visible'; box.style.left = Math.min(s.x + 16, view.clientWidth - 330) + 'px';
+  box.style.top = Math.max(8, Math.min(s.y - 20, view.clientHeight - 20 - box.offsetHeight)) + 'px';
 }
 async function sendChat() {
-  if (!chat) return; const text = document.getElementById('chat-text').value.trim(); if (!text) return;
-  const refsSent = chat.items.map((it) => it.ref);
-  const tags = refsSent.map((r, i) => `${refsSent.length > 1 ? (i + 1) + '=' : ''}[${r.ref_id} ${r.title}]`).join(' ');
-  const prompt = `${tags} ${text}`;
-  document.getElementById('prompt').value = prompt;   // visible record of what was asked
-  document.getElementById('chat-text').value = '';
-  closeChat();
-  const r = await fetch('/api/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt, mode: document.getElementById('mode').value, references: refsSent }) });
-  const body = await r.json();
-  if (!r.ok) logLine(`error ${r.status}: ${body.detail}`, 'error');
-  else { document.getElementById('go').disabled = true; logLine(`💬 ${prompt}`); }
+  if (!chat) return; const text = $('chat-text').value.trim(); if (!text) return;
+  const sent = chat.items.map((it) => it.ref);
+  const prompt = `${sent.map((r, i) => `${sent.length > 1 ? (i + 1) + '=' : ''}[${r.ref_id} ${r.title}]`).join(' ')} ${text}`;
+  $('prompt').value = prompt; $('chat-text').value = ''; closeChat();
+  const r = await post('/api/runs', { prompt, mode: $('mode').value, references: sent }); const body = await r.json();
+  if (!r.ok) { logLine(`error ${r.status}: ${body.detail}`, 'error'); alert(body.detail); } else { $('go').disabled = true; setStatus('⚖ design review…'); }
 }
-document.getElementById('chat-send').onclick = sendChat;
-document.getElementById('chat-text').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
-  if (e.key === 'Escape') { e.preventDefault(); closeChat(); }
-  e.stopPropagation();                          // typing 'c' here must not add a pin
-});
-let lastHit = null;
+$('chat-send').onclick = sendChat;
+$('chat-text').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); } if (e.key === 'Escape') { e.preventDefault(); closeChat(); } e.stopPropagation(); });
 addEventListener('keydown', (e) => {
-  const typing = ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement?.tagName);
-  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'Escape') { setPickMode(false); closeChat(); endTimeTravel(); return; }
+  if (['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement?.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
   if ((e.key === 'c' || e.key === 'C') && lastHit?.part) { e.preventDefault(); openChatAt(lastHit); }
 });
 
-// ---------------------------------------------------------------- hover + click to name parts
-const ray = new THREE.Raycaster(); const ptr = new THREE.Vector2();
-let hovered = null; let downAt = null;
+// ---------------------------------------------------------------- hover + click in 3D
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2(); let hovered = null, downAt = null, pickTimer = null;
 function partOf(o) { while (o) { if (o.name && o.name.includes('__')) return o.name.split('__')[0]; o = o.parent; } return null; }
 function pick(ev) {
-  const r = renderer.domElement.getBoundingClientRect();
-  ptr.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  const r = renderer.domElement.getBoundingClientRect(); ptr.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ptr, camera);
-  const hits = ray.intersectObjects([baseRoot, workRoot], true)
-    .filter((h) => h.object.isMesh && h.object.visible && !h.object.material.wireframe && (h.object.material.opacity ?? 1) > .5);
+  const hits = ray.intersectObjects([baseRoot, workRoot, ttRoot], true).filter((h) => h.object.isMesh && h.object.visible && !h.object.material.wireframe && (h.object.material.opacity ?? 1) > .5);
   return hits.length ? { part: partOf(hits[0].object), mesh: hits[0].object, point: hits[0].point } : null;
 }
 function setHover(mesh) {
-  if (hovered === mesh) return;
-  if (hovered?.material?.emissive) hovered.material.emissive.setHex(hovered.userData.emis ?? 0);
-  hovered = mesh;
-  if (mesh?.material?.emissive) { mesh.userData.emis = mesh.material.emissive.getHex(); mesh.material.emissive.setHex(0x334155); }
+  if (hovered === mesh) return; if (hovered?.material?.emissive) hovered.material.emissive.setHex(hovered.userData.emis ?? 0);
+  hovered = mesh; if (mesh?.material?.emissive) { mesh.userData.emis = mesh.material.emissive.getHex(); mesh.material.emissive.setHex(0x334155); }
 }
-let pickTimer = null;
 renderer.domElement.addEventListener('pointermove', (ev) => {
-  const tip = document.getElementById('tip'); const h = pick(ev); lastEv = ev; lastHit = h;
+  const h = pick(ev); lastEv = ev; lastHit = h;
   if (pickMode || ev.altKey) {
-    if (!h || !h.part) { tip.style.display = 'none'; clearPickHighlight(); pickHover = null; return; }
-    setHover(null); clearTimeout(pickTimer);
-    pickTimer = setTimeout(() => pickAt(h), 90);   // query when the pointer settles
-    updatePickTip(); return;
+    if (!h?.part) { $('tip').style.display = 'none'; if (!chat) clearPick(); pickHover = null; return; }
+    setHover(null); clearTimeout(pickTimer); pickTimer = setTimeout(() => pickAt(h), 90); tipPick(); return;
   }
-  if (pickHover) { clearPickHighlight(); pickHover = null; }
-  if (!h || !h.part) { tip.style.display = 'none'; setHover(null); return; }
+  if (pickHover && !chat) { clearPick(); pickHover = null; }
+  if (!h?.part) { $('tip').style.display = 'none'; setHover(null); return; }
   setHover(h.mesh);
-  const info = partInfo.get(h.part); const agent = [...agents.values()].find((a) => a.part === h.part && !['merged', 'failed'].includes(a.status));
+  const info = partInfo.get(h.part); const agent = [...agents.values()].find((a) => a.part === h.part && ACTIVE.includes(a.status));
   const size = info ? info.bbox.max.map((v, i) => Math.round(v - info.bbox.min[i])).join(' × ') + ' mm' : '';
-  tip.innerHTML = `<b>${h.part}</b>` +
-    (agent ? `<div style="color:${agent.color}">being edited by ${agent.agent_id} (${agent.status})</div>` : '') +
-    (info ? `<div class="muted">owner ${info.owner} · ${size}${info.mass_g ? ' · ' + Math.round(info.mass_g) + ' g' : ''}</div>` : '') +
-    `<div class="muted">at (${h.point.toArray().map((v) => Math.round(v)).join(', ')}) mm · click: add name · <b>C</b> / Ctrl+click: ask about this spot</div>`;
-  tip.style.display = 'block'; tip.style.left = ev.clientX + 14 + 'px'; tip.style.top = ev.clientY + 14 + 'px';
+  tipAt(`<b>${h.part}</b>${agent ? `<div style="color:${agent.color}">being edited by ${agent.agent_id} (${agent.status})</div>` : ''}${info ? `<div class="muted">owner ${info.owner} · ${size}${info.mass_g ? ' · ' + Math.round(info.mass_g) + ' g' : ''}</div>` : ''}<div class="muted">click: add name · <b>C</b> / Ctrl+click: ask about this spot · Alt: pick a feature</div>`, ev);
 });
-renderer.domElement.addEventListener('pointerleave', () => { document.getElementById('tip').style.display = 'none'; setHover(null); });
+renderer.domElement.addEventListener('pointerleave', () => { $('tip').style.display = 'none'; setHover(null); });
 renderer.domElement.addEventListener('pointerdown', (ev) => (downAt = [ev.clientX, ev.clientY]));
-renderer.domElement.addEventListener('pointerup', (ev) => {   // a click, not an orbit drag
+renderer.domElement.addEventListener('pointerup', (ev) => {
   if (!downAt || Math.hypot(ev.clientX - downAt[0], ev.clientY - downAt[1]) > 4) return;
   const h = pick(ev); if (!h?.part) return;
   if (ev.ctrlKey || ev.metaKey) { openChatAt(h); return; }
-  if (pickMode || ev.altKey) {
-    fetch('/api/pick', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ part: h.part, point: h.point.toArray(), normal: null }) })
-      .then((r) => r.ok ? r.json() : null).then((ref) => ref && addRef(ref));
-  } else insertPart(h.part);
+  if (pickMode || ev.altKey) fetchRef(h).then((ref) => ref && addRef(ref)); else insertText(h.part);
 });
 
-function resize() { const w = main.clientWidth, h = main.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }
-addEventListener('resize', resize); resize();
+// ================================================================ boot
+function resize() { const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); new ResizeObserver(resize).observe(view); resize();
 renderer.setAnimationLoop(() => { controls.update(); placeChat(); renderer.render(scene, camera); });
+loadCheckpoints(); loadSessions(); loadHistory();
+loadBrief().then((b) => { if (b && !b.exists) openBrief(); });
 </script>
 </body>
 </html>

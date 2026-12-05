@@ -37,6 +37,120 @@
       "title": "AgentAssets",
       "type": "object"
     },
+    "AgentBuild": {
+      "additionalProperties": false,
+      "description": "A build of one code version (preview after a save, or a check). Carries the GLB, so\nany version can be shown in 3D later (time travel).",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "agent.build",
+          "default": "agent.build",
+          "type": "string"
+        },
+        "agent_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "part": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "version_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "enum": [
+            "preview",
+            "check"
+          ],
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        },
+        "build_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "glb_url": {
+          "anyOf": [
+            {
+              "description": "URL path served by the backend, e.g. /assets/...",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "ghost_url": {
+          "anyOf": [
+            {
+              "description": "URL path served by the backend, e.g. /assets/...",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "agent_id",
+        "part",
+        "version_id",
+        "kind",
+        "ok",
+        "message",
+        "build_s",
+        "glb_url",
+        "ghost_url"
+      ],
+      "title": "AgentBuild",
+      "type": "object"
+    },
     "AgentCode": {
       "additionalProperties": false,
       "description": "The agent's part script, live. ``version`` increments on every save.",
@@ -97,6 +211,30 @@
           ],
           "default": null,
           "description": "Unified diff vs the previous saved version"
+        },
+        "version_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Unique id of a saved version"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Version this one was derived from; None = the run's base. An undo forks from the restored one."
         }
       },
       "required": [
@@ -110,7 +248,9 @@
         "status",
         "version",
         "content",
-        "diff"
+        "diff",
+        "version_id",
+        "parent_id"
       ],
       "title": "AgentCode",
       "type": "object"
@@ -234,6 +374,17 @@
             }
           ],
           "default": null
+        },
+        "version_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -247,7 +398,8 @@
         "removed_url",
         "added_mm3",
         "removed_mm3",
-        "bbox"
+        "bbox",
+        "version_id"
       ],
       "title": "AgentDiff",
       "type": "object"
@@ -270,13 +422,28 @@
         },
         "task": {
           "type": "string"
+        },
+        "after": {
+          "anyOf": [
+            {
+              "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+              "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Part that must be finished first"
         }
       },
       "required": [
         "agent_id",
         "part",
         "color",
-        "task"
+        "task",
+        "after"
       ],
       "title": "AgentInfo",
       "type": "object"
@@ -382,6 +549,18 @@
         },
         "text": {
           "type": "string"
+        },
+        "version_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Agent's code version at that moment"
         }
       },
       "required": [
@@ -392,7 +571,8 @@
         "agent_id",
         "part",
         "action",
-        "text"
+        "text",
+        "version_id"
       ],
       "title": "AgentMessage",
       "type": "object"
@@ -584,6 +764,18 @@
         "status": {
           "$ref": "#/$defs/ToolStatus"
         },
+        "version_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Agent's code version when called"
+        },
         "summary": {
           "description": "Short human-readable args (started) or result (done)",
           "type": "string"
@@ -610,6 +802,7 @@
         "call_id",
         "tool",
         "status",
+        "version_id",
         "summary",
         "duration_ms"
       ],
@@ -1324,6 +1517,13 @@
           "default": "checkpoint.created",
           "type": "string"
         },
+        "merged": {
+          "description": "Agent versions merged into this checkpoint",
+          "items": {
+            "$ref": "#/$defs/MergedVersion"
+          },
+          "type": "array"
+        },
         "checkpoint_id": {
           "type": "string"
         },
@@ -1351,6 +1551,7 @@
         "ts",
         "run_id",
         "type",
+        "merged",
         "checkpoint_id",
         "commit",
         "summary",
@@ -1831,6 +2032,31 @@
           "default": "gate.report",
           "type": "string"
         },
+        "agent_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Agent whose check this is (None: final)"
+        },
+        "version_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Code version that was checked"
+        },
         "report_id": {
           "type": "string"
         },
@@ -1870,6 +2096,8 @@
         "ts",
         "run_id",
         "type",
+        "agent_id",
+        "version_id",
         "report_id",
         "scope",
         "passed",
@@ -2089,6 +2317,37 @@
         "message"
       ],
       "title": "LogEvent",
+      "type": "object"
+    },
+    "MergedVersion": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "part": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "version_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "agent_id",
+        "part",
+        "version_id"
+      ],
+      "title": "MergedVersion",
       "type": "object"
     },
     "PartInfo": {
@@ -2590,6 +2849,23 @@
       "title": "RunFinished",
       "type": "object"
     },
+    "RunHistory": {
+      "additionalProperties": false,
+      "properties": {
+        "runs": {
+          "description": "Newest first",
+          "items": {
+            "$ref": "#/$defs/RunSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "runs"
+      ],
+      "title": "RunHistory",
+      "type": "object"
+    },
     "RunMode": {
       "enum": [
         "mock",
@@ -2645,6 +2921,18 @@
             "$ref": "#/$defs/AgentInfo"
           },
           "type": "array"
+        },
+        "base_commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Design-repo commit the run forks from"
         }
       },
       "required": [
@@ -2654,9 +2942,79 @@
         "type",
         "prompt",
         "mode",
-        "agents"
+        "agents",
+        "base_commit"
       ],
       "title": "RunStarted",
+      "type": "object"
+    },
+    "RunSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "started": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "agents": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "run_id",
+        "started",
+        "prompt",
+        "mode",
+        "agents",
+        "outcome",
+        "summary"
+      ],
+      "title": "RunSummary",
       "type": "object"
     },
     "Severity": {
@@ -2855,6 +3213,7 @@
       "title": "Event",
       "discriminator": {
         "mapping": {
+          "agent.build": "#/$defs/AgentBuild",
           "agent.code": "#/$defs/AgentCode",
           "agent.diff": "#/$defs/AgentDiff",
           "agent.interrupted": "#/$defs/AgentInterrupted",
@@ -2919,6 +3278,9 @@
           "$ref": "#/$defs/AgentDiff"
         },
         {
+          "$ref": "#/$defs/AgentBuild"
+        },
+        {
           "$ref": "#/$defs/ProposalCreated"
         },
         {
@@ -2961,6 +3323,9 @@
     },
     "agent_control_response": {
       "$ref": "#/$defs/AgentControlResponse"
+    },
+    "run_history": {
+      "$ref": "#/$defs/RunHistory"
     },
     "brief_state": {
       "$ref": "#/$defs/BriefState"
@@ -3024,6 +3389,7 @@
     "agent_message_request",
     "agent_undo_request",
     "agent_control_response",
+    "run_history",
     "brief_state",
     "brief_chat_request",
     "brief_chat_response",
@@ -3046,5 +3412,5 @@
   "title": "CadFactoryContract",
   "type": "object",
   "$comment": "Generated by backend/scripts/export_contract.py. Do not edit.",
-  "x-contract-version": "0.6.0"
+  "x-contract-version": "0.7.0"
 }

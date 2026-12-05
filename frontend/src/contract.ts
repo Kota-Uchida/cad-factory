@@ -1,5 +1,5 @@
 /* Generated from contract/schema.json by backend/scripts/export_contract.py.
- * Contract version 0.6.0. Do not edit by hand. */
+ * Contract version 0.7.0. Do not edit by hand. */
 
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -19,6 +19,7 @@ export type Event =
   | AgentThought
   | AgentCode
   | AgentDiff
+  | AgentBuild
   | ProposalCreated
   | AgentMessage
   | ReviewRequired
@@ -113,6 +114,7 @@ export interface CadFactoryContract {
   agent_message_request: AgentMessageRequest;
   agent_undo_request: AgentUndoRequest;
   agent_control_response: AgentControlResponse;
+  run_history: RunHistory;
   brief_state: BriefState;
   brief_chat_request: BriefChatRequest;
   brief_chat_response: BriefChatResponse;
@@ -147,6 +149,10 @@ export interface RunStarted {
   prompt: string;
   mode: RunMode;
   agents: AgentInfo[];
+  /**
+   * Design-repo commit the run forks from
+   */
+  base_commit: string | null;
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -160,6 +166,10 @@ export interface AgentInfo {
   part: string;
   color: string;
   task: string;
+  /**
+   * Part that must be finished first
+   */
+  after: string | null;
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -312,6 +322,14 @@ export interface GateReport {
   ts: string;
   run_id: string | null;
   type: "gate.report";
+  /**
+   * Agent whose check this is (None: final)
+   */
+  agent_id: string | null;
+  /**
+   * Code version that was checked
+   */
+  version_id: string | null;
   report_id: string;
   scope: GateScope;
   passed: boolean;
@@ -410,10 +428,26 @@ export interface CheckpointCreated {
   ts: string;
   run_id: string | null;
   type: "checkpoint.created";
+  /**
+   * Agent versions merged into this checkpoint
+   */
+  merged: MergedVersion[];
   checkpoint_id: string;
   commit: string;
   summary: string;
   thumbnail_url: string | null;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "MergedVersion".
+ */
+export interface MergedVersion {
+  agent_id: string;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  version_id: string | null;
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -492,6 +526,10 @@ export interface AgentTool {
   tool: string;
   status: ToolStatus;
   /**
+   * Agent's code version when called
+   */
+  version_id: string | null;
+  /**
    * Short human-readable args (started) or result (done)
    */
   summary: string;
@@ -548,6 +586,14 @@ export interface AgentCode {
    * Unified diff vs the previous saved version
    */
   diff: string | null;
+  /**
+   * Unique id of a saved version
+   */
+  version_id: string | null;
+  /**
+   * Version this one was derived from; None = the run's base. An undo forks from the restored one.
+   */
+  parent_id: string | null;
 }
 /**
  * Geometry change between two consecutive builds of the agent's part (3D highlight).
@@ -579,6 +625,35 @@ export interface AgentDiff {
   added_mm3: number;
   removed_mm3: number;
   bbox: BBox | null;
+  version_id: string | null;
+}
+/**
+ * A build of one code version (preview after a save, or a check). Carries the GLB, so
+ * any version can be shown in 3D later (time travel).
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentBuild".
+ */
+export interface AgentBuild {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "agent.build";
+  agent_id: string;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  version_id: string | null;
+  kind: "preview" | "check";
+  ok: boolean;
+  message: string;
+  build_s: number | null;
+  glb_url: string | null;
+  ghost_url: string | null;
 }
 /**
  * A suggested follow-up change the human can apply (runs ``prompt``) or dismiss.
@@ -628,6 +703,10 @@ export interface AgentMessage {
   part: string;
   action: "message" | "undo" | "stop" | "continue";
   text: string;
+  /**
+   * Agent's code version at that moment
+   */
+  version_id: string | null;
 }
 /**
  * Design review against the product brief found a conflict: the run waits for the human.
@@ -792,6 +871,31 @@ export interface AgentControlResponse {
    * Set when a follow-up run was started
    */
   run_id: string | null;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "RunHistory".
+ */
+export interface RunHistory {
+  /**
+   * Newest first
+   */
+  runs: RunSummary[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "RunSummary".
+ */
+export interface RunSummary {
+  run_id: string;
+  started: string | null;
+  prompt: string;
+  mode: string | null;
+  agents: {
+    [k: string]: unknown;
+  }[];
+  outcome: string | null;
+  summary: string | null;
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
