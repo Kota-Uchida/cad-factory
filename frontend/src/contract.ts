@@ -1,5 +1,5 @@
 /* Generated from contract/schema.json by backend/scripts/export_contract.py.
- * Contract version 0.1.0. Do not edit by hand. */
+ * Contract version 0.2.0. Do not edit by hand. */
 
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -15,6 +15,10 @@ export type Event =
   | SpecChanged
   | CheckpointCreated
   | IntentParsed
+  | AgentTool
+  | AgentThought
+  | AgentCode
+  | AgentDiff
   | LogEvent;
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -73,6 +77,16 @@ export type Severity = "error" | "warning";
  * via the `definition` "FeatureKind".
  */
 export type FeatureKind = "mount" | "vent_slots" | "hole" | "cover" | "boss" | "box" | "bracket" | "other";
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ToolStatus".
+ */
+export type ToolStatus = "started" | "ok" | "error";
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "CodeStatus".
+ */
+export type CodeStatus = "typing" | "saved";
 /**
  * Mode used when a run request omits it
  */
@@ -434,6 +448,117 @@ export interface AnnotationIntent {
    */
   new_part: boolean;
   suggested_part_id: string | null;
+}
+/**
+ * One tool call of an agent (timeline chip). ``started`` then ``ok``/``error``.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentTool".
+ */
+export interface AgentTool {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "agent.tool";
+  agent_id: string;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  call_id: string;
+  tool: string;
+  status: ToolStatus;
+  /**
+   * Short human-readable args (started) or result (done)
+   */
+  summary: string;
+  duration_ms: number | null;
+}
+/**
+ * Streaming narration / reasoning summary. Same ``thought_id`` = replace the text.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentThought".
+ */
+export interface AgentThought {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "agent.thought";
+  agent_id: string;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  thought_id: string;
+  kind: "reasoning" | "message";
+  text: string;
+  done: boolean;
+}
+/**
+ * The agent's part script, live. ``version`` increments on every save.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentCode".
+ */
+export interface AgentCode {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "agent.code";
+  agent_id: string;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  path: string;
+  status: CodeStatus;
+  version: number;
+  content: string;
+  /**
+   * Unified diff vs the previous saved version
+   */
+  diff: string | null;
+}
+/**
+ * Geometry change between two consecutive builds of the agent's part (3D highlight).
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentDiff".
+ */
+export interface AgentDiff {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "agent.diff";
+  agent_id: string;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  /**
+   * GLB, node <part>__added
+   */
+  added_url: string | null;
+  /**
+   * GLB, node <part>__removed
+   */
+  removed_url: string | null;
+  added_mm3: number;
+  removed_mm3: number;
+  bbox: BBox | null;
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema

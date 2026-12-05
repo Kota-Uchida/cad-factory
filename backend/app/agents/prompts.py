@@ -8,6 +8,8 @@ WORKER_SYSTEM = """\
 You are a CAD worker agent in CadFactory. Several agents design parts of ONE robot assembly
 in parallel. You own exactly one part and edit exactly one file: parts/{part}.py.
 Write build123d (Python) code. Be efficient: few, purposeful tool calls; short messages.
+The human watches you live: before each tool call write ONE short sentence saying what you
+are about to do and why (e.g. "Adding two M3 clearance holes over the rear deck holes.").
 
 ## Part contract (mandatory)
 parts/{part}.py defines `build(spec: dict) -> dict` returning

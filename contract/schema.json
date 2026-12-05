@@ -37,6 +37,181 @@
       "title": "AgentAssets",
       "type": "object"
     },
+    "AgentCode": {
+      "additionalProperties": false,
+      "description": "The agent's part script, live. ``version`` increments on every save.",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "agent.code",
+          "default": "agent.code",
+          "type": "string"
+        },
+        "agent_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "part": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/CodeStatus"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "content": {
+          "type": "string"
+        },
+        "diff": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Unified diff vs the previous saved version"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "agent_id",
+        "part",
+        "path",
+        "status",
+        "version",
+        "content",
+        "diff"
+      ],
+      "title": "AgentCode",
+      "type": "object"
+    },
+    "AgentDiff": {
+      "additionalProperties": false,
+      "description": "Geometry change between two consecutive builds of the agent's part (3D highlight).",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "agent.diff",
+          "default": "agent.diff",
+          "type": "string"
+        },
+        "agent_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "part": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "added_url": {
+          "anyOf": [
+            {
+              "description": "URL path served by the backend, e.g. /assets/...",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "GLB, node <part>__added"
+        },
+        "removed_url": {
+          "anyOf": [
+            {
+              "description": "URL path served by the backend, e.g. /assets/...",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "GLB, node <part>__removed"
+        },
+        "added_mm3": {
+          "type": "number"
+        },
+        "removed_mm3": {
+          "type": "number"
+        },
+        "bbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BBox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "agent_id",
+        "part",
+        "added_url",
+        "removed_url",
+        "added_mm3",
+        "removed_mm3",
+        "bbox"
+      ],
+      "title": "AgentDiff",
+      "type": "object"
+    },
     "AgentInfo": {
       "additionalProperties": false,
       "properties": {
@@ -134,6 +309,153 @@
       ],
       "title": "AgentStatus",
       "type": "string"
+    },
+    "AgentThought": {
+      "additionalProperties": false,
+      "description": "Streaming narration / reasoning summary. Same ``thought_id`` = replace the text.",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "agent.thought",
+          "default": "agent.thought",
+          "type": "string"
+        },
+        "agent_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "part": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "thought_id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "reasoning",
+            "message"
+          ],
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "done": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "agent_id",
+        "part",
+        "thought_id",
+        "kind",
+        "text",
+        "done"
+      ],
+      "title": "AgentThought",
+      "type": "object"
+    },
+    "AgentTool": {
+      "additionalProperties": false,
+      "description": "One tool call of an agent (timeline chip). ``started`` then ``ok``/``error``.",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "agent.tool",
+          "default": "agent.tool",
+          "type": "string"
+        },
+        "agent_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "part": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "call_id": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ToolStatus"
+        },
+        "summary": {
+          "description": "Short human-readable args (started) or result (done)",
+          "type": "string"
+        },
+        "duration_ms": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "agent_id",
+        "part",
+        "call_id",
+        "tool",
+        "status",
+        "summary",
+        "duration_ms"
+      ],
+      "title": "AgentTool",
+      "type": "object"
     },
     "AgentUpdate": {
       "additionalProperties": false,
@@ -612,6 +934,14 @@
       ],
       "title": "CheckpointCreated",
       "type": "object"
+    },
+    "CodeStatus": {
+      "enum": [
+        "typing",
+        "saved"
+      ],
+      "title": "CodeStatus",
+      "type": "string"
     },
     "Conflict": {
       "additionalProperties": false,
@@ -1525,6 +1855,15 @@
       "title": "StrokeKind",
       "type": "string"
     },
+    "ToolStatus": {
+      "enum": [
+        "started",
+        "ok",
+        "error"
+      ],
+      "title": "ToolStatus",
+      "type": "string"
+    },
     "Viewport": {
       "additionalProperties": false,
       "properties": {
@@ -1546,7 +1885,11 @@
       "title": "Event",
       "discriminator": {
         "mapping": {
+          "agent.code": "#/$defs/AgentCode",
+          "agent.diff": "#/$defs/AgentDiff",
           "agent.interrupted": "#/$defs/AgentInterrupted",
+          "agent.thought": "#/$defs/AgentThought",
+          "agent.tool": "#/$defs/AgentTool",
           "agent.update": "#/$defs/AgentUpdate",
           "assembly.updated": "#/$defs/AssemblyUpdated",
           "checkpoint.created": "#/$defs/CheckpointCreated",
@@ -1586,6 +1929,18 @@
         },
         {
           "$ref": "#/$defs/IntentParsed"
+        },
+        {
+          "$ref": "#/$defs/AgentTool"
+        },
+        {
+          "$ref": "#/$defs/AgentThought"
+        },
+        {
+          "$ref": "#/$defs/AgentCode"
+        },
+        {
+          "$ref": "#/$defs/AgentDiff"
         },
         {
           "$ref": "#/$defs/LogEvent"
@@ -1641,5 +1996,5 @@
   "title": "CadFactoryContract",
   "type": "object",
   "$comment": "Generated by backend/scripts/export_contract.py. Do not edit.",
-  "x-contract-version": "0.1.0"
+  "x-contract-version": "0.2.0"
 }

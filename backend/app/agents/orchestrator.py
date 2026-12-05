@@ -15,6 +15,7 @@ Everything the human sees is emitted on the event bus as contract events (DESIGN
 from __future__ import annotations
 
 import asyncio
+import difflib
 import json
 import logging
 from dataclasses import dataclass, field
@@ -40,11 +41,16 @@ from ..events import EventBus
 from ..models.common import BBox
 from ..models.events import (
     AgentAssets,
+    AgentCode,
+    AgentDiff,
     AgentInfo,
     AgentStatus,
+    AgentThought,
+    AgentTool,
     AgentUpdate,
     AssemblyUpdated,
     CheckpointCreated,
+    CodeStatus,
     Focus,
     GateReport,
     GateScope,
@@ -57,6 +63,7 @@ from ..models.events import (
     RunOutcome,
     RunStarted,
     Severity,
+    ToolStatus,
 )
 from ..spec.store import SpecStore
 from ..vcs.design_repo import DesignRepo
@@ -114,6 +121,12 @@ class WorkerState:
     checks: int = 0
     passed: bool = False
     last_failed: bool = False
+    # realtime view (contract v0.2): code versions, previews, geometry diffs
+    code_version: int = 0
+    last_code: str = ""
+    prev_build: PartBuild | None = None
+    build_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    diff_n: int = 0
 
 
 class Orchestrator:
@@ -303,6 +316,100 @@ class Orchestrator:
         return create_sdk_mcp_server("cad", tools=[report_progress, list_parts, read_spec,
                                                    search_spec, build_and_check])
 
+    # ------------------------------------------------------------------ realtime view
+
+    def emit_tool(self, st: WorkerState, call_id: str, tool_name: str, status: str,
+                  summary: str, duration_ms: float | None = None) -> None:
+        self.emit(AgentTool, agent_id=st.task.agent_id, part=st.task.part, call_id=call_id,
+                  tool=tool_name, status=ToolStatus(status), summary=summary[:200],
+                  duration_ms=None if duration_ms is None else round(duration_ms, 1))
+
+    def emit_thought(self, st: WorkerState, thought_id: str, kind: str, text: str,
+                     done: bool) -> None:
+        self.emit(AgentThought, agent_id=st.task.agent_id, part=st.task.part,
+                  thought_id=thought_id, kind=kind, text=text[-4000:], done=done)
+
+    def emit_code_typing(self, st: WorkerState, partial: str) -> None:
+        self.emit(AgentCode, agent_id=st.task.agent_id, part=st.task.part,
+                  path=f"parts/{st.task.part}.py", status=CodeStatus.typing,
+                  version=st.code_version + 1, content=partial, diff=None)
+
+    def on_saved(self, st: WorkerState) -> None:
+        """The agent saved its script: emit code + diff, start a preview build."""
+        t = st.task
+        path = self.ws / "parts" / f"{t.part}.py"
+        new = path.read_text(encoding="utf-8") if path.exists() else ""
+        if not st.code_version and not st.last_code:
+            prev = self.repo.file_at("HEAD", f"parts/{t.part}.py")
+            st.last_code = prev or ""
+        diff = "".join(difflib.unified_diff(
+            st.last_code.splitlines(keepends=True), new.splitlines(keepends=True),
+            fromfile=f"v{st.code_version}", tofile=f"v{st.code_version + 1}", n=2))
+        st.code_version += 1
+        st.last_code = new
+        self.emit(AgentCode, agent_id=t.agent_id, part=t.part, path=f"parts/{t.part}.py",
+                  status=CodeStatus.saved, version=st.code_version, content=new,
+                  diff=diff or None)
+        asyncio.get_running_loop().create_task(self.preview(st, st.code_version))
+
+    async def preview(self, st: WorkerState, version: int) -> None:
+        """Quick build after a save (no gate): the 3D view follows every edit."""
+        t = st.task
+        async with st.build_lock:
+            if version != st.code_version:  # a newer save is queued; skip this one
+                return
+            b = await asyncio.to_thread(build_part, self.ws, t.part, self.build_root)
+        if not b.ok:
+            self.log(f"preview v{version}: {b.error.get('message', '')[:160]}", t.agent_id,
+                     "warning")
+            return
+        st.current_url = self.url(b.out_dir / "solid.glb")
+        if (b.out_dir / "ghost.glb").exists():
+            st.ghost_url = self.url(b.out_dir / "ghost.glb")
+        st.focus = Focus(bbox=_bbox(b.meta), label=f"[{t.agent_id}] v{version}")
+        if st.status in (AgentStatus.planning, AgentStatus.ghosting):
+            st.status = AgentStatus.modelling
+        self.agent_update(st)
+        await self.emit_diff(st, b)
+
+    async def emit_diff(self, st: WorkerState, b: PartBuild) -> None:
+        """Added (green) / removed (red) material between the previous and this build."""
+        t = st.task
+        prev = st.prev_build or (self.last_good.get(t.part) if t.action == "edit" else None)
+        st.prev_build = b
+        if prev is None or prev.cache_key == b.cache_key:
+            return
+        st.diff_n += 1
+        out = self.build_root / "_diff" / (self.run_id or "x") / f"{t.agent_id}_{st.diff_n}"
+
+        def compute():
+            from build123d import import_brep
+
+            from ..cad.gltf import export_glb
+
+            old = import_brep(str(prev.out_dir / "solid.brep"))
+            new = import_brep(str(b.out_dir / "solid.brep"))
+            added, removed = new - old, old - new
+            res = {}
+            for name, shape in (("added", added), ("removed", removed)):
+                vol = shape.volume if shape is not None else 0.0
+                if vol > 0.5:
+                    path = export_glb({f"{t.part}__{name}": shape}, out / f"{name}.glb")
+                    res[name] = (self.url(path), vol)
+                else:
+                    res[name] = (None, 0.0)
+            return res
+
+        try:
+            res = await asyncio.to_thread(compute)
+        except Exception as e:  # noqa: BLE001 — a failed boolean must not stop the agent
+            self.log(f"diff skipped: {e}", t.agent_id, "debug")
+            return
+        if res["added"][0] or res["removed"][0]:
+            self.emit(AgentDiff, agent_id=t.agent_id, part=t.part, added_url=res["added"][0],
+                      removed_url=res["removed"][0], added_mm3=round(res["added"][1], 1),
+                      removed_mm3=round(res["removed"][1], 1), bbox=_bbox(b.meta))
+
     def report_progress(self, st: WorkerState, args: dict) -> str:
         st.step = str(args.get("step", ""))[:200]
         if args.get("plan"):
@@ -321,7 +428,10 @@ class Orchestrator:
         st.status = AgentStatus.ghosting if st.checks == 1 else AgentStatus.building
         st.step = st.step if st.checks > 1 else "Building first version (ghost + body)"
         self.agent_update(st)
-        b = await asyncio.to_thread(build_part, self.ws, t.part, self.build_root)
+        async with st.build_lock:  # a running preview of the same file finishes first
+            b = await asyncio.to_thread(build_part, self.ws, t.part, self.build_root)
+        if b.ok:
+            await self.emit_diff(st, b)
         if not b.ok:
             st.status, st.last_failed = AgentStatus.repairing, True
             st.step = f"Fixing build error: {b.error.get('message', '')[:120]}"

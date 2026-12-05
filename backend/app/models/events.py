@@ -210,6 +210,68 @@ class IntentParsed(EventBase):
     intent: IntentSpec
 
 
+class ToolStatus(StrEnum):
+    started = "started"
+    ok = "ok"
+    error = "error"
+
+
+class AgentTool(EventBase):
+    """One tool call of an agent (timeline chip). ``started`` then ``ok``/``error``."""
+
+    type: Literal["agent.tool"] = "agent.tool"
+    agent_id: AgentId
+    part: PartId
+    call_id: str
+    tool: str
+    status: ToolStatus
+    summary: str = Field(description="Short human-readable args (started) or result (done)")
+    duration_ms: float | None = None
+
+
+class AgentThought(EventBase):
+    """Streaming narration / reasoning summary. Same ``thought_id`` = replace the text."""
+
+    type: Literal["agent.thought"] = "agent.thought"
+    agent_id: AgentId
+    part: PartId
+    thought_id: str
+    kind: Literal["reasoning", "message"]
+    text: str
+    done: bool
+
+
+class CodeStatus(StrEnum):
+    typing = "typing"  # the model is still generating the script (partial content)
+    saved = "saved"  # written to parts/<part>.py; ``diff`` against the previous version
+
+
+class AgentCode(EventBase):
+    """The agent's part script, live. ``version`` increments on every save."""
+
+    type: Literal["agent.code"] = "agent.code"
+    agent_id: AgentId
+    part: PartId
+    path: str
+    status: CodeStatus
+    version: int
+    content: str
+    diff: str | None = Field(None, description="Unified diff vs the previous saved version")
+
+
+class AgentDiff(EventBase):
+    """Geometry change between two consecutive builds of the agent's part (3D highlight)."""
+
+    type: Literal["agent.diff"] = "agent.diff"
+    agent_id: AgentId
+    part: PartId
+    added_url: AssetUrl | None = Field(None, description="GLB, node <part>__added")
+    removed_url: AssetUrl | None = Field(None, description="GLB, node <part>__removed")
+    added_mm3: float
+    removed_mm3: float
+    bbox: BBox | None = None
+
+
 class LogEvent(EventBase):
     type: Literal["log"] = "log"
     agent_id: AgentId | None = None
@@ -227,6 +289,10 @@ Event = Annotated[
     | SpecChanged
     | CheckpointCreated
     | IntentParsed
+    | AgentTool
+    | AgentThought
+    | AgentCode
+    | AgentDiff
     | LogEvent,
     Field(discriminator="type"),
 ]

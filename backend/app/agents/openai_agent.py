@@ -9,6 +9,7 @@ change their part only through ``write_part`` / ``edit_part``, which can touch n
 from __future__ import annotations
 
 import json
+import time
 from typing import TYPE_CHECKING
 
 from openai import AsyncOpenAI
@@ -110,25 +111,103 @@ async def _call(orch: Orchestrator, st: WorkerState, name: str, args: dict) -> s
             if n != 1:
                 return f"ERROR: the snippet occurs {n} times; it must occur exactly once"
             own.write_text(src.replace(args["old"], args["new"]), encoding="utf-8")
-        if st.checks:
-            from ..models.events import AgentStatus
-
-            st.status = AgentStatus.modelling
-            orch.agent_update(st)
+        orch.on_saved(st)  # code + diff event, preview build in the background
         return f"saved parts/{t.part}.py ({own.stat().st_size} bytes)"
     if name == "build_and_check":
         return await orch.check(st)
     return f"ERROR: unknown tool {name}"
 
 
+def _args_summary(name: str, args: dict) -> str:
+    if name == "write_part":
+        return f"{args.get('content', '').count(chr(10)) + 1} lines"
+    if name == "edit_part":
+        return f"replace {len(args.get('old', ''))} → {len(args.get('new', ''))} chars"
+    if name == "report_progress":
+        return args.get("step", "")
+    return ", ".join(f"{k}={v}" for k, v in args.items())[:120]
+
+
+def _result_summary(result: str) -> str:
+    return result.strip().splitlines()[0][:160] if result.strip() else ""
+
+
+def _partial_content(raw: str) -> str | None:
+    """Best-effort decode of a streaming ``{"content": "..."`` arguments prefix."""
+    i = raw.find('"content"')
+    if i < 0:
+        return None
+    j = raw.find('"', raw.find(":", i) + 1)
+    if j < 0:
+        return None
+    body = raw[j + 1:]
+    body = body.removesuffix('"}')
+    for cut in range(7):  # drop a trailing half escape sequence
+        try:
+            return json.loads('"' + (body[:-cut] if cut else body) + '"')
+        except json.JSONDecodeError:
+            continue
+    return None
+
+
+class _Throttle:
+    def __init__(self, interval: float) -> None:
+        self.interval, self.last = interval, 0.0
+
+    def ready(self) -> bool:
+        now = time.monotonic()
+        if now - self.last >= self.interval:
+            self.last = now
+            return True
+        return False
+
+
+async def _stream_turn(orch: Orchestrator, st: WorkerState, n: int, **kwargs):
+    """One streamed model turn → final Response. Emits thoughts and live code typing."""
+    api = client(orch)
+    texts: dict[str, str] = {}
+    fn_names: dict[int, str] = {}
+    fn_args: dict[int, str] = {}
+    thr_text, thr_code = _Throttle(0.25), _Throttle(0.4)
+    final = None
+    stream = await api.responses.create(stream=True, **kwargs)
+    async for ev in stream:
+        et = ev.type
+        if et == "response.output_item.added" and getattr(ev.item, "type", "") == "function_call":
+            fn_names[ev.output_index] = ev.item.name
+            fn_args[ev.output_index] = ""
+        elif et == "response.function_call_arguments.delta":
+            fn_args[ev.output_index] = fn_args.get(ev.output_index, "") + ev.delta
+            if fn_names.get(ev.output_index) == "write_part" and thr_code.ready():
+                partial = _partial_content(fn_args[ev.output_index])
+                if partial:
+                    orch.emit_code_typing(st, partial)
+        elif et in ("response.output_text.delta", "response.reasoning_summary_text.delta"):
+            kind = "message" if et == "response.output_text.delta" else "reasoning"
+            tid = f"{st.task.agent_id}-{n}-{kind}-{ev.output_index}"
+            texts[tid] = texts.get(tid, "") + ev.delta
+            if thr_text.ready():
+                orch.emit_thought(st, tid, kind, texts[tid], False)
+        elif et == "response.completed":
+            final = ev.response
+        elif et in ("response.failed", "error"):
+            raise RuntimeError(f"OpenAI stream error: {getattr(ev, 'response', ev)}")
+    for tid, text in texts.items():
+        kind = "reasoning" if "-reasoning-" in tid else "message"
+        orch.emit_thought(st, tid, kind, text, True)
+    if final is None:
+        raise RuntimeError("OpenAI stream ended without response.completed")
+    return final
+
+
 async def run_openai_worker(orch: Orchestrator, st: WorkerState, task_prompt: str) -> None:
     t = st.task
-    api = client(orch)
-    kwargs = {"model": orch.settings.openai_worker_model, "instructions": worker_system(t.part),
-                  "tools": TOOLS}
-    r = await api.responses.create(input=task_prompt, **kwargs)
+    kwargs = dict(model=orch.settings.openai_worker_model, instructions=worker_system(t.part),
+                  tools=TOOLS, reasoning={"summary": "auto"})
+    r = await _stream_turn(orch, st, 0, input=task_prompt, **kwargs)
     tokens_in = tokens_out = 0
-    for turn in range(MAX_TURNS):
+    turn = 0
+    for turn in range(1, MAX_TURNS + 1):
         tokens_in += r.usage.input_tokens if r.usage else 0
         tokens_out += r.usage.output_tokens if r.usage else 0
         calls = [o for o in r.output if o.type == "function_call"]
@@ -143,15 +222,20 @@ async def run_openai_worker(orch: Orchestrator, st: WorkerState, task_prompt: st
                 args = json.loads(c.arguments or "{}")
             except json.JSONDecodeError:
                 args = {}
-            orch.log(f"→ {c.name} {json.dumps(args)[:160]}", t.agent_id, "debug")
+            orch.emit_tool(st, c.call_id, c.name, "started", _args_summary(c.name, args))
+            t0 = time.perf_counter()
             try:
                 result = await _call(orch, st, c.name, args)
+                bad = result.startswith(("ERROR", "DENIED", "BUILD FAILED", "GATE FAILED"))
             except Exception as e:  # noqa: BLE001 — report tool errors back to the model
-                result = f"ERROR in {c.name}: {type(e).__name__}: {e}"
+                result, bad = f"ERROR in {c.name}: {type(e).__name__}: {e}", True
+            orch.emit_tool(st, c.call_id, c.name, "error" if bad else "ok",
+                           _result_summary(result), (time.perf_counter() - t0) * 1000)
             outputs.append({"type": "function_call_output", "call_id": c.call_id,
                             "output": result})
-        r = await api.responses.create(input=outputs, previous_response_id=r.id, **kwargs)
-    orch.log(f"finished: {turn + 1} turns, {tokens_in} in / {tokens_out} out tokens "
+        r = await _stream_turn(orch, st, turn, input=outputs, previous_response_id=r.id,
+                               **kwargs)
+    orch.log(f"finished: {turn} turns, {tokens_in} in / {tokens_out} out tokens "
              f"({orch.settings.openai_worker_model})", t.agent_id)
 
 
