@@ -39,16 +39,16 @@ Every event is one JSON text frame. Switch on `event.type`; the `Event` union in
 
 | # | Event | What the UI should show |
 |---|---|---|
-| 1 | `assembly.updated` (`run_id: null`) | Chassis as the neutral base layer |
+| 1 | `assembly.updated` (`run_id: null`) | Base robot (chassis, wheel hubs, tyres) as the base layer |
 | 2 | `run.started` | Three agent cards: lidar `#3B82F6`, cover `#10B981`, battery `#F59E0B` |
 | 4–9 | `agent.update` planning → ghosting | Ghost wireframes pop in (`assets.ghost`), focus bbox + label |
 | 10 | `gate.report` scope `ghost`, passed | Ghost pass OK |
 | 12–15 | `agent.update` modelling / building | Solids appear inside ghosts (`assets.current`) |
-| 16 | `gate.report` scope `integration`, **failed** | Red clash mesh (`conflicts[0].clash_mesh_url`), marker at `centroid` (60, 86.5, 42.5), 450 mm³ |
+| 16 | `gate.report` scope `integration`, **failed** | Red clash mesh (`conflicts[0].clash_mesh_url`), marker at `centroid` ≈ (60, 86.4, 42.5), ≈ 409 mm³ |
 | 19 | `agent.update` lidar **repairing**, attempt 2 | Focus on the clash; label "shortening flange" |
 | 21–22 | lidar verifying → `gate.report` final, passed | Clash disappears |
 | 23–25 | `agent.update` merged ×3 | Cards turn done |
-| 26 | `assembly.updated` | Base layer = final 4-part assembly; drop agent working copies |
+| 26 | `assembly.updated` | Base layer = final 6-part robot; drop agent working copies |
 | 27 | `checkpoint.created` | Timeline entry with `thumbnail_url` |
 | 28 | `run.finished` succeeded | Run summary |
 
@@ -61,6 +61,13 @@ Every event is one JSON text frame. Switch on `event.type`; the `Event` union in
   `intersection.point` as is. Reference: `backend/spike/viewer.html`.
 - **GLB node names**: `<part>__solid`, `<part>__ghost`, `clash__<a>__<b>`. Part ID =
   `name.split("__")[0]`. Don't rely on `/` in names (three.js strips it).
+- **Materials:** every `<part>__solid` node carries a glTF PBR material from the part's spec
+  (anodised aluminium, rubber, PLA …). Use it for the merged assembly; switch to the agent
+  colour while an agent works on a part. Ghost / keep-out / clearance nodes carry no material.
+  `backend/spike/m1_viewer.html` shows a CAD look: environment light + ACES tone mapping,
+  soft shadows on a z = 0 ground plane, and `EdgesGeometry(geometry, 28°)` feature lines.
+- Every geometry and gate report in the fixtures is real output of the runner and the gate
+  (`scripts/build_fixtures.py`); only timing, plan texts and commit hashes are scripted.
 - **Each agent asset GLB holds one node.** `assets.current` changes URL when the solid is
   rebuilt (`solid_v1.glb` → `solid_v2.glb`); swap the mesh when the URL changes.
 - **All fields are always present** in server messages (nulls included). Request bodies may

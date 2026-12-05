@@ -125,6 +125,25 @@ the region from raycast hits. 20 backend tests. Walkthrough for FE: `contract/RE
 pass; screw clearance blocked by a plate → `tool_access_blocked`; spec diff reports changed
 fields and affected parts. Optional: the same clash test passes with runout when installed.
 
+**Status (done 2026-12-05):** all accept checks pass (`tests/test_verifier.py`,
+`test_runner.py`, `test_spec_store.py`; 45 tests + 1 runout test, which passes with
+`--extra runout`). Also covered: keep-out violation, contract mismatch after a spec change
+(the demo's step 6), locked-owner yielder, build errors/timeouts reported verbatim,
+cache invalidation on spec change, neighbour pairs from ghosts. Parts build in our own
+subprocess harness, not `agentcad run` (DESIGN §2). Chassis build ≈ 3 s cold, 0 s cached.
+
+**Demo-quality follow-up (2026-12-05):** the template is now a believable robot base —
+anodised tub with an M3 hole-grid deck, wheel brackets, bumper (`chassis_base`), treaded
+tyres (`wheels`) and five-spoke hub motors (`wheel_hubs`); `lib/shapes.py` (soft fillets,
+rounded boxes, slots); spec materials exported as glTF PBR; example agent parts in
+`backend/app/agents/examples/` (LiDAR mount with DFA access holes, vented side cover, battery
+box with lid) used by the fixtures, the M1 demo and later as few-shot examples; fixtures
+rebuilt from real runner + gate output. Found and fixed on the way: cache keys now ignore
+bookkeeping spec fields (adding a part note no longer rebuilds everything); gate pairwise
+results memoised and broad phase uses fast boxes (cold 7 s → 0.8 s, warm 50 ms); hole probe
+limited to `min_wall_mm`; affected parts no longer propagate through the interface owner
+(demo step 6). Visual check: `backend/spike/m1_gate_demo.py` + `m1_viewer.html`.
+
 ## M2 — Design repo, worktrees, guard (P0, BE)
 - `vcs/git_manager.py`: init design repo from template, create/remove worktrees, merge to
   integration branch, checkpoints with tags, revert-by-new-commit.
@@ -161,16 +180,27 @@ Developed against `contract/fixtures` from M0.5, then against the live backend.
 solids converge, clash turns red then resolves, final assembly shown. (This is the
 first full demoable state.)
 
-## M5 — Multimodal annotation (P0 promoted; FE + BE)
-- FE: SketchOverlay (freeze frame, pen / circle / freeform, prompt box); raycast subsampled
-  stroke pixels → world hits + part names; payload per DESIGN §8.
-- BE: `vision/gemini.py` IntentSpec with structured output; `MOCK_INTENT` canned response;
-  `POST /api/intent` and `POST /api/runs` with an annotation; orchestrator consumes
-  IntentSpec; clarification event when ambiguous.
+## M5 — Multimodal annotation (P0 — core of the demo; FE + BE)
+Decided 2026-12-05: **multiple captured views + numbered callouts with notes**, and
+annotations can **add and edit** parts (DESIGN §8). The contract changes to v0.2 at the start
+of M5 (order kept: M2 → M3 → M5 backend); FE should build the overlay against the v0.2 shape
+in DESIGN §8 rather than the v0.1 single-view `AnnotationPayload`.
+- Contract v0.2: `AnnotationRequest {prompt?, views[], callouts[{id, note, strokes[{view_id,
+  ...}]}]}`; IntentSpec entries per callout with `action`; regenerate schema + TS; update
+  fixtures with a multi-view example.
+- FE: capture strip (several frozen views), callout markers ①②③ with note fields, pen /
+  circle / freeform per view assigned to the active callout; raycast subsampled stroke pixels
+  → world hits + part names.
+- BE: `vision/gemini.py` IntentSpec with structured output from all views; `MOCK_INTENT`
+  path (region = bbox of a callout's hits across views; action/feature from note keywords);
+  `POST /api/intent` and `POST /api/runs` with an annotation; orchestrator routes `add_part`
+  to a new agent and edits to the owning agent; clarification event when ambiguous.
 
-**Accept:** circling the front deck + "LiDAR mount here" yields an IntentSpec whose region
-contains the deck holes, and the run starts the right agent; the mock IntentSpec path works
-offline.
+**Accept:** (1) circling the front deck in two views under callout ① "LiDAR mount here"
+yields one IntentSpec entry whose region contains the deck holes, and the run starts a new
+lidar agent; (2) circling the side cover under callout ② "add 4 vent slots here" yields an
+`edit_part` entry targeting `side_cover`, and the cover's agent re-builds it with slots that
+pass the gate; (3) the mock IntentSpec path works offline.
 
 ## M6 — Drill-down, spec-change interrupts, timeline (P1, only if ahead)
 - Part drill-down panel (isolated view, ghost vs current, script diff, linked spec notes).

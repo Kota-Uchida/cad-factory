@@ -41,7 +41,7 @@ supervision so the design never collapses."**
 | Topic | Decision | Reason |
 |---|---|---|
 | CAD kernel | **build123d** (Python, OCCT) | Text source → Git diff/merge/worktrees; headless; STEP/GLB export; most agent-CAD prior art uses it. |
-| CAD tooling | **agentcad** as library/CLI (run, inspect, measure, render, export; JSON stdout) | Already agent-shaped; saves building our own runner. Wrap it behind `cad_runner.py` so it is swappable. |
+| CAD tooling | Parts are built by our own subprocess harness (`app/cad/runner.py` + `child.py`); **agentcad** is used for headless render (and later inspect/measure) | `agentcad run` expects its own project layout and `show_object()`, while our part contract is `build(spec) -> dict` with ghost/keepouts/clearances; a 100-line harness gives timeouts, verbatim errors and a content-addressed cache. Decided in M1 (2026-12-05). |
 | Geometry gate | **OCCT boolean checks** (baseline, always on) + **runout** (optional, `RUNOUT_ENABLED`) | OCCT works on exact B-rep solids, needs no GPU and keeps tests deterministic. runout (Warp GPU, CPU fallback) adds fast clearance/overlap on meshes and clash STL export; verified in WSL on 2026-12-05 (see §12.2). Tests never depend on runout. |
 | Agent runtime | **Claude Agent SDK (Python)** for orchestrator and workers | Native tools, hooks, sub-processes; lets us enforce guardrails with PreToolUse hooks (the same mechanism gstack's guard uses). |
 | Shared memory | **Markdown notes in `workspace/spec/`** (YAML frontmatter + `[[wikilinks]]`) as the source of truth, written only by our Python `SpecStore`; workers read them through plain `read_spec` / `search_spec` tools | Files stay authoritative and diffable in Git. gbrain (indexing + MCP search) was considered and **deferred** for time; the note format stays gbrain-compatible so it can be added later. |
@@ -193,7 +193,9 @@ actually meet:
 ### 5.3 Spec changes mid-run (user edits, accepted proposals)
 - Every spec note has `rev`. Writes go through `SpecStore`, which commits to the design repo
   and computes a **spec diff** (which notes, which fields).
-- Affected parts = `owner` + `dependents` of changed notes (+ transitive links).
+- Affected parts = `owner` + `dependents` of changed notes, plus parts that transitively
+  `depends_on` a dependent. The owner does not propagate: nearly every part depends on the
+  chassis, but a change to one chassis interface only concerns that interface's consumers.
 - For affected running workers: send an **interrupt** with the diff; the worker finishes its
   current tool call, re-reads the spec, and re-plans (no hard kill unless it ignores the
   interrupt). Unaffected workers continue.
@@ -205,24 +207,31 @@ actually meet:
 
 ## 6. Verification gate
 
-`verifier.verify(assembly) -> Report`. Checks, in order:
+`verifier.verify(builds, spec, out_dir) -> GateResult` (`app/cad/verifier.py`). Input is the
+runner's per-part builds (exact B-rep, re-imported from `.brep`); output conflicts are the
+contract `Conflict` model, ready for a `gate.report` event. Checks, in order:
 
 | Check | Engine | Failure type |
 |---|---|---|
-| Build succeeds, solids valid | build123d / agentcad | `build_error` |
+| Build succeeds, solids valid (OCCT `is_valid`, ≥ 1 solid) | runner subprocess | `build_error` |
 | Pairwise solid overlap > 0.01 mm³ | OCCT boolean (fallback) / runout | `solid_clash` |
-| Solid ∩ hard keep-out | OCCT / runout | `keepout_violation` |
+| Solid ∩ keep-out (spec `keepouts/` boxes + part-returned keep-outs; owner exempt) | OCCT | `keepout_violation` (hard = error, soft = warning) |
 | Clearance below `default_clearance_mm` on non-mated pairs | runout (P1) | `clearance` (warning) |
-| Tool clearance ∩ any other solid | OCCT / runout | `tool_access_blocked` |
+| Tool clearance ∩ any solid | OCCT | `tool_access_blocked` (other part = error, own part = warning) |
 | Wall thickness < `min_wall_mm` | runout `wall` (P2) | `thin_wall` (warning) |
-| Interface conformance (hole positions match contract) | custom probe | `contract_mismatch` |
+| Interface conformance: owner has a hole at each contract position; a dependent does not cover it | OCCT probe cylinder (0.4 × thread Ø) | `contract_mismatch` |
 
-Pairs that share an interface contract are allowed to touch at the mating plane (contact is
-not a clash; overlap volume is). Broad phase uses bounding-box overlap to skip far pairs.
+Contact is never a clash, only overlap volume is, so parts on a mating plane pass without
+special-casing. Broad phase uses bounding-box overlap to skip far pairs. With
+`RUNOUT_ENABLED`, runout picks the colliding pairs on meshes (penetration > 0.1 mm) and OCCT
+computes the exact volume, centroid and clash mesh for those only, so the report is identical.
+`clearance` and `thin_wall` are not implemented (P1/P2). The same module provides
+`neighbour_pairs(geoms, margin)` for the ghost-first proximity pass (§5.2.3).
 
 Each conflict carries `type, part_a, part_b, volume_mm3, centroid, bbox, clash_mesh_url,
-auto_resolvable, suggested_yielder`. The report is stored in `build/report.json` and pushed to
-the UI.
+auto_resolvable, suggested_yielder`. The yielder follows §5.2.5; two locked-interface owners
+clashing → no yielder, `auto_resolvable = false` (a human decides). The report is pushed to
+the UI as `gate.report`.
 
 `tool_access_blocked` and unresolved clashes produce **Proposal Cards**: an LLM-drafted
 set of 2–3 concrete options (e.g. "Ø8 access hole in side_cover" vs "move holes −10 mm in X"),
@@ -338,6 +347,15 @@ glTF (X, Y, Z) [m]     →  design (x, y, z) [mm] = (X, −Z, Y) · 1000
 
 So design +X (forward) = glTF +X, design +Z (up) = glTF +Y, design +Y (left) = glTF −Z.
 
+**Materials:** each part note names a `material` from `project.md` `materials` (colour,
+metallic, roughness, density); the exporter writes it as a glTF PBR material on the
+`<part>__solid` node, and the runner uses its density for `mass_g`. Overlay nodes (ghost,
+keep-outs, tool clearances) carry no material; the viewer styles them.
+
+**Tessellation:** display meshes use 0.1 mm chordal / 0.25 rad angular tolerance; any mesh
+stored in a shape (e.g. from `.brep`) is discarded first, because OCCT never re-meshes coarser
+than an existing triangulation.
+
 **Backend export rule:** the runner tessellates each solid, applies the mapping above to the
 vertices, and writes the GLB with trimesh. All placement is baked into the vertices; every
 node has an identity transform. Every mesh carries `NORMAL` attributes (without them three.js
@@ -381,20 +399,45 @@ Node: exact match.
 
 ## 8. Multimodal instructions
 
-1. User orbits to a view, clicks **Annotate**; the canvas freezes the current frame.
-2. User draws circles / strokes / rough outlines and types the instruction.
+**This is the core of the demo** (decided 2026-12-05): the user modifies the 3D model by
+drawing on captured images from **several viewpoints** and attaching **natural-language
+notes** to those drawings. Annotations can **add new parts and edit existing ones**.
+
+1. User orbits to a view and clicks **Capture**; the frame is frozen and added to a strip of
+   captured views. Any number of views can be captured; the user switches between them.
+2. User places **numbered callouts** (①②③). Each callout has its own note ("LiDAR mount
+   here", "4 vent slots like this", "move this 10 mm forward"). Strokes (circle / line /
+   freeform) drawn on **any** view are assigned to the active callout, so one callout can
+   mark the same feature from the front and the side. An optional overall prompt applies to
+   the whole request.
 3. **Frontend raycasts every stroke pixel** (subsampled) into the scene → hit points in world
-   coordinates + hit part names + surface normals. This makes "where" deterministic instead
-   of asking a model to guess 3D coordinates from an image.
-4. Payload: `prompt`, `base_png`, `annotated_png`, `camera {position, target, up, fov,
-   viewport}`, `strokes [{kind: circle|line|freeform, pixels, hits:[{point, normal, part}]}]`.
-5. **Gemini** receives the images, the prompt, the stroke→hit summary and the part list, and
-   returns a structured **IntentSpec**: per annotation, the target part(s), region (bbox from
-   hits), intended feature (`mount | vent_slots | hole | cover | boss | …`), the rough shape the
-   sketch describes (e.g. "4 parallel slots, ~3 mm × 25 mm"), and open questions.
-6. The **orchestrator (Claude)** turns IntentSpec into tasks: new parts vs. edits of existing
-   parts, assigns agents, writes/updates spec notes, and starts workers. Ambiguities become a
-   clarification card instead of a guess.
+   coordinates + hit part names + surface normals. Hits from different views are already in
+   the same design frame, so they combine without any image matching. This makes "where"
+   deterministic instead of asking a model to guess 3D coordinates from an image.
+4. Payload (contract v0.2, planned for M5 — v0.1 still has the single-view form):
+   ```
+   AnnotationRequest
+     prompt?: string                      # overall instruction
+     views: [{view_id, camera {position, target, up, fov, viewport}, base_png, annotated_png}]
+     callouts: [{id: 1, note: "LiDAR mount here",
+                 strokes: [{view_id, kind: circle|line|freeform, pixels,
+                            hits: [{point, normal, part}]}]}]
+   ```
+5. **Gemini** receives every view's images, the notes, the stroke→hit summary per callout and
+   the part list, and returns a structured **IntentSpec** with one entry **per callout**:
+   target part(s), region (bbox of that callout's hits across all views — computed, not
+   guessed), **action** (`add_part | edit_part | move | resize | remove_feature`), intended
+   feature (`mount | vent_slots | hole | cover | boss | …`), the shape the sketch describes
+   (e.g. "4 parallel slots, ~3 mm × 25 mm"), and open questions.
+6. The **orchestrator (Claude)** turns IntentSpec into tasks. `add_part` → new part, spec
+   note and agent. `edit_part` / `move` / `resize` / `remove_feature` → an edit task for the
+   agent that owns the target part, carrying the region, the note and the relevant view
+   images; interface-affecting edits go through a spec change (§5.3) so dependents are
+   re-planned. Ambiguities become a clarification card instead of a guess.
+
+What the deterministic gate can and cannot judge here: it enforces geometry rules (no
+clash, keep-outs, contracts, tool access), but not whether the result matches the user's
+intent. That is Gemini's vision QA below, which only produces warnings.
 
 Gemini is also used for **vision QA** after merge: render 6 views, compare against the
 original annotated image + IntentSpec, report mismatches as warnings.
