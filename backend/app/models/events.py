@@ -272,6 +272,16 @@ class AgentDiff(EventBase):
     bbox: BBox | None = None
 
 
+class AgentMessage(EventBase):
+    """The human intervened in a running agent: a message, an undo of its last edit, or a stop."""
+
+    type: Literal["agent.message"] = "agent.message"
+    agent_id: AgentId
+    part: PartId
+    action: Literal["message", "undo", "stop"]
+    text: str
+
+
 class ProposalCreated(EventBase):
     """A suggested follow-up change the human can apply (runs ``prompt``) or dismiss.
 
@@ -309,6 +319,7 @@ Event = Annotated[
     | AgentCode
     | AgentDiff
     | ProposalCreated
+    | AgentMessage
     | LogEvent,
     Field(discriminator="type"),
 ]

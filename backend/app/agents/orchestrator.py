@@ -44,6 +44,7 @@ from ..models.events import (
     AgentCode,
     AgentDiff,
     AgentInfo,
+    AgentMessage,
     AgentStatus,
     AgentThought,
     AgentTool,
@@ -129,6 +130,11 @@ class WorkerState:
     prev_build: PartBuild | None = None
     build_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     diff_n: int = 0
+    # human intervention while running
+    inbox: list[str] = field(default_factory=list)
+    versions: list[str] = field(default_factory=list)
+    stop_requested: bool = False
+    handle: asyncio.Task | None = None
 
 
 class Orchestrator:
@@ -146,6 +152,8 @@ class Orchestrator:
         self._gate_n = 0
         self.follow_ups: list[dict] = []
         self.references: list = []
+        self.workers: dict[str, WorkerState] = {}
+        self.baseline_good: dict[str, PartBuild] = {}
         self._proposal_n = 0
 
     # ------------------------------------------------------------------ helpers
@@ -375,6 +383,7 @@ class Orchestrator:
             fromfile=f"v{st.code_version}", tofile=f"v{st.code_version + 1}", n=2))
         st.code_version += 1
         st.last_code = new
+        st.versions.append(new)
         self.emit(AgentCode, agent_id=t.agent_id, part=t.part, path=f"parts/{t.part}.py",
                   status=CodeStatus.saved, version=st.code_version, content=new,
                   diff=diff or None)
@@ -387,6 +396,8 @@ class Orchestrator:
             if version != st.code_version:  # a newer save is queued; skip this one
                 return
             b = await asyncio.to_thread(build_part, self.ws, t.part, self.build_root)
+        if st.stop_requested:
+            return
         if not b.ok:
             self.log(f"preview v{version}: {b.error.get('message', '')[:160]}", t.agent_id,
                      "warning")
@@ -437,6 +448,76 @@ class Orchestrator:
             self.emit(AgentDiff, agent_id=t.agent_id, part=t.part, added_url=res["added"][0],
                       removed_url=res["removed"][0], added_mm3=round(res["added"][1], 1),
                       removed_mm3=round(res["removed"][1], 1), bbox=_bbox(b.meta))
+
+    # ------------------------------------------------------------------ intervention
+
+    ACTIVE = (AgentStatus.planning, AgentStatus.ghosting, AgentStatus.modelling,
+              AgentStatus.building, AgentStatus.verifying, AgentStatus.repairing)
+
+    def take_inbox(self, st: WorkerState) -> list[dict]:
+        """Human messages queued for this agent, as Responses API user inputs."""
+        msgs, st.inbox = st.inbox, []
+        return [{"role": "user", "content": "Message from the human supervisor (it overrides "
+                 "earlier instructions where they conflict): " + m} for m in msgs]
+
+    def _active_worker(self, agent_id: str) -> WorkerState:
+        st = self.workers.get(agent_id)
+        if st is None:
+            raise KeyError(agent_id)
+        if st.status not in self.ACTIVE:
+            raise RuntimeError(f"{agent_id} is not working any more ({st.status.value})")
+        return st
+
+    def human_message(self, agent_id: str, text: str) -> str:
+        st = self._active_worker(agent_id)
+        if self.provider != "openai":
+            raise NotImplementedError("messages to running agents need LLM_PROVIDER=openai")
+        st.inbox.append(text)
+        self.emit(AgentMessage, agent_id=agent_id, part=st.task.part, action="message", text=text)
+        st.step = f"Got your message: {text[:80]}"
+        self.agent_update(st)
+        return "delivered at the agent's next step"
+
+    def human_undo(self, agent_id: str, note: str = "") -> str:
+        st = self._active_worker(agent_id)
+        t = st.task
+        path = self.ws / "parts" / f"{t.part}.py"
+        if len(st.versions) >= 2:
+            st.versions.pop()
+            restore, label = st.versions.pop(), f"v{st.code_version - 1}"
+        else:
+            head = self.repo.file_at("HEAD", f"parts/{t.part}.py")
+            if head is None or not st.versions:
+                raise RuntimeError("nothing to undo: this is the agent's first version of a new "
+                                   "part. Send it a message, or Stop it to discard the part.")
+            st.versions.pop()
+            restore, label = head, "the version before this run"
+        path.write_text(restore, encoding="utf-8")
+        undone = st.code_version
+        self.on_saved(st)  # code + diff event and a preview of the restored version
+        # the restored version must pass the gate again before it can be merged
+        st.passed = False
+        if t.part in self.baseline_good:
+            self.last_good[t.part] = self.baseline_good[t.part]
+        else:
+            self.last_good.pop(t.part, None)
+        msg = (f"I reverted your edit v{undone} and restored {label}. "
+               + (f"Reason: {note}. " if note else "")
+               + "Do not re-introduce that change. Re-read the file, then continue and run "
+                 "build_and_check.")
+        st.inbox.append(msg)
+        self.emit(AgentMessage, agent_id=agent_id, part=t.part, action="undo",
+                  text=note or f"undo v{undone}")
+        return f"restored {label}"
+
+    def human_stop(self, agent_id: str) -> str:
+        st = self._active_worker(agent_id)
+        st.stop_requested = True
+        if st.handle is not None:
+            st.handle.cancel()
+        self.emit(AgentMessage, agent_id=agent_id, part=st.task.part, action="stop",
+                  text="stopped by the human")
+        return "stopping; its changes are discarded, other agents continue"
 
     def report_progress(self, st: WorkerState, args: dict) -> str:
         st.step = str(args.get("step", ""))[:200]
@@ -685,11 +766,14 @@ class Orchestrator:
                                                    for t in tasks))
 
         contacts_before = self.contacts()
+        self.baseline_good = dict(self.last_good)
         states = [WorkerState(t) for t in tasks]
+        self.workers = {s.task.agent_id: s for s in states}
         done_evt = {s.task.part: asyncio.Event() for s in states}
         by_part = {s.task.part: s for s in states}
 
         async def scheduled(s: WorkerState) -> None:
+            s.handle = asyncio.current_task()
             try:
                 if s.task.after:
                     s.step = f"Waiting for {s.task.after} to finish first"
@@ -700,6 +784,17 @@ class Orchestrator:
                         self.agent_update(s)
                         return
                 await self.run_worker(s, [o.task for o in states if o is not s])
+            except asyncio.CancelledError:
+                if not s.stop_requested:
+                    raise  # the whole run was cancelled
+                s.passed = False
+                if s.task.part in self.baseline_good:
+                    self.last_good[s.task.part] = self.baseline_good[s.task.part]
+                else:
+                    self.last_good.pop(s.task.part, None)
+                s.status, s.step = AgentStatus.cancelled, "Stopped by you — changes discarded"
+                self.agent_update(s)
+                self.log(f"{s.task.agent_id} stopped by the human", s.task.agent_id, "warning")
             finally:
                 done_evt[s.task.part].set()
 

@@ -89,5 +89,19 @@ class ResetRequest(RequestModel):
     checkpoint: str = Field("cp/0", description="Checkpoint tag to restore")
 
 
+class AgentMessageRequest(RequestModel):
+    text: str = Field(min_length=1, description="Instruction for the running agent")
+
+
+class AgentUndoRequest(RequestModel):
+    note: str = Field("", description="Optional reason, passed on to the agent")
+
+
+class AgentControlResponse(Model):
+    agent_id: str
+    action: Literal["message", "undo", "stop"]
+    detail: str
+
+
 class ErrorResponse(Model):
     detail: str

@@ -18,6 +18,9 @@ from .config import BACKEND_DIR, FIXTURES_DIR, REPO_DIR, Settings, get_settings
 from .events import EventBus
 from .models import (
     CONTRACT_VERSION,
+    AgentControlResponse,
+    AgentMessageRequest,
+    AgentUndoRequest,
     AssemblyState,
     CheckpointInfo,
     CheckpointList,
@@ -137,6 +140,35 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(501, "Gemini intent parsing arrives in M5; set MOCK_INTENT=true")
         spec = mock_intent(req.prompt, req.annotation)
         return IntentResponse(intent=spec, needs_clarification=bool(spec.open_questions))
+
+    def _control(run_id: str, agent_id: str, action: str, fn) -> AgentControlResponse:
+        if orch is None or runs.active_run_id != run_id:
+            raise HTTPException(404, f"no active run {run_id}")
+        try:
+            detail = fn()
+        except KeyError as e:
+            raise HTTPException(404, f"no agent {agent_id} in this run") from e
+        except NotImplementedError as e:
+            raise HTTPException(501, str(e)) from e
+        except RuntimeError as e:
+            raise HTTPException(409, str(e)) from e
+        return AgentControlResponse(agent_id=agent_id, action=action, detail=detail)
+
+    @app.post("/api/runs/{run_id}/agents/{agent_id}/message",
+              response_model=AgentControlResponse, responses=errors)
+    async def agent_message(run_id: str, agent_id: str, req: AgentMessageRequest):
+        return _control(run_id, agent_id, "message",
+                        lambda: orch.human_message(agent_id, req.text))
+
+    @app.post("/api/runs/{run_id}/agents/{agent_id}/undo",
+              response_model=AgentControlResponse, responses=errors)
+    async def agent_undo(run_id: str, agent_id: str, req: AgentUndoRequest):
+        return _control(run_id, agent_id, "undo", lambda: orch.human_undo(agent_id, req.note))
+
+    @app.post("/api/runs/{run_id}/agents/{agent_id}/stop",
+              response_model=AgentControlResponse, responses=errors)
+    async def agent_stop(run_id: str, agent_id: str):
+        return _control(run_id, agent_id, "stop", lambda: orch.human_stop(agent_id))
 
     @app.post("/api/pick", response_model=FeatureRef, responses=errors)
     async def pick(req: PickRequest) -> FeatureRef:

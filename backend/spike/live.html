@@ -78,6 +78,13 @@
     #chat textarea { width:100%; height:62px; border:0; border-radius:0 0 10px 10px; background:transparent; outline:none; }
     #chat .ft { display:flex; justify-content:space-between; align-items:center; padding:0 10px 8px; font-size:11px; color:#a8a29e; }
     #chat:before { content:''; position:absolute; left:-7px; top:14px; border:7px solid transparent; border-left:0; border-right-color:#ea580c; }
+    #intervene { display:none; padding:8px 14px 10px; border-bottom:1px solid var(--line); background:#1a1f2b; }
+    #intervene textarea { height:48px; font-size:12px; margin-top:4px; }
+    #intervene .row { margin-top:6px; } #intervene .to b { font-family: ui-monospace, monospace; }
+    .acts { display:flex; gap:6px; margin-top:6px; }
+    .acts button { padding:3px 8px; font-size:12px; background:#2c3038; }
+    .acts button.stop { background:#7f1d1d; } .acts button:hover { filter:brightness(1.25); }
+    .chip.human { background:#6d28d9; color:#ede9fe; }
     #tip { position:fixed; pointer-events:none; display:none; z-index:20; background:rgba(16,18,22,.95);
            border:1px solid #475569; border-radius:6px; padding:6px 9px; font-size:12px; line-height:1.4; }
     #tip b { font-family: ui-monospace, monospace; font-size:13px; }
@@ -112,6 +119,10 @@
         <button id="reset" class="ghost" title="Restore the selected checkpoint (history is kept)">⟲ Reset</button></div>
     </div>
     <div id="proposals"></div>
+    <div id="intervene"><div class="to">Intervene → <b id="iv-agent"></b> <span class="muted" id="iv-status"></span></div>
+      <textarea id="iv-text" placeholder="Tell this agent something while it works, e.g. 'don't add a handle, only resize it'  (Enter = send)"></textarea>
+      <div class="row"><button id="iv-send">💬 Send</button><button id="iv-undo" class="ghost" title="Restore its previous code version (the text above is sent as the reason)">↶ Undo last edit</button>
+        <button id="iv-stop" class="ghost" style="background:#7f1d1d">■ Stop agent</button></div></div>
     <div id="parts"><span class="muted">Parts (hover in 3D, click to add to the prompt):</span><div id="parts-list"></div></div>
     <div id="agents"></div>
   </aside>
@@ -243,14 +254,53 @@ function renderCards() {
       <div class="muted">attempt ${a.attempt}</div>
       <ul>${a.plan.map((p) => `<li class="${p.state}">${p.text}</li>`).join('')}</ul>
       ${thoughts.get(a.agent_id) ? `<div class="thought ${thoughts.get(a.agent_id).kind}">💭 ${esc(thoughts.get(a.agent_id).text.slice(-300))}</div>` : ''}
+      ${ACTIVE.includes(a.status) ? `<div class="acts"><button data-act="msg" data-id="${a.agent_id}">💬 Message</button>
+        <button data-act="undo" data-id="${a.agent_id}">↶ Undo edit</button><button class="stop" data-act="stop" data-id="${a.agent_id}">■ Stop</button></div>` : ''}
       <div class="chips">${(tools.get(a.agent_id) ?? []).slice(-12).map((c) =>
         `<span class="chip ${c.status}" title="${esc(c.summary)}">${c.tool.replace('_', ' ')}${c.duration_ms != null ? ' ' + (c.duration_ms / 1000).toFixed(1) + 's' : ''}</span>`).join('')}</div>
     </div>`).join('');
   document.querySelectorAll('.card').forEach((el, i) => {
     const id = [...agents.keys()][i]; el.classList.toggle('sel', id === selected);
-    el.onclick = () => { selected = id; renderCards(); renderCode(); };
+    el.onclick = () => { selected = id; renderCards(); renderCode(); renderIntervene(); };
   });
+  document.querySelectorAll('.acts button').forEach((b) => (b.onclick = (ev) => {
+    ev.stopPropagation(); selected = b.dataset.id; renderCards(); renderCode(); renderIntervene();
+    if (b.dataset.act === 'msg') document.getElementById('iv-text').focus();
+    if (b.dataset.act === 'undo') intervene('undo');
+    if (b.dataset.act === 'stop') intervene('stop');
+  }));
+  renderIntervene();
 }
+const ACTIVE = ['planning', 'ghosting', 'modelling', 'building', 'verifying', 'repairing'];
+function renderIntervene() {
+  const a = selected && agents.get(selected); const box = document.getElementById('intervene');
+  if (!a || !runInfo) { box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  document.getElementById('iv-agent').textContent = `${a.agent_id} → ${a.part}`;
+  document.getElementById('iv-agent').style.color = a.color;
+  const live = ACTIVE.includes(a.status);
+  document.getElementById('iv-status').textContent = live ? `(${a.status})` : `(${a.status} — finished, cannot intervene)`;
+  for (const id of ['iv-send', 'iv-undo', 'iv-stop', 'iv-text']) document.getElementById(id).disabled = !live;
+}
+async function intervene(action) {
+  const a = selected && agents.get(selected); if (!a || !runInfo) return;
+  const ta = document.getElementById('iv-text'); const text = ta.value.trim();
+  if (action === 'message' && !text) { ta.focus(); return; }
+  if (action === 'stop' && !confirm(`Stop ${a.agent_id}? Its changes in this run are discarded; other agents continue.`)) return;
+  const url = `/api/runs/${runInfo.run_id}/agents/${a.agent_id}/${action}`;
+  const body = action === 'message' ? { text } : action === 'undo' ? { note: text } : undefined;
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const res = await r.json();
+  if (!r.ok) { logLine(`✋ ${action} ${a.agent_id} failed (${r.status}): ${res.detail}`, 'error'); return; }
+  logLine(`✋ ${action} → ${a.agent_id}: ${res.detail}`); if (action !== 'stop') ta.value = '';
+}
+document.getElementById('iv-send').onclick = () => intervene('message');
+document.getElementById('iv-undo').onclick = () => intervene('undo');
+document.getElementById('iv-stop').onclick = () => intervene('stop');
+document.getElementById('iv-text').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); intervene('message'); }
+  e.stopPropagation();
+});
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function renderCode() {
   const box = document.getElementById('code');
@@ -321,6 +371,9 @@ async function onEvent(e) {
       if (i >= 0) list[i] = e; else list.push(e); tools.set(e.agent_id, list); renderCards();
       if (e.status !== 'started') logLine(`[${e.agent_id}] ${e.tool} ${e.status} ${e.duration_ms ? (e.duration_ms / 1000).toFixed(1) + 's' : ''} — ${e.summary}`, e.status === 'error' ? 'warning' : '');
       break; }
+    case 'agent.message': { const list = tools.get(e.agent_id) ?? [];
+      list.push({ call_id: `h${e.seq}`, tool: `you: ${e.action}`, status: 'human', summary: e.text, duration_ms: null });
+      tools.set(e.agent_id, list); renderCards(); logLine(`✋ you → ${e.agent_id} (${e.action}): ${e.text}`); break; }
     case 'agent.code': code.set(e.agent_id, e); if (!selected) selected = e.agent_id; if (selected === e.agent_id) renderCode();
       if (e.status === 'saved') logLine(`[${e.agent_id}] saved parts/${e.part}.py v${e.version}`); break;
     case 'agent.diff': await showDiff(e); logLine(`[${e.agent_id}] change: +${e.added_mm3} mm³ / −${e.removed_mm3} mm³`); break;

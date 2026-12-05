@@ -215,7 +215,12 @@ async def run_openai_worker(orch: Orchestrator, st: WorkerState, task_prompt: st
         if text:
             orch.log(text, t.agent_id)
         if not calls:
-            break
+            msgs = orch.take_inbox(st)
+            if not msgs:  # done, unless the human said something in the meantime
+                break
+            r = await _stream_turn(orch, st, turn, input=msgs, previous_response_id=r.id,
+                                   **kwargs)
+            continue
         outputs = []
         for c in calls:
             try:
@@ -233,8 +238,8 @@ async def run_openai_worker(orch: Orchestrator, st: WorkerState, task_prompt: st
                            _result_summary(result), (time.perf_counter() - t0) * 1000)
             outputs.append({"type": "function_call_output", "call_id": c.call_id,
                             "output": result})
-        r = await _stream_turn(orch, st, turn, input=outputs, previous_response_id=r.id,
-                               **kwargs)
+        r = await _stream_turn(orch, st, turn, input=outputs + orch.take_inbox(st),
+                               previous_response_id=r.id, **kwargs)
     orch.log(f"finished: {turn} turns, {tokens_in} in / {tokens_out} out tokens "
              f"({orch.settings.openai_worker_model})", t.agent_id)
 

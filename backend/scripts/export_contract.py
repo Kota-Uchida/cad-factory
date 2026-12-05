@@ -22,6 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.config import CONTRACT_DIR, REPO_DIR
 from app.models import (
     CONTRACT_VERSION,
+    AgentControlResponse,
+    AgentMessageRequest,
+    AgentUndoRequest,
     AnnotationPayload,
     AssemblyState,
     CheckpointList,
@@ -51,6 +54,9 @@ class CadFactoryContract(BaseModel):
     event: Event
     health: Health
     assembly_state: AssemblyState
+    agent_message_request: AgentMessageRequest
+    agent_undo_request: AgentUndoRequest
+    agent_control_response: AgentControlResponse
     checkpoint_list: CheckpointList
     reset_request: ResetRequest
     create_run_request: CreateRunRequest

@@ -1,6 +1,9 @@
 """Contract models shared with the frontend (DESIGN §7.4). Exported to contract/schema.json."""
 
 from .api import (
+    AgentControlResponse,
+    AgentMessageRequest,
+    AgentUndoRequest,
     AssemblyState,
     CheckpointInfo,
     CheckpointList,
@@ -20,6 +23,9 @@ from .intent import AnnotationPayload, IntentSpec
 
 __all__ = [
     "CONTRACT_VERSION",
+    "AgentControlResponse",
+    "AgentMessageRequest",
+    "AgentUndoRequest",
     "AnnotationPayload",
     "AssemblyState",
     "BBox",

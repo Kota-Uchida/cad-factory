@@ -1,5 +1,5 @@
 /* Generated from contract/schema.json by backend/scripts/export_contract.py.
- * Contract version 0.3.0. Do not edit by hand. */
+ * Contract version 0.4.0. Do not edit by hand. */
 
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -20,6 +20,7 @@ export type Event =
   | AgentCode
   | AgentDiff
   | ProposalCreated
+  | AgentMessage
   | LogEvent;
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -105,6 +106,9 @@ export interface CadFactoryContract {
   event: Event;
   health: Health;
   assembly_state: AssemblyState;
+  agent_message_request: AgentMessageRequest;
+  agent_undo_request: AgentUndoRequest;
+  agent_control_response: AgentControlResponse;
   checkpoint_list: CheckpointList;
   reset_request: ResetRequest;
   create_run_request: CreateRunRequest;
@@ -593,6 +597,28 @@ export interface ProposalCreated {
   source: "geometry" | "planner";
 }
 /**
+ * The human intervened in a running agent: a message, an undo of its last edit, or a stop.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentMessage".
+ */
+export interface AgentMessage {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "agent.message";
+  agent_id: string;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  action: "message" | "undo" | "stop";
+  text: string;
+}
+/**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
  * via the `definition` "LogEvent".
  */
@@ -629,6 +655,35 @@ export interface AssemblyState {
   parts: PartInfo[];
   last_report: GateReport | null;
   active_run_id: string | null;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentMessageRequest".
+ */
+export interface AgentMessageRequest {
+  /**
+   * Instruction for the running agent
+   */
+  text: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentUndoRequest".
+ */
+export interface AgentUndoRequest {
+  /**
+   * Optional reason, passed on to the agent
+   */
+  note?: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentControlResponse".
+ */
+export interface AgentControlResponse {
+  agent_id: string;
+  action: "message" | "undo" | "stop";
+  detail: string;
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
