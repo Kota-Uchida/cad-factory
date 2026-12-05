@@ -78,6 +78,14 @@ Rules:
 - interface: the interface id the part mounts on, or null.
 - material: one of the project materials.
 - Tasks run in parallel; if two parts must fit together, say so in both instructions.
+- Dependent parts: the assembly summary lists which parts touch each other ("touches").
+  When you change a part's size, shape or position, look at the parts that touch it. If a
+  part clearly has to adapt (a lid on a box, a cover around it, a bracket holding it), add an
+  edit task for it with `after` = the changed part's id, and say exactly what must match
+  (footprint, rim height, hole positions). It runs after the first part is finished.
+- Template parts (owner=template, e.g. chassis_base, wheels, wheel_hubs) never change.
+- If you are not sure a part should adapt, do NOT add a task: put it in `follow_ups` with a
+  short reason and a ready-to-run prompt; the human decides.
 """
 
 PLANNER_SCHEMA = {
@@ -96,15 +104,23 @@ PLANNER_SCHEMA = {
                     "instructions": {"type": "string"},
                     "interface": {"type": ["string", "null"]},
                     "material": {"type": "string"},
+                    "after": {"type": ["string", "null"]},
                 },
                 "required": ["agent_id", "part", "action", "title", "instructions",
-                             "interface", "material"],
+                             "interface", "material", "after"],
                 "additionalProperties": False,
             },
         },
     },
-    "required": ["summary", "tasks"],
+    "required": ["summary", "tasks", "follow_ups"],
     "additionalProperties": False,
+}
+PLANNER_SCHEMA["properties"]["follow_ups"] = {
+    "type": "array",
+    "items": {"type": "object", "additionalProperties": False,
+              "required": ["part", "reason", "prompt"],
+              "properties": {"part": {"type": "string"}, "reason": {"type": "string"},
+                             "prompt": {"type": "string"}}},
 }
 
 

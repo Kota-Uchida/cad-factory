@@ -272,6 +272,21 @@ class AgentDiff(EventBase):
     bbox: BBox | None = None
 
 
+class ProposalCreated(EventBase):
+    """A suggested follow-up change the human can apply (runs ``prompt``) or dismiss.
+
+    Raised when a change affects other parts: a part that touched an edited part no longer
+    fits (contact lost / clash), or the planner flagged a possible follow-up."""
+
+    type: Literal["proposal.created"] = "proposal.created"
+    proposal_id: str
+    title: str
+    reason: str
+    parts: list[PartId]
+    prompt: str = Field(description="Natural-language request to run if the human applies it")
+    source: Literal["geometry", "planner"]
+
+
 class LogEvent(EventBase):
     type: Literal["log"] = "log"
     agent_id: AgentId | None = None
@@ -293,6 +308,7 @@ Event = Annotated[
     | AgentThought
     | AgentCode
     | AgentDiff
+    | ProposalCreated
     | LogEvent,
     Field(discriminator="type"),
 ]

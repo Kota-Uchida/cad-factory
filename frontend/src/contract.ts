@@ -1,5 +1,5 @@
 /* Generated from contract/schema.json by backend/scripts/export_contract.py.
- * Contract version 0.2.0. Do not edit by hand. */
+ * Contract version 0.3.0. Do not edit by hand. */
 
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -19,6 +19,7 @@ export type Event =
   | AgentThought
   | AgentCode
   | AgentDiff
+  | ProposalCreated
   | LogEvent;
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -559,6 +560,33 @@ export interface AgentDiff {
   added_mm3: number;
   removed_mm3: number;
   bbox: BBox | null;
+}
+/**
+ * A suggested follow-up change the human can apply (runs ``prompt``) or dismiss.
+ *
+ * Raised when a change affects other parts: a part that touched an edited part no longer
+ * fits (contact lost / clash), or the planner flagged a possible follow-up.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ProposalCreated".
+ */
+export interface ProposalCreated {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "proposal.created";
+  proposal_id: string;
+  title: string;
+  reason: string;
+  parts: string[];
+  /**
+   * Natural-language request to run if the human applies it
+   */
+  prompt: string;
+  source: "geometry" | "planner";
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema

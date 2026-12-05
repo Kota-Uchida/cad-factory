@@ -52,6 +52,10 @@
     #code .add { background:rgba(34,197,94,.16); color:#bbf7d0; } #code .del { background:rgba(239,68,68,.16); color:#fecaca; }
     #code .hunk { color:#93c5fd; } .cursor { display:inline-block; width:7px; background:#e5e7eb; animation: blink 1s steps(1) infinite; }
     @keyframes blink { 50% { opacity:0; } }
+    #proposals:empty { display:none; } #proposals { padding:4px 14px 10px; border-bottom:1px solid var(--line); }
+    .prop { border:1px solid #a16207; background:rgba(161,98,7,.12); border-radius:8px; padding:8px 10px; margin-top:8px; }
+    .prop b { color:#fde68a; } .prop .why { color:#d6d3d1; margin:3px 0 6px; font-size:12px; }
+    .prop textarea { height:54px; font-size:12px; } .prop .row { margin-top:6px; }
     #tip { position:fixed; pointer-events:none; display:none; z-index:20; background:rgba(16,18,22,.95);
            border:1px solid #475569; border-radius:6px; padding:6px 9px; font-size:12px; line-height:1.4; }
     #tip b { font-family: ui-monospace, monospace; font-size:13px; }
@@ -81,6 +85,7 @@
       </div>
       <div class="row muted" id="run">idle</div>
     </div>
+    <div id="proposals"></div>
     <div id="parts"><span class="muted">Parts (hover in 3D, click to add to the prompt):</span><div id="parts-list"></div></div>
     <div id="agents"></div>
   </aside>
@@ -240,6 +245,25 @@ function renderCode() {
 document.getElementById('code-close').onclick = () => { selected = null; renderCards(); renderCode(); };
 document.getElementById('code-mode').onclick = (e) => { codeMode = codeMode === 'diff' ? 'full' : 'diff'; e.target.textContent = codeMode; renderCode(); };
 
+function addProposal(p) {
+  const el = document.createElement('div'); el.className = 'prop';
+  el.innerHTML = `<b>💡 ${esc(p.title)}</b><div class="why">${esc(p.reason)}</div>
+    <textarea>${esc(p.prompt)}</textarea>
+    <div class="row"><button class="apply">Apply</button><button class="ghost dismiss">Dismiss</button>
+    <span class="muted">${p.source === 'planner' ? 'suggested by the planner' : 'found by the geometry check'}</span></div>`;
+  el.querySelector('.dismiss').onclick = () => el.remove();
+  el.querySelector('.apply').onclick = () => {
+    document.getElementById('prompt').value = el.querySelector('textarea').value;
+    el.remove(); document.getElementById('go').click();
+  };
+  document.getElementById('proposals').appendChild(el);
+  for (const part of p.parts) {            // flash the parts the suggestion is about
+    const o = basePart.get(part); if (!o) continue;
+    o.traverse((m) => m.isMesh && m.material.emissive && m.material.emissive.setHex(0x7c4a03));
+    setTimeout(() => o.traverse((m) => m.isMesh && m.material.emissive && m.material.emissive.setHex(0)), 4000);
+  }
+}
+
 async function showDiff(e) {
   for (const o of diffs.get(e.agent_id) ?? []) workRoot.remove(o);
   const objs = [];
@@ -258,7 +282,7 @@ function logLine(text, cls = '') { const el = document.getElementById('log'); co
 async function onEvent(e) {
   switch (e.type) {
     case 'assembly.updated': await setBase(e.parts); logLine(`◆ assembly: ${e.parts.map((p) => p.part).join(', ')}`); break;
-    case 'run.started': runInfo = e; agents.clear(); thoughts.clear(); tools.clear(); code.clear(); selected = null; renderCode(); renderCards(); document.getElementById('run').textContent = `▶ ${e.run_id}: ${e.agents.map((a) => `${a.agent_id}→${a.part}`).join(', ')}`;
+    case 'run.started': document.getElementById('proposals').innerHTML = ''; runInfo = e; agents.clear(); thoughts.clear(); tools.clear(); code.clear(); selected = null; renderCode(); renderCards(); document.getElementById('run').textContent = `▶ ${e.run_id}: ${e.agents.map((a) => `${a.agent_id}→${a.part}`).join(', ')}`;
       document.getElementById('cancel').disabled = false; logLine(`▶ run ${e.run_id} (${e.mode})`); break;
     case 'agent.update': agents.set(e.agent_id, e); renderCards(); await setWork(e);
       if (['merged', 'failed'].includes(e.status)) { for (const o of diffs.get(e.agent_id) ?? []) workRoot.remove(o); diffs.delete(e.agent_id); }
@@ -274,6 +298,7 @@ async function onEvent(e) {
     case 'gate.report': await showGate(e); break;
     case 'log': if (e.level !== 'debug') logLine(`[${e.agent_id ?? 'orch'}] ${e.message}`, e.level); break;
     case 'checkpoint.created': logLine(`⚑ checkpoint ${e.checkpoint_id}: ${e.summary}`); break;
+    case 'proposal.created': addProposal(e); logLine(`💡 suggestion: ${e.title}`); break;
     case 'run.finished': document.getElementById('run').textContent = `■ ${e.outcome}: ${e.summary}`;
       document.getElementById('go').disabled = false; document.getElementById('cancel').disabled = true; logLine(`■ ${e.outcome}: ${e.summary}`); break;
   }

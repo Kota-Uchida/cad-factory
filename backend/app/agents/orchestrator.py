@@ -34,8 +34,8 @@ from claude_agent_sdk import (
     tool,
 )
 
-from ..cad.runner import PartBuild, build_all, build_part
-from ..cad.verifier import GateResult, verify
+from ..cad.runner import PartBuild, build_all, build_part, load_geometry
+from ..cad.verifier import GateResult, contact_pairs, verify
 from ..config import Settings
 from ..events import EventBus
 from ..models.common import BBox
@@ -58,6 +58,7 @@ from ..models.events import (
     PartInfo,
     PlanItem,
     PlanItemState,
+    ProposalCreated,
     RunFinished,
     RunMode,
     RunOutcome,
@@ -106,6 +107,7 @@ class Task:
     interface: str | None
     material: str
     color: str = "#3B82F6"
+    after: str | None = None  # part id that must be finished first (dependent edit)
 
 
 @dataclass
@@ -142,6 +144,8 @@ class Orchestrator:
         self.last_good: dict[str, PartBuild] = {}
         self.run_id: str | None = None
         self._gate_n = 0
+        self.follow_ups: list[dict] = []
+        self._proposal_n = 0
 
     # ------------------------------------------------------------------ helpers
 
@@ -186,16 +190,31 @@ class Orchestrator:
         self.emit(AssemblyUpdated, run_id=run_id, commit=self.repo.head(), assembly_url=None,
                   parts=[self.part_info(b) for _, b in sorted(self.last_good.items())])
 
+    def template_parts(self) -> set[str]:
+        notes = self.store.load()
+        return {p for p in self.last_good
+                if notes.get(p) is None or notes[p].frontmatter.get("owner") == "template"}
+
+    def contacts(self) -> set[tuple[str, str]]:
+        """Which agent-owned parts touch each other right now (cached per build)."""
+        geoms = {p: load_geometry(b) for p, b in self.last_good.items()}
+        return contact_pairs(geoms, only=set(self.last_good) - self.template_parts())
+
     def assembly_summary(self) -> str:
         notes = self.store.load()
         spec = self.store.build_spec()
-        lines = ["Parts (id, owner, material, bbox min..max in mm):"]
+        touches: dict[str, list[str]] = {}
+        for a, b in self.contacts():
+            touches.setdefault(a, []).append(b)
+            touches.setdefault(b, []).append(a)
+        lines = ["Parts (id, owner, material, bbox min..max in mm, touches = parts in contact):"]
         for p, b in sorted(self.last_good.items()):
             fm = notes[p].frontmatter if p in notes else {}
             bb = b.meta.get("bbox", {})
             lines.append(f"- {p}: owner={fm.get('owner', '?')} material={fm.get('material')} "
                          f"bbox={[round(v, 1) for v in bb.get('min', [])]}.."
                          f"{[round(v, 1) for v in bb.get('max', [])]}"
+                         + (f" touches={sorted(touches[p])}" if p in touches else "")
                          + (f" — {notes[p].body.strip().splitlines()[0][:160]}"
                             if p in notes and notes[p].body.strip() else ""))
         lines.append("Interfaces:")
@@ -251,7 +270,13 @@ class Orchestrator:
                               part=part, action=action, title=t["title"],
                               instructions=t["instructions"], interface=t.get("interface"),
                               material=t.get("material") or "pla_white",
-                              color=PALETTE[i % len(PALETTE)]))
+                              color=PALETTE[i % len(PALETTE)],
+                              after=(t.get("after") or "").strip().lower() or None))
+        parts = {t.part for t in tasks}
+        for t in tasks:  # `after` must name another task of this run
+            if t.after not in parts or t.after == t.part:
+                t.after = None
+        self.follow_ups = [f for f in data.get("follow_ups", []) if f.get("part") not in parts]
         return data.get("summary", ""), tasks
 
     def prepare_spec(self, task: Task) -> None:
@@ -492,6 +517,12 @@ class Orchestrator:
         if t.action == "edit" and cur.exists():
             lines += ["", ("This part exists. Modify it as requested and keep everything else "
                       "as it is. Current script:"), "```python", cur.read_text(), "```"]
+        if t.after and t.after in self.last_good:
+            bb = self.last_good[t.after].meta.get("bbox", {})
+            lines += ["", (f"{t.after} was just changed by another agent and is finished. Its "
+                      f"NEW bbox is {[round(v, 1) for v in bb.get('min', [])]}.."
+                      f"{[round(v, 1) for v in bb.get('max', [])]} mm. Read parts/{t.after}.py "
+                      "and make your part fit it again (footprint, contact height, holes).")]
         if others:
             lines += ["", ("Other agents working in parallel right now (coordinate; do not "
                       "overlap their regions):")]
@@ -546,6 +577,56 @@ class Orchestrator:
                 p.state = PlanItemState.done
         self.agent_update(st)
 
+    # ------------------------------------------------------------------ follow-ups
+
+    def propose_follow_ups(self, contacts_before: set[tuple[str, str]], final: GateResult,
+                           edited: set[str], in_run: set[str]) -> None:
+        """Suggest updates for parts that depended on what changed (DESIGN §5.3)."""
+        template = self.template_parts()
+        contacts_after = self.contacts()
+        proposals: dict[str, dict] = {}
+
+        def bbox_text(part: str) -> str:
+            bb = self.last_good[part].meta.get("bbox", {})
+            lo, hi = bb.get("min", [0, 0, 0]), bb.get("max", [0, 0, 0])
+            size = " × ".join(f"{hi[i] - lo[i]:.0f}" for i in range(3))
+            return f"{size} mm, bbox {[round(v, 1) for v in lo]}..{[round(v, 1) for v in hi]}"
+
+        for a, b in sorted(contacts_before):
+            for x, n in ((a, b), (b, a)):
+                if x not in edited or n in in_run or n in template or n not in self.last_good:
+                    continue
+                if (min(x, n), max(x, n)) in contacts_after:
+                    continue
+                proposals[n] = {
+                    "title": f"Update {n} to fit the new {x}",
+                    "reason": (f"{n} was in contact with {x} before this change and no longer "
+                               "touches it (it may be floating or the wrong size)."),
+                    "parts": [n, x],
+                    "prompt": (f"Update {n} so it fits the changed {x} again: {x} is now "
+                               f"{bbox_text(x)}. Match the footprint, the contact height and "
+                               "any holes."),
+                    "source": "geometry"}
+        for c in final.conflicts:
+            pair = {c.part_a, c.part_b or ""}
+            if pair & edited and c.severity.value == "error":
+                n = next((p for p in pair if p and p not in edited and p not in template), None)
+                if n and n not in proposals:
+                    x = next(iter(pair & edited))
+                    proposals[n] = {"title": f"Resolve {c.type.value} between {n} and {x}",
+                                    "reason": c.message, "parts": [n, x],
+                                    "prompt": (f"Change {n} to resolve the {c.type.value} with "
+                                               f"{x}: {c.message}"), "source": "geometry"}
+        for f in self.follow_ups:
+            n = f["part"]
+            if n in self.last_good and n not in proposals and n not in template:
+                proposals[n] = {"title": f"Maybe update {n}", "reason": f["reason"],
+                                "parts": [n], "prompt": f["prompt"], "source": "planner"}
+        for pr in proposals.values():
+            self._proposal_n += 1
+            self.emit(ProposalCreated, proposal_id=f"p{self._proposal_n}", **pr)
+            self.log(f"suggestion: {pr['title']} — {pr['reason']}")
+
     # ------------------------------------------------------------------ run
 
     async def run(self, run_id: str, prompt: str) -> None:
@@ -576,9 +657,26 @@ class Orchestrator:
         self.log(f"Plan: {summary} — " + "; ".join(f"{t.agent_id}→{t.part} ({t.action})"
                                                    for t in tasks))
 
+        contacts_before = self.contacts()
         states = [WorkerState(t) for t in tasks]
-        await asyncio.gather(*(self.run_worker(s, [o.task for o in states if o is not s])
-                               for s in states))
+        done_evt = {s.task.part: asyncio.Event() for s in states}
+        by_part = {s.task.part: s for s in states}
+
+        async def scheduled(s: WorkerState) -> None:
+            try:
+                if s.task.after:
+                    s.step = f"Waiting for {s.task.after} to finish first"
+                    self.agent_update(s)
+                    await done_evt[s.task.after].wait()
+                    if not by_part[s.task.after].passed:
+                        s.status, s.step = AgentStatus.failed, f"Skipped: {s.task.after} failed"
+                        self.agent_update(s)
+                        return
+                await self.run_worker(s, [o.task for o in states if o is not s])
+            finally:
+                done_evt[s.task.part].set()
+
+        await asyncio.gather(*(scheduled(s) for s in states))
 
         # roll back files of agents that did not pass, so the workspace = last good
         for s in states:
@@ -608,6 +706,9 @@ class Orchestrator:
             self.publish_assembly(self.run_id)
             self.emit(CheckpointCreated, checkpoint_id=tag, commit=commit,
                       summary=", ".join(t.title for t in done), thumbnail_url=None)
+        if done:
+            await asyncio.to_thread(self.propose_follow_ups, contacts_before, final,
+                                    {t.part for t in done}, {s.task.part for s in states})
         failed = [s.task for s in states if not s.passed]
         outcome = RunOutcome.succeeded if done and not failed and final.passed else \
             RunOutcome.failed if not done else RunOutcome.succeeded

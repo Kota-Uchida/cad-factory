@@ -202,8 +202,8 @@ async def _stream_turn(orch: Orchestrator, st: WorkerState, n: int, **kwargs):
 
 async def run_openai_worker(orch: Orchestrator, st: WorkerState, task_prompt: str) -> None:
     t = st.task
-    kwargs = dict(model=orch.settings.openai_worker_model, instructions=worker_system(t.part),
-                  tools=TOOLS, reasoning={"summary": "auto"})
+    kwargs = {"model": orch.settings.openai_worker_model, "instructions": worker_system(t.part),
+                  "tools": TOOLS, "reasoning": {"summary": "auto"}}
     r = await _stream_turn(orch, st, 0, input=task_prompt, **kwargs)
     tokens_in = tokens_out = 0
     turn = 0
