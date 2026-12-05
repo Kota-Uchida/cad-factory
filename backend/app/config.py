@@ -1,0 +1,38 @@
+"""Settings from environment variables and the repo-root ``.env`` (see ``.env.example``)."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+REPO_DIR = BACKEND_DIR.parent
+CONTRACT_DIR = REPO_DIR / "contract"
+FIXTURES_DIR = CONTRACT_DIR / "fixtures"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=REPO_DIR / ".env", extra="ignore")
+
+    anthropic_api_key: str = ""
+    gemini_api_key: str = ""
+    claude_orchestrator_model: str = "claude-opus-5-5"
+    claude_worker_model: str = "claude-sonnet-5-5"
+    gemini_model: str = ""
+
+    mock_llm: bool = True
+    mock_intent: bool = True
+    runout_enabled: bool = False
+    max_parallel_agents: int = 4
+    max_repair_rounds: int = 3
+
+    # Mock replay pacing: 1.0 = the storyline's own timing, 2.0 = twice as fast.
+    mock_speed: float = 1.0
+    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

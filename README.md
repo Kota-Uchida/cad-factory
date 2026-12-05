@@ -29,6 +29,12 @@ Keep the repo on the Linux filesystem (e.g. `~/cad-factory`), never under `/mnt/
    uv run pytest -q
    ```
 5. VS Code: select `backend/.venv/bin/python` as the Python interpreter.
+6. Run the backend (mock mode, no API keys needed):
+   ```bash
+   uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
+   ```
+   Then connect to `ws://localhost:8000/ws/events` and `POST /api/runs` — see
+   [contract/README.md](contract/README.md).
 
 **runout (optional):** `uv sync --extra runout`. It runs on CPU without CUDA. On WSL with
 an NVIDIA GPU, make sure `/usr/lib/wsl/lib` is first on `LD_LIBRARY_PATH` (a sourced ROS

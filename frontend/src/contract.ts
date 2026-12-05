@@ -1,0 +1,615 @@
+/* Generated from contract/schema.json by backend/scripts/export_contract.py.
+ * Contract version 0.1.0. Do not edit by hand. */
+
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "Event".
+ */
+export type Event =
+  | RunStarted
+  | RunFinished
+  | AgentUpdate
+  | AgentInterrupted
+  | GateReport
+  | AssemblyUpdated
+  | SpecChanged
+  | CheckpointCreated
+  | IntentParsed
+  | LogEvent;
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "RunMode".
+ */
+export type RunMode = "mock" | "real";
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "RunOutcome".
+ */
+export type RunOutcome = "succeeded" | "failed" | "cancelled";
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentStatus".
+ */
+export type AgentStatus =
+  | "planning"
+  | "ghosting"
+  | "modelling"
+  | "building"
+  | "verifying"
+  | "repairing"
+  | "waiting_human"
+  | "merged"
+  | "failed"
+  | "cancelled";
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "PlanItemState".
+ */
+export type PlanItemState = "pending" | "active" | "done" | "failed";
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "GateScope".
+ */
+export type GateScope = "ghost" | "integration" | "final";
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ConflictType".
+ */
+export type ConflictType =
+  | "build_error"
+  | "solid_clash"
+  | "keepout_violation"
+  | "clearance"
+  | "tool_access_blocked"
+  | "thin_wall"
+  | "contract_mismatch";
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "Severity".
+ */
+export type Severity = "error" | "warning";
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "FeatureKind".
+ */
+export type FeatureKind = "mount" | "vent_slots" | "hole" | "cover" | "boss" | "box" | "bracket" | "other";
+/**
+ * Mode used when a run request omits it
+ */
+export type RunMode1 = "mock" | "real";
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "StrokeKind".
+ */
+export type StrokeKind = "circle" | "line" | "freeform";
+
+/**
+ * Root that pulls every contract type into one schema; not sent over the wire.
+ */
+export interface CadFactoryContract {
+  event: Event;
+  health: Health;
+  assembly_state: AssemblyState;
+  create_run_request: CreateRunRequest;
+  create_run_response: CreateRunResponse;
+  intent_request: IntentRequest;
+  intent_response: IntentResponse;
+  intent_spec: IntentSpec;
+  annotation_payload: AnnotationPayload;
+  error_response: ErrorResponse;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "RunStarted".
+ */
+export interface RunStarted {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "run.started";
+  prompt: string;
+  mode: RunMode;
+  agents: AgentInfo[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentInfo".
+ */
+export interface AgentInfo {
+  agent_id: string;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  color: string;
+  task: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "RunFinished".
+ */
+export interface RunFinished {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "run.finished";
+  outcome: RunOutcome;
+  summary: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentUpdate".
+ */
+export interface AgentUpdate {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "agent.update";
+  agent_id: string;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  color: string;
+  status: AgentStatus;
+  /**
+   * One line: what the agent is doing right now
+   */
+  step: string;
+  plan: PlanItem[];
+  focus: Focus | null;
+  assets: AgentAssets;
+  commit: string | null;
+  /**
+   * Build/repair attempt number
+   */
+  attempt: number;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "PlanItem".
+ */
+export interface PlanItem {
+  text: string;
+  state: PlanItemState;
+}
+/**
+ * Where the agent is working now. ``bbox`` is in world (design-frame) coordinates.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "Focus".
+ */
+export interface Focus {
+  bbox: BBox | null;
+  /**
+   * Named feature, e.g. 'base_flange'
+   */
+  feature: string | null;
+  /**
+   * Short text for the floating 3D label
+   */
+  label: string | null;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "BBox".
+ */
+export interface BBox {
+  /**
+   * [x, y, z] in mm
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  min: [number, number, number];
+  /**
+   * [x, y, z] in mm
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  max: [number, number, number];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentAssets".
+ */
+export interface AgentAssets {
+  /**
+   * GLB with node <part>__ghost
+   */
+  ghost: string | null;
+  /**
+   * GLB with node <part>__solid
+   */
+  current: string | null;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentInterrupted".
+ */
+export interface AgentInterrupted {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "agent.interrupted";
+  agent_id: string;
+  reason: string;
+  changes: SpecFieldChange[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "SpecFieldChange".
+ */
+export interface SpecFieldChange {
+  note: string;
+  /**
+   * Dotted path inside the note's frontmatter
+   */
+  field: string;
+  old: {
+    [k: string]: unknown;
+  };
+  new: {
+    [k: string]: unknown;
+  };
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "GateReport".
+ */
+export interface GateReport {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "gate.report";
+  report_id: string;
+  scope: GateScope;
+  passed: boolean;
+  engine: "occt" | "runout";
+  parts: string[];
+  conflicts: Conflict[];
+  duration_ms: number;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "Conflict".
+ */
+export interface Conflict {
+  id: string;
+  type: ConflictType;
+  severity: Severity;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part_a: string;
+  part_b: string | null;
+  message: string;
+  volume_mm3: number | null;
+  centroid: [number, number, number] | null;
+  bbox: BBox | null;
+  /**
+   * GLB, node clash__<a>__<b>
+   */
+  clash_mesh_url: string | null;
+  auto_resolvable: boolean;
+  suggested_yielder: string | null;
+}
+/**
+ * The merged assembly changed (initial load, merge, revert). Replaces the viewer's base.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AssemblyUpdated".
+ */
+export interface AssemblyUpdated {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "assembly.updated";
+  commit: string | null;
+  /**
+   * Single GLB with all parts
+   */
+  assembly_url: string | null;
+  parts: PartInfo[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "PartInfo".
+ */
+export interface PartInfo {
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  owner: string | ("user" | "template");
+  /**
+   * URL path served by the backend, e.g. /assets/...
+   */
+  glb_url: string;
+  bbox: BBox;
+  volume_mm3: number;
+  mass_g: number | null;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "SpecChanged".
+ */
+export interface SpecChanged {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "spec.changed";
+  changes: SpecFieldChange[];
+  affected_parts: string[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "CheckpointCreated".
+ */
+export interface CheckpointCreated {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "checkpoint.created";
+  checkpoint_id: string;
+  commit: string;
+  summary: string;
+  thumbnail_url: string | null;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "IntentParsed".
+ */
+export interface IntentParsed {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "intent.parsed";
+  intent: IntentSpec;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "IntentSpec".
+ */
+export interface IntentSpec {
+  summary: string;
+  annotations: AnnotationIntent[];
+  /**
+   * Non-empty means a clarification is needed
+   */
+  open_questions: string[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AnnotationIntent".
+ */
+export interface AnnotationIntent {
+  /**
+   * Indices into AnnotationPayload.strokes
+   */
+  stroke_indices: number[];
+  /**
+   * Existing parts this refers to
+   */
+  target_parts: string[];
+  /**
+   * From raycast hits, not guessed by the model
+   */
+  region: BBox | null;
+  feature: FeatureKind;
+  /**
+   * e.g. '4 parallel slots, ~3 mm x 25 mm'
+   */
+  shape_description: string;
+  /**
+   * True if this needs a new part rather than an edit
+   */
+  new_part: boolean;
+  suggested_part_id: string | null;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "LogEvent".
+ */
+export interface LogEvent {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "log";
+  agent_id: string | null;
+  level: "debug" | "info" | "warning" | "error";
+  message: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "Health".
+ */
+export interface Health {
+  status: "ok";
+  contract_version: string;
+  default_mode: RunMode1;
+  mock_intent: boolean;
+  runout_enabled: boolean;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AssemblyState".
+ */
+export interface AssemblyState {
+  commit: string | null;
+  assembly_url: string | null;
+  parts: PartInfo[];
+  last_report: GateReport | null;
+  active_run_id: string | null;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "CreateRunRequest".
+ */
+export interface CreateRunRequest {
+  prompt: string;
+  annotation?: AnnotationPayload | null;
+  /**
+   * Defaults to the server's default_mode
+   */
+  mode?: RunMode | null;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AnnotationPayload".
+ */
+export interface AnnotationPayload {
+  /**
+   * Frozen frame without strokes, data URL (image/png)
+   */
+  base_png: string;
+  /**
+   * Same frame with strokes drawn, data URL
+   */
+  annotated_png: string;
+  camera: CameraPose;
+  strokes: Stroke[];
+}
+/**
+ * three.js camera in world (design-frame) coordinates.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "CameraPose".
+ */
+export interface CameraPose {
+  /**
+   * [x, y, z] in mm
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  position: [number, number, number];
+  /**
+   * [x, y, z] in mm
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  target: [number, number, number];
+  /**
+   * [x, y, z] in mm
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  up: [number, number, number];
+  /**
+   * Vertical field of view in degrees
+   */
+  fov: number;
+  viewport: Viewport;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "Viewport".
+ */
+export interface Viewport {
+  width: number;
+  height: number;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "Stroke".
+ */
+export interface Stroke {
+  kind: StrokeKind;
+  /**
+   * Subsampled stroke pixels, origin top-left
+   */
+  pixels: [number, number][];
+  /**
+   * Hits for the pixels that hit geometry
+   */
+  hits: StrokeHit[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "StrokeHit".
+ */
+export interface StrokeHit {
+  /**
+   * Raycast hit in world (design-frame) mm
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  point: [number, number, number];
+  /**
+   * World-space surface normal (unit)
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  normal: [number, number, number];
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "CreateRunResponse".
+ */
+export interface CreateRunResponse {
+  run_id: string;
+  mode: RunMode;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "IntentRequest".
+ */
+export interface IntentRequest {
+  prompt: string;
+  annotation: AnnotationPayload;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "IntentResponse".
+ */
+export interface IntentResponse {
+  intent: IntentSpec;
+  needs_clarification: boolean;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ErrorResponse".
+ */
+export interface ErrorResponse {
+  detail: string;
+}
