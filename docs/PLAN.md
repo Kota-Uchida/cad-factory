@@ -85,6 +85,11 @@ and on CPU without it (DESIGN §12.2). gbrain and gstack are not installed (defe
 **Accept:** spike script passes in WSL; the spike GLB renders in the FE scaffold in a
 Windows browser via `localhost`, Z-up and at the right scale. Headless PNG outcome recorded.
 
+**Status (BE part done 2026-12-05):** `uv run python spike/spike_cad.py` passes (GLB + STEP,
+intersection 2000 mm³ at (7.5, 0, 0), agentcad PNG in ~2.5 s, GLB round trip exact).
+`backend/spike/viewer.html` is a reference viewer for §7.5; its placement was verified with
+three.js in Node. Remaining: open it in a Windows browser, and the FE scaffold (step 5).
+
 ## M0.5 — Contract + mock stream (P0, BE, ~1 h) — unblocks FE
 - Pydantic event models per DESIGN §7.1; request/response models for DESIGN §7.4 endpoints
   (including `AnnotationPayload` and `IntentSpec` from §8).

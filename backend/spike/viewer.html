@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CadFactory M0 GLB spike viewer</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #1e1e1e; color: #ddd; font: 14px/1.4 system-ui, sans-serif; }
+    #info { position: absolute; top: 8px; left: 8px; padding: 8px 12px; background: rgba(0,0,0,.6); border-radius: 6px; white-space: pre; }
+    .pass { color: #4ade80; } .fail { color: #f87171; }
+  </style>
+  <script type="importmap">
+    { "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    } }
+  </script>
+</head>
+<body>
+<div id="info">loading out/spike.glb …</div>
+<script type="module">
+// Reference implementation of DESIGN §7.5 for the frontend.
+// World frame = design frame (mm, Z-up). GLBs (m, Y-up) go under ONE root group.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 2.0));
+const sun = new THREE.DirectionalLight(0xffffff, 1.5); sun.position.set(100, -150, 200); scene.add(sun);
+
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 1, 20000); // mm
+camera.up.set(0, 0, 1);                       // Z-up
+camera.position.set(-150, -200, 150);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(40, 0, 20);
+
+// Design-frame helpers live in world space (outside the root group).
+scene.add(new THREE.AxesHelper(50));          // red = +X forward, green = +Y left, blue = +Z up
+const grid = new THREE.GridHelper(400, 40); grid.rotation.x = Math.PI / 2; // XY plane
+grid.position.z = -0.05; scene.add(grid);    // just below z=0 so the X/Y axes are not hidden
+
+const root = new THREE.Group();               // §7.5 root transform
+root.rotation.set(Math.PI / 2, 0, 0);         // glTF Y-up -> Z-up
+root.scale.setScalar(1000);                   // m -> mm
+scene.add(root);
+
+new GLTFLoader().load('out/spike.glb', (gltf) => {
+  root.add(gltf.scene);
+  scene.updateMatrixWorld(true);
+  const colours = { 'box_a__solid': 0x3b82f6, 'box_b__solid': 0xf59e0b, 'probe__solid': 0x22c55e };
+  let probe;
+  gltf.scene.traverse((o) => {
+    if (o.isMesh) {
+      o.material = new THREE.MeshStandardMaterial({ color: colours[o.name] ?? 0xaaaaaa });
+      if (o.name === 'probe__solid') probe = o;
+    }
+  });
+  const b = new THREE.Box3().setFromObject(probe);   // world = design frame
+  const fmt = (v) => `(${v.x.toFixed(2)}, ${v.y.toFixed(2)}, ${v.z.toFixed(2)})`;
+  const ok = [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z]
+    .every((v, i) => Math.abs(v - [95, -10, 35, 105, 10, 65][i]) < 1e-3);
+  document.getElementById('info').innerHTML =
+    `probe__solid world bbox (mm)\n min ${fmt(b.min)}\n max ${fmt(b.max)}\n` +
+    `expected min (95, -10, 35) max (105, 10, 65)\n` +
+    `<span class="${ok ? 'pass' : 'fail'}">${ok ? 'PASS' : 'FAIL'} — DESIGN §7.5</span>\n` +
+    `blue/orange: overlapping boxes, green: probe; click a part to log the hit point`;
+  window.__probeCheck = ok;
+});
+
+// Raycast hits are already design-frame mm (what the frontend will send to the backend).
+const ray = new THREE.Raycaster();
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  const p = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(p, camera);
+  const hit = ray.intersectObjects(root.children, true)[0];
+  if (hit) console.log(hit.object.name, hit.point.toArray().map((v) => +v.toFixed(2)));
+});
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+</script>
+</body>
+</html>

@@ -328,8 +328,10 @@ So design +X (forward) = glTF +X, design +Z (up) = glTF +Y, design +Y (left) = g
 
 **Backend export rule:** the runner tessellates each solid, applies the mapping above to the
 vertices, and writes the GLB with trimesh. All placement is baked into the vertices; every
-node has an identity transform. We do **not** use build123d's `export_gltf`: verified on
-2026-12-05 (build123d + OCCT 8.0) that it rotates the mesh to Y-up but writes the part's
+node has an identity transform. Every mesh carries `NORMAL` attributes (without them three.js
+renders lit materials black); normals are sharp across B-rep face boundaries and smooth
+within a face. We do **not** use build123d's `export_gltf`: verified on
+2026-12-05 (build123d 0.10 with OCCT 7.8, and with OCCT 8.0) that it rotates the mesh to Y-up but writes the part's
 `Location` translation still in Z-up, so a part built with `Pos(100, 0, 50)` lands at the
 wrong place.
 
@@ -347,12 +349,21 @@ Consequences: raycast `intersection.point` is already in design-frame mm and is 
 coordinates (outside the root group), with no conversion. Camera near/far must suit mm
 (e.g. near 1, far 20 000).
 
-**Node naming in GLBs:** `<part>/solid`, `<part>/ghost`, `<part>/keepout/<i>`,
-`<part>/tool_clearance/<i>`, `<part>/feature/<name>`. Clash meshes are separate files
-named `clash_<part_a>__<part_b>.glb`. The frontend picks a part by its node-name prefix.
+**Part IDs** are snake_case and never contain a double underscore:
+`^[a-z][a-z0-9]*(_[a-z0-9]+)*$` (e.g. `lidar_mount`).
 
-**Check:** the M0 spike exports a 10×20×30 mm box centred at (100, 0, 50) mm; in the viewer
-its world-space bounding box must be x 95..105, y −10..10, z 35..65.
+**Node naming in GLBs** uses `__` as the separator: `<part>__solid`, `<part>__ghost`,
+`<part>__keepout_<i>`, `<part>__tool_clearance_<i>`, `<part>__feature_<name>`. The frontend
+gets the part ID with `name.split("__")[0]`. Clash meshes are separate files named
+`clash__<part_a>__<part_b>.glb` with one node `clash__<part_a>__<part_b>`.
+(`/`, `.`, `:`, `[`, `]` must not be used: three.js's GLTFLoader strips them from node
+names — `probe/solid` arrives as `probesolid`. Verified with three.js 0.170 on 2026-12-05.)
+
+**Check:** the M0 spike (`backend/spike/spike_cad.py`) exports a 10×20×30 mm box
+`probe__solid` centred at (100, 0, 50) mm; in the viewer its world-space bounding box must
+be x 95..105, y −10..10, z 35..65. `backend/spike/viewer.html` is a minimal reference viewer
+that implements these rules and shows PASS/FAIL. Verified with the three.js GLTFLoader in
+Node: exact match.
 
 ---
 
@@ -450,6 +461,9 @@ MAX_REPAIR_ROUNDS=3
   its own STEP reader, so it doesn't depend on OCP.
 - Warp finds CUDA only if `/usr/lib/wsl/lib` is on `LD_LIBRARY_PATH`; a sourced ROS
   environment overrides it. The backend prepends it when it starts the runout subprocess.
+- runout treats each input file as one part (a multi-body STEP is one part), so the runner
+  exports one mesh file per part for it. Install with `uv sync --extra runout`; a plain
+  `uv sync` removes it again.
 - The first run JIT-compiles kernels (60–80 s, cached in `~/.cache/warp`); later checks take
   ~2 s per CLI call. The backend warms the cache at startup when `RUNOUT_ENABLED=true`.
 - On small parts CPU and GPU are equally fast; the GPU only helps on dense meshes.

@@ -30,3 +30,6 @@ backend/assets/
 
 # Local Claude Code settings
 .claude/settings.local.json
+
+# Spike outputs
+backend/spike/out/
