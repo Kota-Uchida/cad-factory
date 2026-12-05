@@ -41,3 +41,11 @@ def load_ws_spec(ws: Path) -> dict:
 @pytest.fixture
 def workspace(tmp_path: Path) -> Path:
     return make_workspace(tmp_path / "ws")
+
+
+@pytest.fixture(scope="session")
+def shared_build_root(tmp_path_factory) -> Path:
+    """One build cache for the whole session. Safe because cache keys hash the part script,
+    lib/ and the geometry-relevant spec: tests that change the spec get their own keys, and
+    template parts (the slow ones) are built once."""
+    return tmp_path_factory.mktemp("shared_build")

@@ -44,8 +44,17 @@ LIDAR_NOTE = """
 """
 
 
+@pytest.fixture(autouse=True)
+def _shared_cache(shared_build_root):
+    global BUILD_ROOT
+    BUILD_ROOT = shared_build_root
+
+
+BUILD_ROOT = None
+
+
 def _verify(ws, out, parts=None, **kw):
-    builds = build_all(ws, out / "build", parts=parts)
+    builds = build_all(ws, BUILD_ROOT, parts=parts)
     return verify(builds, load_ws_spec(ws), out / "gate", **kw), builds
 
 
@@ -110,7 +119,8 @@ def test_spec_diff_reports_changed_fields_and_affected_parts(workspace):
     store = SpecStore(workspace / "spec")
     store.create("part", "lidar_mount", {"owner": "lidar", "depends_on": ["chassis_base"]}, "")
     store.create("part", "side_cover", {"owner": "cover", "depends_on": []}, "")
-    store.create("part", "battery_box", {"owner": "battery", "depends_on": []}, "")
+    store.create("part", "battery_box", {"owner": "battery", "depends_on": ["chassis_base"]},
+                 "")
     store.create("part", "lidar_cable", {"owner": "lidar", "depends_on": ["lidar_mount"]}, "")
     store.write("if_top_deck_front", {"dependents": ["lidar_mount", "side_cover"]})
 
@@ -120,7 +130,9 @@ def test_spec_diff_reports_changed_fields_and_affected_parts(workspace):
         ("if_top_deck_front", "geometry.holes[0].x", 60, 70),
         ("if_top_deck_front", "geometry.holes[1].x", 60, 70),
     ]
-    # owner + dependents + transitive depends_on (lidar_cable → lidar_mount); not battery
+    # owner + dependents + transitive depends_on from the dependents (lidar_cable →
+    # lidar_mount). Not battery_box or the wheels, although they depend on chassis_base:
+    # the owner does not propagate (demo step 6).
     assert diff.affected_parts == ["chassis_base", "lidar_cable", "lidar_mount", "side_cover"]
 
 
@@ -128,17 +140,25 @@ def test_spec_diff_reports_changed_fields_and_affected_parts(workspace):
 
 
 def test_keepout_violation(workspace, tmp_path):
-    add_part(workspace, "wing", """
+    """A fender 2 mm too low above the rear-left tyre enters the wheel envelope."""
+    add_part(workspace, "fender", """
         from build123d import Box, Pos
         def build(spec):
-            return {"solid": Pos(-100, 107.5, 55) * Box(20, 15, 10)}
+            return {"solid": Pos(-95, 121, 87) * Box(20, 20, 2)}  # z 86..88, tyre top at 84
     """)
     result, _ = _verify(workspace, tmp_path)
     (c,) = result.conflicts
     assert c.type == ConflictType.keepout_violation and c.severity == Severity.error
-    assert (c.part_a, c.part_b) == ("wing", "chassis_base")
-    assert c.volume_mm3 == pytest.approx(20 * 15 * 10, rel=0.01)
+    assert (c.part_a, c.part_b) == ("fender", "wheels")
+    assert c.volume_mm3 == pytest.approx(20 * 20 * 2, rel=0.01)
     assert "ko_wheels[0]" in c.message
+
+
+def test_keepout_exempt_parts_and_template_robot_pass(workspace, tmp_path):
+    """The hubs live inside the wheel envelope by design (exempt); the base robot is clean."""
+    result, builds = _verify(workspace, tmp_path)
+    assert set(builds) == {"chassis_base", "wheel_hubs", "wheels"}
+    assert result.passed and result.conflicts == []
 
 
 def test_dependent_covering_a_moved_hole_is_a_contract_mismatch(workspace, tmp_path):
@@ -200,8 +220,7 @@ def test_neighbour_pairs_from_ghosts(workspace, tmp_path):
             g = Pos(-90, 0, 65) * Box(80, 80, 50)
             return {"solid": g, "ghost": g}
     """)
-    builds = build_all(workspace, tmp_path / "build",
-                       parts=["lidar_plate", "cover", "battery"])
+    builds = build_all(workspace, BUILD_ROOT, parts=["lidar_plate", "cover", "battery"])
     result = verify(builds, load_ws_spec(workspace), tmp_path / "gate",
                     neighbour_margin_mm=60)  # lidar ghost ↔ cover gap is exactly 50 mm
     pairs = {(a, b) for a, b, _ in result.neighbours}
@@ -222,7 +241,7 @@ def test_runout_engine_gives_the_same_report(workspace, tmp_path):
         def build(spec):
             return {"solid": Pos(25, 0, 200) * Box(40, 20, 20)}
     """)
-    builds = build_all(workspace, tmp_path / "build")
+    builds = build_all(workspace, BUILD_ROOT, parts=["box_a", "box_b"])
     spec = load_ws_spec(workspace)
     occt = verify(builds, spec, tmp_path / "g1")
     gpu = verify(builds, spec, tmp_path / "g2", use_runout=True)
@@ -232,6 +251,19 @@ def test_runout_engine_gives_the_same_report(workspace, tmp_path):
 
 
 def test_cached_builds_are_reused_by_the_gate(workspace, tmp_path):
-    build_part(workspace, "chassis_base", tmp_path / "build")
+    build_part(workspace, "chassis_base", BUILD_ROOT)
     result, builds = _verify(workspace, tmp_path)
     assert builds["chassis_base"].cached and result.passed
+
+
+def test_bookkeeping_spec_changes_do_not_invalidate_builds(workspace):
+    """Adding part notes or dependents must not rebuild the (slow) template parts."""
+    from app.cad.runner import cache_key
+
+    before = cache_key(workspace, "chassis_base")
+    store = SpecStore(workspace / "spec")
+    store.create("part", "lidar_mount", {"owner": "lidar", "depends_on": ["chassis_base"]}, "x")
+    store.write("if_top_deck_front", {"dependents": ["lidar_mount"]})
+    assert cache_key(workspace, "chassis_base") == before
+    store.write("if_top_deck_front", {"geometry.holes[0].x": 85})
+    assert cache_key(workspace, "chassis_base") != before

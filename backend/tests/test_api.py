@@ -37,7 +37,7 @@ def test_health(client):
 
 def test_initial_assembly_is_chassis(client):
     body = client.get("/api/assembly").json()
-    assert [p["part"] for p in body["parts"]] == ["chassis_base"]
+    assert [p["part"] for p in body["parts"]] == ["chassis_base", "wheel_hubs", "wheels"]
     assert body["active_run_id"] is None
     assert client.get(body["assembly_url"]).status_code == 200
 
@@ -64,7 +64,7 @@ def test_mock_run_streams_full_storyline(client):
     assert events[-1].outcome == "succeeded"
 
     state = client.get("/api/assembly").json()
-    assert len(state["parts"]) == 4 and state["last_report"]["passed"] is True
+    assert len(state["parts"]) == 6 and state["last_report"]["passed"] is True
 
 
 def test_second_run_while_busy_is_409_and_cancel_works():

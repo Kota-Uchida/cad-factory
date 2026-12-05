@@ -132,6 +132,18 @@ fields and affected parts. Optional: the same clash test passes with runout when
 cache invalidation on spec change, neighbour pairs from ghosts. Parts build in our own
 subprocess harness, not `agentcad run` (DESIGN §2). Chassis build ≈ 3 s cold, 0 s cached.
 
+**Demo-quality follow-up (2026-12-05):** the template is now a believable robot base —
+anodised tub with an M3 hole-grid deck, wheel brackets, bumper (`chassis_base`), treaded
+tyres (`wheels`) and five-spoke hub motors (`wheel_hubs`); `lib/shapes.py` (soft fillets,
+rounded boxes, slots); spec materials exported as glTF PBR; example agent parts in
+`backend/app/agents/examples/` (LiDAR mount with DFA access holes, vented side cover, battery
+box with lid) used by the fixtures, the M1 demo and later as few-shot examples; fixtures
+rebuilt from real runner + gate output. Found and fixed on the way: cache keys now ignore
+bookkeeping spec fields (adding a part note no longer rebuilds everything); gate pairwise
+results memoised and broad phase uses fast boxes (cold 7 s → 0.8 s, warm 50 ms); hole probe
+limited to `min_wall_mm`; affected parts no longer propagate through the interface owner
+(demo step 6). Visual check: `backend/spike/m1_gate_demo.py` + `m1_viewer.html`.
+
 ## M2 — Design repo, worktrees, guard (P0, BE)
 - `vcs/git_manager.py`: init design repo from template, create/remove worktrees, merge to
   integration branch, checkpoints with tags, revert-by-new-commit.

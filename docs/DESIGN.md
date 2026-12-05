@@ -193,7 +193,9 @@ actually meet:
 ### 5.3 Spec changes mid-run (user edits, accepted proposals)
 - Every spec note has `rev`. Writes go through `SpecStore`, which commits to the design repo
   and computes a **spec diff** (which notes, which fields).
-- Affected parts = `owner` + `dependents` of changed notes (+ transitive links).
+- Affected parts = `owner` + `dependents` of changed notes, plus parts that transitively
+  `depends_on` a dependent. The owner does not propagate: nearly every part depends on the
+  chassis, but a change to one chassis interface only concerns that interface's consumers.
 - For affected running workers: send an **interrupt** with the diff; the worker finishes its
   current tool call, re-reads the spec, and re-plans (no hard kill unless it ignores the
   interrupt). Unaffected workers continue.
@@ -344,6 +346,15 @@ glTF (X, Y, Z) [m]     →  design (x, y, z) [mm] = (X, −Z, Y) · 1000
 ```
 
 So design +X (forward) = glTF +X, design +Z (up) = glTF +Y, design +Y (left) = glTF −Z.
+
+**Materials:** each part note names a `material` from `project.md` `materials` (colour,
+metallic, roughness, density); the exporter writes it as a glTF PBR material on the
+`<part>__solid` node, and the runner uses its density for `mass_g`. Overlay nodes (ghost,
+keep-outs, tool clearances) carry no material; the viewer styles them.
+
+**Tessellation:** display meshes use 0.1 mm chordal / 0.25 rad angular tolerance; any mesh
+stored in a shape (e.g. from `.brep`) is discarded first, because OCCT never re-meshes coarser
+than an existing triangulation.
 
 **Backend export rule:** the runner tessellates each solid, applies the mapping above to the
 vertices, and writes the GLB with trimesh. All placement is baked into the vertices; every

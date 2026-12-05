@@ -13,16 +13,20 @@ def test_chassis_builds_to_valid_glb(workspace, tmp_path):
     b = build_part(workspace, "chassis_base", tmp_path / "build")
     assert b.ok, b.error
     assert {"solid.brep", "ghost.brep"} <= set(b.meta["files"])
-    assert b.meta["bbox"] == {"min": [-150.0, -100.0, 5.0], "max": [150.0, 100.0, 40.0]}
-    assert b.meta["volume_mm3"] == pytest.approx(300 * 200 * 5 + 4 * 40 * 10 * 30, rel=0.001)
+    # tub 300 x 200 from z 18 to the deck top at 40; bumper to x 162; brackets to z 60
+    assert b.meta["bbox"]["min"] == pytest.approx([-150, -106.5, 18], abs=1e-3)
+    assert b.meta["bbox"]["max"] == pytest.approx([162, 106.5, 60], abs=1e-3)
+    assert b.meta["material"] == "aluminium_anodized"
+    assert b.meta["mass_g"] == pytest.approx(b.meta["volume_mm3"] * 2.70 / 1000)
 
     meshes = load_glb_design_frame(b.glb)
     assert set(meshes) == {"chassis_base__solid", "chassis_base__ghost"}
     solid = meshes["chassis_base__solid"].copy()
     solid.merge_vertices()  # faces carry their own vertices (sharp normals); weld to check
     assert solid.is_watertight
-    assert solid.volume == pytest.approx(b.meta["volume_mm3"], rel=1e-3)
-    assert solid.bounds.ravel().tolist() == pytest.approx([-150, -100, 5, 150, 100, 40], abs=1e-3)  # GLB is float32
+    assert solid.volume == pytest.approx(b.meta["volume_mm3"], rel=5e-3)  # display mesh
+    bb = b.meta["bbox"]
+    assert solid.bounds.ravel().tolist() == pytest.approx(bb["min"] + bb["max"], abs=1e-3)
 
     g = load_geometry(b)
     assert g.solid.is_valid and g.ghost is not None
@@ -71,4 +75,5 @@ def test_build_all_runs_parts_in_parallel(workspace, tmp_path):
             return {"solid": Pos(-100, 0, 42.5) * Box(20, 20, 5)}
     """)
     builds = build_all(workspace, tmp_path / "build")
-    assert set(builds) == {"chassis_base", "plate"} and all(b.ok for b in builds.values())
+    assert set(builds) == {"chassis_base", "wheel_hubs", "wheels", "plate"}
+    assert all(b.ok for b in builds.values())

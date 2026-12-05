@@ -83,8 +83,11 @@ def test_storyline_shape(events):
     failed = [r for r in reports if not r.passed]
     assert len(failed) == 1 and failed[0].conflicts[0].type == "solid_clash"
     clash = failed[0].conflicts[0]
-    assert clash.volume_mm3 == pytest.approx(450, rel=0.01)
-    assert clash.centroid == pytest.approx([60, 86.5, 42.5], abs=0.01)
+    assert (clash.part_a, clash.part_b) == ("lidar_mount", "side_cover")
+    # flange (x 45..75, z 40..45, rounded tip) reaching y = 88 into the wall at y 85..88
+    assert 300 < clash.volume_mm3 < 450
+    assert clash.centroid[0] == pytest.approx(60, abs=0.5)
+    assert 85 < clash.centroid[1] < 88 and 40 < clash.centroid[2] < 45
     assert reports[-1].passed and reports[-1].scope == "final"
 
     statuses = [(e.agent_id, e.status) for e in events if isinstance(e, AgentUpdate)]
@@ -93,7 +96,7 @@ def test_storyline_shape(events):
 
     final = [e for e in events if isinstance(e, AssemblyUpdated)][-1]
     assert {p.part for p in final.parts} == {
-        "chassis_base", "lidar_mount", "side_cover", "battery_box"
+        "chassis_base", "wheel_hubs", "wheels", "lidar_mount", "side_cover", "battery_box"
     }
 
 

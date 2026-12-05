@@ -8,7 +8,10 @@ Affected parts (DESIGN §5.3):
 - interface / keep-out note → its ``owner`` + ``dependents``
 - part note → that part
 - ``project.md`` → every part
-- then transitively: any part whose note ``depends_on`` an affected part.
+- then transitively: any part whose note ``depends_on`` a *dependent* (or a changed part).
+  Not via the owner: nearly everything depends on the chassis, but a change to one of its
+  interfaces only concerns that interface's consumers (demo step 6: the battery agent keeps
+  going when the front deck holes move).
 """
 
 from __future__ import annotations
@@ -165,6 +168,7 @@ class SpecStore:
         notes = notes or self.load()
         parts = {n.id for n in notes.values() if n.kind == "part"}
         affected: set[str] = set()
+        frontier: set[str] = set()  # parts whose consumers must follow them
         for nid in note_ids:
             note = notes.get(nid)
             if note is None:
@@ -173,18 +177,21 @@ class SpecStore:
                 affected |= parts
             elif note.kind == "part":
                 affected.add(note.id)
+                frontier.add(note.id)
             else:
+                # The owner provides the interface: it is affected, but its *other* consumers
+                # use other interfaces and are not. Only the dependents propagate.
                 if note.frontmatter.get("owner"):
                     affected.add(note.frontmatter["owner"])
-                affected |= set(note.frontmatter.get("dependents") or [])
-        changed = True
-        while changed:  # transitive depends_on
-            changed = False
-            for n in notes.values():
-                if n.kind == "part" and n.id not in affected and \
-                        affected & set(n.frontmatter.get("depends_on") or []):
-                    affected.add(n.id)
-                    changed = True
+                deps = set(note.frontmatter.get("dependents") or [])
+                affected |= deps
+                frontier |= deps
+        while frontier:  # transitive depends_on, from the frontier only
+            nxt = {n.id for n in notes.values()
+                   if n.kind == "part" and n.id not in affected
+                   and frontier & set(n.frontmatter.get("depends_on") or [])}
+            affected |= nxt
+            frontier = nxt
         return sorted(affected)
 
     # ------------------------------------------------------------------ diff + write

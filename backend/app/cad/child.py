@@ -40,7 +40,7 @@ def main(workspace: Path, part: str, out_dir: Path) -> int:
         from build123d import Compound, Shape, export_brep, export_step
         from lib.spec_loader import load_spec
 
-        from app.cad.gltf import export_glb
+        from app.cad.gltf import export_glb, pbr_material
 
         spec = load_spec(workspace / "spec")
         path = workspace / "parts" / f"{part}.py"
@@ -88,9 +88,15 @@ def main(workspace: Path, part: str, out_dir: Path) -> int:
     for name, s in named.items():
         export_brep(s, str(out_dir / f"{name}.brep"))
     export_step(solid, str(out_dir / "solid.step"))
-    export_glb({f"{part}__{name}": s for name, s in named.items()}, out_dir / "part.glb")
+    project = spec.get("project", {})
+    material_name = (spec.get("parts", {}).get(part, {}).get("material")
+                     or project.get("default_material"))
+    material = (project.get("materials") or {}).get(material_name) or {}
+    materials = {f"{part}__solid": pbr_material(material_name, material)} if material else {}
+    export_glb({f"{part}__{name}": s for name, s in named.items()}, out_dir / "part.glb",
+               materials=materials)
 
-    density = float(spec.get("project", {}).get("density_g_cm3", 1.0))
+    density = float(material.get("density_g_cm3") or project.get("density_g_cm3", 1.0))
     bb = solid.bounding_box()
     volume = solid.volume
     meta = {
@@ -98,6 +104,7 @@ def main(workspace: Path, part: str, out_dir: Path) -> int:
         "bbox": {"min": [bb.min.X, bb.min.Y, bb.min.Z], "max": [bb.max.X, bb.max.Y, bb.max.Z]},
         "volume_mm3": volume,
         "mass_g": volume * density / 1000.0,
+        "material": material_name if material else None,
         "n_solids": len(solid.solids()),
         "files": sorted(f"{n}.brep" for n in named),
         "build_s": round(time.perf_counter() - t0, 3),

@@ -20,7 +20,7 @@ def test_project_change_affects_every_part(workspace):
     store = SpecStore(workspace / "spec")
     store.create("part", "lidar_mount", {"owner": "lidar", "depends_on": []}, "")
     diff = store.write("project", {"min_wall_mm": 2.5})
-    assert diff.affected_parts == ["chassis_base", "lidar_mount"]
+    assert diff.affected_parts == ["chassis_base", "lidar_mount", "wheel_hubs", "wheels"]
 
 
 def test_new_note_is_a_change(workspace):

@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CadFactory M1 — verification gate check</title>
+  <style>
+    :root { --bg: #16181d; --panel: #1f2229; --line: #2e323b; --fg: #e6e6e6; --muted: #9aa1ad;
+            --ok: #4ade80; --err: #f87171; --warn: #fbbf24; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+                 font: 13px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
+    #app { display: grid; grid-template-columns: 360px 1fr; height: 100%; }
+    aside { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto;
+            padding: 14px 16px; }
+    h1 { font-size: 15px; margin: 0 0 2px; } h2 { font-size: 12px; text-transform: uppercase;
+         letter-spacing: .06em; color: var(--muted); margin: 18px 0 6px; }
+    .sub { color: var(--muted); margin-bottom: 10px; }
+    .scen { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+            background: none; color: var(--fg); border: 1px solid transparent; border-radius: 6px;
+            padding: 6px 8px; cursor: pointer; font: inherit; }
+    .scen:hover { background: #272b33; } .scen.active { border-color: #4b5563; background: #272b33; }
+    .badge { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; }
+    .pass { color: #052e16; background: var(--ok); } .fail { color: #450a0a; background: var(--err); }
+    .desc { color: #c9ced6; } .meta { color: var(--muted); font-size: 12px; margin-top: 6px; }
+    .conf { border: 1px solid var(--line); border-left: 3px solid var(--err); border-radius: 6px;
+            padding: 7px 9px; margin: 6px 0; cursor: pointer; }
+    .conf.warning { border-left-color: var(--warn); } .conf:hover { background: #272b33; }
+    .conf b { font-family: ui-monospace, monospace; font-size: 12px; }
+    .conf .msg { color: #c9ced6; margin-top: 2px; } .conf .kv { color: var(--muted); font-size: 12px; }
+    .part { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+    .sw { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+    label.tg { display: flex; gap: 8px; align-items: center; margin: 4px 0; cursor: pointer; }
+    canvas { display: block; }
+    #legend { position: absolute; right: 12px; bottom: 12px; background: rgba(31,34,41,.9);
+              border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 12px; }
+    #legend div { display: flex; gap: 8px; align-items: center; }
+    main { position: relative; }
+  </style>
+  <script type="importmap">
+    { "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    } }
+  </script>
+</head>
+<body>
+<div id="app">
+  <aside>
+    <h1>M1 verification gate</h1>
+    <div class="sub">Real runner + OCCT gate output on five scenarios.</div>
+    <div id="scenarios"></div>
+    <h2>Scenario</h2>
+    <div id="desc" class="desc"></div>
+    <div id="meta" class="meta"></div>
+    <h2>Gate conflicts</h2>
+    <div id="conflicts"></div>
+    <h2>Parts</h2>
+    <div id="parts"></div>
+    <h2>Layers</h2>
+    <label class="tg"><input type="checkbox" id="tg-ghost"> Ghosts (goal envelopes)</label>
+    <label class="tg"><input type="checkbox" id="tg-tool"> Screwdriver access cylinders</label>
+    <label class="tg"><input type="checkbox" id="tg-keepout"> Keep-out zones</label>
+    <label class="tg"><input type="checkbox" id="tg-xray"> X-ray solids</label>
+    <label class="tg"><input type="checkbox" id="tg-edges" checked> Feature edges</label>
+    <label class="tg"><input type="checkbox" id="tg-agent"> Agent colours instead of materials</label>
+  </aside>
+  <main>
+    <div id="legend">
+      <div><span class="sw" style="background:#ef4444"></span>clash volume / conflict marker</div>
+      <div><span class="sw" style="background:#22d3ee;opacity:.6"></span>driver access (must stay free)</div>
+      <div><span class="sw" style="background:#f97316;opacity:.6"></span>keep-out zone</div>
+      <div><span class="sw" style="border:1px solid #cbd5e1"></span>ghost (goal envelope)</div>
+    </div>
+  </main>
+</div>
+<script type="module">
+// DESIGN §7.5: world frame = design frame (mm, Z-up); GLBs go under one root group.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const BASE = 'out/m1/';
+const COLORS = { chassis_base: 0x9ca3af, lidar_mount: 0x3b82f6, side_cover: 0x10b981,
+                 battery_box: 0xf59e0b, roof: 0xa855f7, wing: 0xec4899 };
+const main = document.querySelector('main');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+main.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1b1e24);
+// Image-based lighting makes metals and PLA read correctly; the sun adds shape and shadows.
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.65;
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.position.set(250, -350, 600); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
+Object.assign(sun.shadow.camera, { left: -350, right: 350, top: 350, bottom: -350, near: 10, far: 2000 });
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000),
+  new THREE.ShadowMaterial({ opacity: 0.35 }));
+ground.receiveShadow = true; scene.add(ground);  // XY plane at z = 0 (wheel contact)
+
+const camera = new THREE.PerspectiveCamera(40, 1, 1, 20000);
+camera.up.set(0, 0, 1);
+camera.position.set(330, -420, 260);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0, 45);
+controls.enableDamping = true;
+
+const grid = new THREE.GridHelper(1200, 48, 0x343a45, 0x262a31);
+grid.rotation.x = Math.PI / 2; grid.position.z = -0.05; scene.add(grid);
+const axes = new THREE.AxesHelper(60); axes.visible = false; scene.add(axes);
+
+let root = null;        // §7.5 root group for GLB content
+let overlay = null;     // world-space markers (event coordinates, no conversion)
+const layers = { ghost: [], tool: [], keepout: [], solid: [], edges: [] };
+const loader = new GLTFLoader();
+const load = (url) => new Promise((ok, err) => loader.load(url, (g) => ok(g.scene), undefined, err));
+
+const mat = {
+  solid: (c) => new THREE.MeshStandardMaterial({ color: c, roughness: .55, metalness: .05 }),
+  edge: () => new THREE.LineBasicMaterial({ color: 0x0b0c0e, transparent: true, opacity: .55 }),
+  ghost: () => new THREE.MeshBasicMaterial({ color: 0xcbd5e1, wireframe: true, transparent: true, opacity: .35 }),
+  tool: () => new THREE.MeshStandardMaterial({ color: 0x22d3ee, transparent: true, opacity: .28, depthWrite: false }),
+  keepout: () => new THREE.MeshStandardMaterial({ color: 0xf97316, transparent: true, opacity: .2, depthWrite: false }),
+  clash: () => new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, depthTest: false, transparent: true, opacity: .95 }),
+};
+
+function styleNode(o) {
+  if (!o.isMesh) return;
+  const [part, kind = ''] = o.name.split('__');
+  if (part === 'clash') { o.material = mat.clash(); o.renderOrder = 10; return; }
+  if (kind === 'solid') {
+    // Keep the GLB's PBR material (from the part's spec `material`); remember an agent colour.
+    o.userData.specMaterial = o.material.name ? o.material : mat.solid(0xd1d5db);
+    o.userData.agentMaterial = mat.solid(COLORS[part] ?? 0xd1d5db);
+    o.material = o.userData.specMaterial;
+    o.castShadow = o.receiveShadow = true;
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 28), mat.edge());
+    o.add(edges); layers.edges.push(edges);   // CAD-style feature edges
+    layers.solid.push(o);
+  }
+  else if (kind === 'ghost') { o.material = mat.ghost(); layers.ghost.push(o); }
+  else if (kind.startsWith('tool_clearance')) { o.material = mat.tool(); o.renderOrder = 5; layers.tool.push(o); }
+  else if (kind.startsWith('keepout')) { o.material = mat.keepout(); o.renderOrder = 5; layers.keepout.push(o); }
+}
+
+function applyToggles() {
+  const on = (id) => document.getElementById(id).checked;
+  layers.ghost.forEach((o) => (o.visible = on('tg-ghost')));
+  layers.tool.forEach((o) => (o.visible = on('tg-tool')));
+  layers.keepout.forEach((o) => (o.visible = on('tg-keepout')));
+  const xray = on('tg-xray'), agent = on('tg-agent');
+  layers.solid.forEach((o) => {
+    o.material = agent ? o.userData.agentMaterial : o.userData.specMaterial;
+    o.material.transparent = xray; o.material.opacity = xray ? .3 : 1; o.material.depthWrite = !xray;
+    o.castShadow = !xray;
+  });
+  layers.edges.forEach((e) => (e.visible = on('tg-edges')));
+}
+['tg-ghost', 'tg-tool', 'tg-keepout', 'tg-xray', 'tg-agent', 'tg-edges'].forEach((id) =>
+  document.getElementById(id).addEventListener('change', applyToggles));
+
+const markers = [];
+function addConflictMarker(c, i) {
+  const color = c.severity === 'error' ? 0xef4444 : 0xfbbf24;
+  const g = new THREE.Group();
+  if (c.bbox) {
+    const box = new THREE.Box3(new THREE.Vector3(...c.bbox.min), new THREE.Vector3(...c.bbox.max));
+    const helper = new THREE.Box3Helper(box, color);
+    helper.material.depthTest = false; helper.renderOrder = 11; g.add(helper);
+  }
+  if (c.centroid) {
+    const s = new THREE.Mesh(new THREE.SphereGeometry(2.2, 20, 12),
+      new THREE.MeshBasicMaterial({ color, depthTest: false }));
+    s.position.set(...c.centroid); s.renderOrder = 12; g.add(s);
+  }
+  overlay.add(g); markers[i] = g;
+}
+
+function focusConflict(c, i) {
+  if (!c.centroid) return;
+  const target = new THREE.Vector3(...c.centroid);
+  const offset = camera.position.clone().sub(controls.target).setLength(220);
+  controls.target.copy(target); camera.position.copy(target).add(offset);
+  markers.forEach((m, j) => m && m.traverse((o) => o.material && (o.material.opacity = 1)));
+  document.querySelectorAll('.conf').forEach((el, j) => (el.style.background = j === i ? '#272b33' : ''));
+}
+
+async function showScenario(id) {
+  document.querySelectorAll('.scen').forEach((b) => b.classList.toggle('active', b.dataset.id === id));
+  if (root) scene.remove(root); if (overlay) scene.remove(overlay);
+  Object.values(layers).forEach((l) => (l.length = 0)); markers.length = 0;
+  root = new THREE.Group(); root.rotation.set(Math.PI / 2, 0, 0); root.scale.setScalar(1000);
+  overlay = new THREE.Group(); scene.add(root, overlay);
+
+  const r = await (await fetch(`${BASE}${id}/report.json`)).json();
+  document.getElementById('desc').textContent = r.description;
+  document.getElementById('meta').innerHTML =
+    `<span class="badge ${r.passed ? 'pass' : 'fail'}">${r.passed ? 'GATE PASS' : 'GATE FAIL'}</span>
+     &nbsp;engine ${r.engine} · build ${r.build_s}s (subprocesses, parallel) · gate ${r.gate_ms} ms` +
+    (r.neighbours.length ? `<br>neighbours (ghosts &lt; 20 mm): ${r.neighbours.map((n) => `${n[0]}↔${n[1]} ${n[2]} mm`).join(', ')}` : '');
+
+  const urls = r.parts.filter((p) => p.glb).map((p) => p.glb);
+  if (r.keepouts_glb) urls.push(r.keepouts_glb);
+  r.conflicts.filter((c) => c.clash_mesh_url).forEach((c) => urls.push(c.clash_mesh_url));
+  const scenes = await Promise.all(urls.map((u) => load(`${BASE}${id}/${u}`)));
+  scenes.forEach((s) => { s.traverse(styleNode); root.add(s); });
+  scene.updateMatrixWorld(true);
+  // show the overlay layers that explain this scenario's conflicts
+  const types = new Set(r.conflicts.map((c) => c.type));
+  document.getElementById('tg-tool').checked = types.has('tool_access_blocked');
+  document.getElementById('tg-keepout').checked = types.has('keepout_violation');
+  applyToggles();
+
+  const list = document.getElementById('conflicts');
+  list.innerHTML = r.conflicts.length ? '' : '<div class="meta">None — all checks passed.</div>';
+  r.conflicts.forEach((c, i) => {
+    addConflictMarker(c, i);
+    const el = document.createElement('div');
+    el.className = `conf ${c.severity}`;
+    const kv = [c.volume_mm3 != null && `volume ${c.volume_mm3} mm³`,
+                c.centroid && `at (${c.centroid.map((v) => v.toFixed(1)).join(', ')})`,
+                c.suggested_yielder && `yielder: ${c.suggested_yielder}`,
+                `auto-resolvable: ${c.auto_resolvable}`].filter(Boolean).join(' · ');
+    el.innerHTML = `<b>${c.type}</b> <span class="badge ${c.severity === 'error' ? 'fail' : ''}"
+      style="${c.severity === 'warning' ? 'background:#fbbf24;color:#422006' : ''}">${c.severity}</span>
+      <div class="msg">${c.message.replace(/\n/g, '<br>')}</div><div class="kv">${kv}</div>`;
+    el.onclick = () => focusConflict(c, i);
+    list.appendChild(el);
+  });
+
+  document.getElementById('parts').innerHTML = r.parts.map((p) => {
+    const c = '#' + (COLORS[p.part] ?? 0xd1d5db).toString(16).padStart(6, '0');
+    return `<div class="part"><span class="sw" style="background:${c}"></span>${p.part}
+      <span class="meta" style="margin:0">${p.ok ? `${p.volume_mm3.toLocaleString()} mm³` : 'build failed'}</span></div>`;
+  }).join('');
+}
+
+const index = await (await fetch(`${BASE}index.json`)).json();
+document.getElementById('scenarios').innerHTML = index.map((s) =>
+  `<button class="scen" data-id="${s.id}"><span class="badge ${s.passed ? 'pass' : 'fail'}">${s.passed ? 'PASS' : 'FAIL'}</span>${s.title}</button>`).join('');
+document.querySelectorAll('.scen').forEach((b) => (b.onclick = () => showScenario(b.dataset.id)));
+showScenario(index[0].id);
+
+function resize() {
+  const w = main.clientWidth, h = main.clientHeight;
+  renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+window.__ready = true;
+</script>
+</body>
+</html>

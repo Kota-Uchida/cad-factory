@@ -47,6 +47,9 @@ Two developers working in parallel: **BE** owns `backend/` and `workspace_templa
 - Part scripts follow DESIGN §4.2: `build(spec) -> {"solid", "ghost", "keepouts",
   "tool_clearances", "features"}` in assembly coordinates; screws via `lib/fasteners.py` so
   driver-access cylinders exist for the gate.
+- Parts should look manufactured: use `lib/shapes.py` (`soft_fillet`, `rounded_box`, `slot`)
+  and give every part note a `material` from `project.md`. `backend/app/agents/examples/`
+  holds the reference part scripts (also the mock agents' output and few-shot examples).
 - GLBs are written by `app/cad/gltf.py` (DESIGN §7.5), never by build123d's `export_gltf`.
   Node names use `__` as separator; part IDs are snake_case without `__`.
 - With ROS sourced, `PYTHONPATH` and `LD_LIBRARY_PATH` point into `/opt/ros`; pytest is

@@ -2,8 +2,10 @@
 
 ``build_part`` runs ``app.cad.child`` for one part (timeout, no shared state with the
 backend). Results are cached under ``<out_root>/<part>/<key>/`` where ``key`` hashes the
-part script, every ``lib/*.py`` file and every spec note — so a spec change rebuilds every
-part, and an unchanged part is never rebuilt.
+part script, every ``lib/*.py`` file and the geometry-relevant spec content
+(``spec_fingerprint``) — so a geometry change in the spec rebuilds every part, bookkeeping
+changes (rev, dependents, other parts' notes) rebuild nothing, and an unchanged part is never
+rebuilt.
 
 ``load_geometry`` reads a successful build back as exact B-rep shapes for the gate.
 """
@@ -20,6 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import yaml
 from build123d import Shape, import_brep
 
 from ..config import BACKEND_DIR
@@ -51,22 +54,49 @@ class PartGeometry:
     keepouts: list[Shape] = field(default_factory=list)
     tool_clearances: list[Shape] = field(default_factory=list)
     features: dict[str, Shape] = field(default_factory=dict)
+    key: str = ""  # the build's cache key: identical key = identical geometry
 
 
 def list_parts(workspace: Path) -> list[str]:
     return sorted(p.stem for p in (workspace / "parts").glob("*.py") if p.stem != "__init__")
 
 
+# Frontmatter fields that never change geometry: bookkeeping and graph metadata.
+SPEC_METADATA_FIELDS = {"rev", "dependents", "depends_on", "status", "owner", "exempt",
+                        "interfaces", "keepouts", "locked", "reason"}
+
+
+def _frontmatter(path: Path) -> dict:
+    text = path.read_text(encoding="utf-8")
+    if not text.startswith("---"):
+        return {}
+    return yaml.safe_load(text.split("---", 2)[1]) or {}
+
+
+def spec_fingerprint(workspace: Path, part: str) -> str:
+    """The spec content that can change ``part``'s geometry: project settings, interface and
+    keep-out geometry, and the part's own note. Bodies, bookkeeping fields and other parts'
+    notes are excluded, so adding a part note or a dependent does not rebuild everything."""
+    spec_dir = workspace / "spec"
+    relevant: dict[str, dict] = {}
+    for path in sorted(spec_dir.rglob("*.md")):
+        rel = path.relative_to(spec_dir)
+        if rel.parts[0] == "parts" and path.stem != part:
+            continue
+        fm = _frontmatter(path)
+        relevant[str(rel)] = {k: v for k, v in fm.items() if k not in SPEC_METADATA_FIELDS}
+    return json.dumps(relevant, sort_keys=True, default=str)
+
+
 def cache_key(workspace: Path, part: str) -> str:
     h = hashlib.sha256()
-    files = [workspace / "parts" / f"{part}.py"]
-    files += sorted((workspace / "lib").glob("*.py"))
-    files += sorted((workspace / "spec").rglob("*.md"))
+    files = [workspace / "parts" / f"{part}.py", *sorted((workspace / "lib").glob("*.py"))]
     for f in files:
         h.update(str(f.relative_to(workspace)).encode())
         h.update(b"\0")
         h.update(f.read_bytes() if f.exists() else b"<missing>")
         h.update(b"\0")
+    h.update(spec_fingerprint(workspace, part).encode())
     return h.hexdigest()[:16]
 
 
@@ -122,11 +152,17 @@ def build_all(
         return {b.part: b for b in builds}
 
 
+_GEOMETRY_CACHE: dict[Path, PartGeometry] = {}
+
+
 def load_geometry(build: PartBuild) -> PartGeometry:
+    """Re-import a build's B-rep files (memoised per build directory: builds are immutable)."""
     if not build.ok:
         raise ValueError(f"{build.part} did not build: {build.error}")
     d = build.out_dir
-    geom = PartGeometry(build.part, import_brep(str(d / "solid.brep")))
+    if d in _GEOMETRY_CACHE:
+        return _GEOMETRY_CACHE[d]
+    geom = PartGeometry(build.part, import_brep(str(d / "solid.brep")), key=build.cache_key)
     if (d / "ghost.brep").exists():
         geom.ghost = import_brep(str(d / "ghost.brep"))
     for f in sorted(d.glob("keepout_*.brep"), key=lambda p: int(p.stem.split("_")[-1])):
@@ -135,6 +171,9 @@ def load_geometry(build: PartBuild) -> PartGeometry:
         geom.tool_clearances.append(import_brep(str(f)))
     for f in sorted(d.glob("feature_*.brep")):
         geom.features[f.stem.removeprefix("feature_")] = import_brep(str(f))
+    if len(_GEOMETRY_CACHE) > 256:
+        _GEOMETRY_CACHE.clear()
+    _GEOMETRY_CACHE[d] = geom
     return geom
 
 
