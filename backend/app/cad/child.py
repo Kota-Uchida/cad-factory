@@ -22,7 +22,7 @@ import traceback
 from pathlib import Path
 
 REQUIRED_KEYS = {"solid"}
-OPTIONAL_KEYS = {"ghost", "keepouts", "tool_clearances", "features"}
+OPTIONAL_KEYS = {"ghost", "keepouts", "tool_clearances", "features", "removable"}
 
 
 def _fail(out_dir: Path, kind: str, message: str, tb: str = "") -> int:
@@ -113,6 +113,7 @@ def main(workspace: Path, part: str, out_dir: Path) -> int:
         "mass_g": volume * density / 1000.0,
         "material": material_name if material else None,
         "n_solids": len(solid.solids()),
+        "removable": bool(result.get("removable", False)),
         "files": sorted(f"{n}.brep" for n in named),
         "build_s": round(time.perf_counter() - t0, 3),
     }

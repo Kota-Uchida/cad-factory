@@ -1,0 +1,322 @@
+"""Scripted LLM stand-in for the hackathon demo (``LLM_PROVIDER=mock``).
+
+Only the model calls are scripted: the planner, the design review (incl. capturing the user's
+goal into the brief) and the workers' thinking and code edits. Everything else is real —
+parts are written with the same tools as GPT workers, built by the runner, checked by the
+gate, previewed, diffed, merged and checkpointed. Part scripts live in ``demo/parts/``.
+
+Storyboard (see docs/PLAN.md "Hackathon demo"):
+1. "a small rover with a battery I can swap from the top …" → goal captured (critical),
+   three agents add a battery holder, a Raspberry Pi 5 mount and a camera bracket.
+2. While the camera agent is still working, the human asks to move the bracket back → the
+   agent moves it (moved variant).
+3. "Add a fixed top panel …" → design review conflict with the captured goal → alternative
+   "removable top cover".
+4. The alternative runs: a removable cover on the battery holder.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..orchestrator import Orchestrator, WorkerState
+
+PARTS = Path(__file__).resolve().parent / "parts"
+
+GOAL = {"id": "P1", "title": "Battery swappable from the top",
+        "rule": "The battery can be lifted out from above without tools and without removing "
+                "other parts.",
+        "why": "Stated in your first request.", "severity": "critical"}
+BRIEF = {
+    "product": "CadFactory rover — small outdoor rover with a camera and a Raspberry Pi 5",
+    "use_case": "Small rover that drives outdoors, streams a front camera and swaps batteries "
+                "quickly in the field.",
+    "environment": "Outdoors: dust, gravel, light splashes.",
+    "users": "Hobbyist builder who swaps the battery between runs.",
+    "manufacturing": "3D-printed PLA parts on the aluminium chassis, M3 screws on the deck grid.",
+    "priorities": ["Quick battery swap", "Robustness", "Low weight"],
+    "principles": [
+        GOAL,
+        {"id": "P2", "title": "Keep electronics dry", "rule": "Avoid open holes above the "
+         "Raspberry Pi and the battery.", "why": "Outdoor use.", "severity": "guideline"},
+        {"id": "P3", "title": "Mount on the deck grid", "rule": "Bolt parts to the M3 deck grid "
+         "with screws reachable from above.", "why": "Easy assembly and repair.",
+         "severity": "guideline"},
+    ],
+    "assumptions": ["Battery pack about 105 × 55 × 30 mm."],
+}
+
+COVER_PROMPT = ("Add a removable top cover over the battery holder with a finger slot and two "
+                "snap tabs, so the battery can still be swapped from the top.")
+
+
+@dataclass
+class Act:
+    """One scripted worker step: think | progress | write | check | linger | say."""
+
+    kind: str
+    text: str = ""
+    stage: str = ""
+    plan: list[tuple[str, str]] = field(default_factory=list)
+    seconds: float = 0.0
+
+
+@dataclass
+class ScriptedTask:
+    agent_id: str
+    part: str
+    title: str
+    instructions: str
+    interface: str | None
+    material: str
+    script: list[Act]
+    on_message: list[tuple[list[str], list[Act]]] = field(default_factory=list)
+
+
+def _plan(*items):
+    return [(t, s) for t, s in items]
+
+
+BATTERY = ScriptedTask(
+    "battery", "battery_holder", "Battery holder, swappable from the top",
+    "Open-top tray on the rear deck interface for a 105 × 55 × 30 mm pack; no lid, strap "
+    "slots, cable notch towards the front.", "if_top_deck_rear", "pla_black",
+    [Act("think", "I'll bolt an open-top tray to the two rear deck holes so the battery lifts "
+                  "straight out from above."),
+     Act("progress", "Floor plate on the rear deck holes",
+         plan=_plan(("Floor on rear deck holes", "active"), ("Walls, open top", "pending"),
+                    ("Strap slots + cable notch", "pending"))),
+     Act("write", stage="battery_holder_v1"), Act("check"),
+     Act("think", "The floor sits flush on z = 40. Now the walls, leaving the top fully open."),
+     Act("progress", "Walls with an open top, strap slots, cable notch",
+         plan=_plan(("Floor on rear deck holes", "done"), ("Walls, open top", "active"),
+                    ("Strap slots + cable notch", "active"))),
+     Act("write", stage="battery_holder_v2"), Act("check"),
+     Act("say", "Open-top battery holder on the rear deck: the pack lifts out from above.")])
+
+PI5 = ScriptedTask(
+    "pi", "pi5_mount", "Raspberry Pi 5 mount",
+    "Base plate on the deck grid between battery and camera; M2.5 standoffs on the Pi 5 "
+    "58 × 49 mm pattern.", None, "pla_grey",
+    [Act("think", "A base plate on four deck-grid holes, kept clear of the battery tray."),
+     Act("progress", "Base plate on the deck grid",
+         plan=_plan(("Base plate", "active"), ("Pi 5 standoffs 58 × 49", "pending"))),
+     Act("write", stage="pi5_mount_v1"), Act("check"),
+     Act("think", "Adding M2.5 standoffs on the Raspberry Pi 5 hole pattern, 58 × 49 mm."),
+     Act("progress", "Standoffs on the Pi 5 pattern",
+         plan=_plan(("Base plate", "done"), ("Pi 5 standoffs 58 × 49", "active"))),
+     Act("write", stage="pi5_mount_v2"), Act("check"),
+     Act("say", "Raspberry Pi 5 mount with standoffs; screws stay reachable beside the board.")])
+
+CAMERA = ScriptedTask(
+    "camera", "camera_bracket", "Front camera bracket",
+    "Bracket on two front deck-grid holes with an upright for the camera module, facing "
+    "forward.", None, "pla_grey",
+    [Act("think", "Base plate on two front grid holes, then an upright for the camera module."),
+     Act("progress", "Base plate on the front grid",
+         plan=_plan(("Base plate", "active"), ("Upright + camera", "pending"),
+                    ("Final check", "pending"))),
+     Act("write", stage="camera_bracket_v1"), Act("check"),
+     Act("think", "Adding the upright with two side gussets and the camera module."),
+     Act("progress", "Upright, gussets and camera module",
+         plan=_plan(("Base plate", "done"), ("Upright + camera", "active"),
+                    ("Final check", "pending"))),
+     Act("write", stage="camera_bracket_v2"), Act("check"),
+     Act("progress", "Checking the field of view and cable route",
+         plan=_plan(("Base plate", "done"), ("Upright + camera", "done"),
+                    ("Final check", "active"))),
+     Act("think", "Checking the camera's field of view over the bumper and the cable route…"),
+     Act("linger", seconds=90.0),  # still working until the human asks for the change (shot 3)
+     Act("say", "Front camera bracket on the deck grid.")],
+    on_message=[(["back", "rear", "behind"], [
+        Act("think", "Moving the bracket one grid pitch (25 mm) back, onto the next pair of "
+                     "deck holes."),
+        Act("progress", "Moving the bracket 25 mm back",
+            plan=_plan(("Base plate", "done"), ("Upright + camera", "done"),
+                       ("Move 25 mm back", "active"))),
+        Act("write", stage="camera_bracket_moved"), Act("check"),
+        Act("think", "Re-checking the field of view from the new position…"),
+        Act("linger", seconds=4.0),  # keep the moved (blue) bracket on screen for a moment
+        Act("say", "Moved the camera bracket 25 mm back; it still bolts to the deck grid.")])])
+
+COVER = ScriptedTask(
+    "cover", "top_cover", "Removable top cover",
+    COVER_PROMPT, None, "pla_black",
+    [Act("think", "A lid that sits on the tray rim with a locating lip, so it lifts off for a "
+                  "battery swap."),
+     Act("progress", "Lid with a locating lip",
+         plan=_plan(("Lid + locating lip", "active"), ("Finger slot + snap tabs", "pending"))),
+     Act("write", stage="top_cover_v1"), Act("check"),
+     Act("think", "Adding a finger slot and two snap tabs; it is marked removable, so it does "
+                  "not block the tray's screws."),
+     Act("progress", "Finger slot and snap tabs",
+         plan=_plan(("Lid + locating lip", "done"), ("Finger slot + snap tabs", "active"))),
+     Act("write", stage="top_cover_v2"), Act("check"),
+     Act("say", "Removable top cover: lift it off and the battery comes out from the top.")])
+
+STEPS = [  # checked in order: most specific first
+    {"match": ["removable"], "summary": "One part: a removable cover on the battery holder.",
+     "tasks": [COVER]},
+    {"match": ["fixed top panel", "top panel", "close the top", "fixed panel"],
+     "review": {
+         "verdict": "conflict",
+         "summary": "A fixed top panel would close the battery bay, so the battery could no "
+                    "longer be swapped from the top — the goal from your first request.",
+         "conflicts": [{"principle_id": "P1", "principle": GOAL["title"],
+                        "explanation": "A fixed panel over the battery holder has to be "
+                                       "unscrewed before every battery swap."}],
+         "alternatives": [
+             {"title": "Removable top cover", "prompt": COVER_PROMPT},
+             {"title": "Fixed panel over the electronics only",
+              "prompt": "Add a fixed top panel over the Raspberry Pi 5 only and leave the "
+                        "battery holder open."}]},
+     "tasks": []},
+    {"match": ["rover"], "summary": "Three parts in parallel: battery holder (open top), "
+     "Raspberry Pi 5 mount, front camera bracket.", "goal": True,
+     "tasks": [BATTERY, PI5, CAMERA]},
+]
+
+
+def _step(prompt: str) -> dict | None:
+    p = prompt.lower()
+    for step in STEPS:
+        if any(m in p for m in step["match"]):
+            return step
+    return None
+
+
+def _pace(orch: Orchestrator, seconds: float) -> float:
+    return seconds / max(orch.settings.mock_speed, 0.05)
+
+
+# ----------------------------------------------------------------------------- review + plan
+
+
+async def review(orch: Orchestrator, request: str) -> dict:
+    """Scripted design review. On the first request, capture the goal into the brief."""
+    await asyncio.sleep(_pace(orch, 0.8))
+    step = _step(request) or {}
+    if step.get("goal"):
+        brief = orch.brief()
+        if not brief or not any(p["id"] == "P1" for p in brief.get("principles") or []):
+            await asyncio.to_thread(orch.write_brief, BRIEF,
+                                    [f"Goal noted: {GOAL['title']} (critical)"])
+    if "review" in step:
+        return step["review"]
+    return {"verdict": "aligned", "summary": "Consistent with the brief.", "conflicts": [],
+            "alternatives": []}
+
+
+async def plan(orch: Orchestrator, prompt: str) -> tuple[str, list]:
+    from ..orchestrator import PALETTE, Task
+
+    await asyncio.sleep(_pace(orch, 1.0))
+    orch.follow_ups = []
+    step = _step(prompt)
+    if step is None:
+        return "Demo mode: this request is not part of the scripted demo.", []
+    existing = set(orch.last_good)
+    tasks = []
+    for i, st in enumerate(step["tasks"]):
+        t = Task(agent_id=st.agent_id, part=st.part,
+                 action="edit" if st.part in existing else "add", title=st.title,
+                 instructions=st.instructions, interface=st.interface, material=st.material,
+                 color=PALETTE[i % len(PALETTE)])
+        t.script = st  # type: ignore[attr-defined]
+        tasks.append(t)
+    return step["summary"], tasks
+
+
+# ----------------------------------------------------------------------------- worker
+
+
+async def _think(orch: Orchestrator, st: WorkerState, text: str, n: int) -> None:
+    tid = f"{st.task.agent_id}-mock-{n}"
+    words = text.split(" ")
+    for k in range(3, len(words), 3):
+        orch.emit_thought(st, tid, "message", " ".join(words[:k]), False)
+        await asyncio.sleep(_pace(orch, 0.07))
+    orch.emit_thought(st, tid, "message", text, True)
+    orch.log(text, st.task.agent_id)
+
+
+async def _tool(orch: Orchestrator, st: WorkerState, name: str, args: dict) -> str:
+    from ..openai_agent import _args_summary, _call, _result_summary
+
+    call_id = f"mock-{time.monotonic_ns()}"
+    orch.emit_tool(st, call_id, name, "started", _args_summary(name, args))
+    t0 = time.perf_counter()
+    result = await _call(orch, st, name, args)
+    bad = result.startswith(("ERROR", "DENIED", "BUILD FAILED", "GATE FAILED"))
+    orch.emit_tool(st, call_id, name, "error" if bad else "ok", _result_summary(result),
+                   (time.perf_counter() - t0) * 1000)
+    return result
+
+
+async def _write(orch: Orchestrator, st: WorkerState, stage: str) -> None:
+    code = (PARTS / f"{stage}.py").read_text(encoding="utf-8")
+    lines = code.splitlines(keepends=True)
+    for k in range(6, len(lines), 6):  # the code streams in, as with a real model
+        orch.emit_code_typing(st, "".join(lines[:k]))
+        await asyncio.sleep(_pace(orch, 0.12))
+    await _tool(orch, st, "write_part", {"content": code})
+
+
+async def run_mock_worker(orch: Orchestrator, st: WorkerState) -> None:
+    spec: ScriptedTask | None = getattr(st.task, "script", None)
+    if spec is None:
+        await _think(orch, st, "Demo mode: no scripted work for this task.", 0)
+        return
+    n = 0
+
+    async def run(acts: list[Act]) -> bool:
+        """Run acts; return True if a human message switched the script."""
+        nonlocal n
+        for act in acts:
+            if await handle_inbox():
+                return True
+            n += 1
+            if act.kind == "think":
+                await _think(orch, st, act.text, n)
+            elif act.kind == "progress":
+                await _tool(orch, st, "report_progress",
+                            {"step": act.text, "plan": [{"text": t, "state": s}
+                                                        for t, s in act.plan]})
+                await asyncio.sleep(_pace(orch, 0.3))
+            elif act.kind == "write":
+                await _write(orch, st, act.stage)
+                await asyncio.sleep(_pace(orch, 0.4))
+            elif act.kind == "check":
+                await _tool(orch, st, "build_and_check", {})
+                await asyncio.sleep(_pace(orch, 0.4))
+            elif act.kind == "linger":  # still working; a message ends the wait
+                end = time.monotonic() + _pace(orch, act.seconds)
+                while time.monotonic() < end:
+                    if st.inbox:
+                        break
+                    await asyncio.sleep(0.2)
+            elif act.kind == "say":
+                await _think(orch, st, act.text, n)
+        return False
+
+    async def handle_inbox() -> bool:
+        if not st.inbox:
+            return False
+        msgs, st.inbox = st.inbox, []
+        text = " ".join(msgs).lower()
+        for keys, acts in spec.on_message:
+            if any(k in text for k in keys):
+                await run(acts)
+                return True
+        await _think(orch, st, "Noted — that does not change this part.", 0)
+        return False
+
+    await run(spec.script)
+
+
+__all__ = ["COVER_PROMPT", "plan", "review", "run_mock_worker"]

@@ -2138,6 +2138,11 @@
         },
         "runout_enabled": {
           "type": "boolean"
+        },
+        "llm_provider": {
+          "default": "openai",
+          "description": "openai | anthropic | mock (scripted demo)",
+          "type": "string"
         }
       },
       "required": [
@@ -2145,7 +2150,8 @@
         "contract_version",
         "default_mode",
         "mock_intent",
-        "runout_enabled"
+        "runout_enabled",
+        "llm_provider"
       ],
       "title": "Health",
       "type": "object"

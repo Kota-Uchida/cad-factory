@@ -32,7 +32,8 @@ def _receive_until(ws, event_type, limit=200):
 def test_health(client):
     body = client.get("/api/health").json()
     assert body == {"status": "ok", "contract_version": "0.7.0", "default_mode": "mock",
-                    "mock_intent": True, "runout_enabled": False}
+                    "mock_intent": True, "runout_enabled": False,
+                    "llm_provider": "openai"}
 
 
 def test_initial_assembly_is_chassis(client):

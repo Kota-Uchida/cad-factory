@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     claude_worker_model: str = "claude-sonnet-5-5"
     gemini_model: str = ""
 
+    workspace_dir: str = ""  # design repo location; default <repo>/workspace (demo: workspace_demo)
     mock_llm: bool = True
     mock_intent: bool = True
     runout_enabled: bool = False

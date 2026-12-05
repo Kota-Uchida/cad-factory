@@ -46,7 +46,7 @@
     #attention:empty { display:none; }
     .review { border:1px solid #dc2626; background:rgba(127,29,29,.2); border-radius:8px; padding:9px 10px; margin-bottom:8px; }
     .review b.t { color:#fca5a5; } .review .cf { margin:5px 0; font-size:12px; } .review .cf b { color:#fecaca; }
-    .review .alt { display:block; width:100%; text-align:left; margin-top:6px; background:#14532d; }
+    .review .alt { display:block; width:100%; text-align:left; margin-top:6px; background:#14532d; white-space:normal; }
     .review .alt small { display:block; color:#bbf7d0; font-weight:400; }
     .prop, .fyi { border:1px solid #a16207; background:rgba(161,98,7,.13); border-radius:8px; padding:8px 10px; margin-bottom:8px; font-size:12px; }
     .prop b, .fyi b { color:#fde68a; } .prop textarea { height:50px; font-size:12px; margin:5px 0; } .x { float:right; cursor:pointer; color:#a8a29e; }
@@ -107,6 +107,14 @@
     #log { flex:1; overflow-y:auto; font:12px/1.4 ui-monospace, Menlo, monospace; padding:6px 10px; display:none; }
     #log div { white-space:pre-wrap; } #log .warning { color:var(--warn); } #log .error { color:var(--err); }
     .empty { padding:20px; color:var(--muted); }
+    #legend { position:absolute; left:12px; bottom:12px; z-index:6; display:none; background:rgba(24,27,33,.92); border:1px solid var(--line);
+              border-radius:8px; padding:6px 10px; font-size:12px; gap:12px; }
+    #legend span::before { content:''; display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; background:var(--c); }
+    #toast { position:absolute; top:12px; left:50%; transform:translateX(-50%); z-index:7; display:none; background:#14532d;
+             border:1px solid #22c55e; color:#dcfce7; border-radius:8px; padding:7px 14px; font-size:13px; box-shadow:0 4px 16px rgba(0,0,0,.4); }
+    #title-card { position:absolute; inset:0; z-index:20; display:none; align-items:center; justify-content:center; flex-direction:column;
+                  background:radial-gradient(ellipse at center, rgba(17,19,24,.55), rgba(17,19,24,.88)); pointer-events:none; }
+    #title-card h2 { font-size:64px; margin:0; letter-spacing:1px; } #title-card p { color:#cbd5e1; font-size:18px; margin:8px 0 0; }
 
     /* ---------- brief modal ---------- */
     #brief-modal { position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:40; display:none; align-items:center; justify-content:center; }
@@ -138,7 +146,7 @@
   <button class="ghost sm" id="brief-btn" title="Product brief: the design intent every change is checked against">📋 Brief</button>
   <select id="cp" title="checkpoints (newest first)" style="max-width:300px"></select>
   <button class="ghost sm" id="reset" title="Restore the selected checkpoint (saved as a new commit; history is kept)">⟲ Reset</button>
-  <select id="mode" title="agents"><option value="real">GPT agents</option><option value="mock">mock replay</option></select>
+  <select id="mode" title="agents"><option value="real">AI agents</option><option value="mock">mock replay</option></select>
 </header>
 
 <div id="app">
@@ -172,6 +180,9 @@
 
   <main id="view">
     <div id="gate" class="muted">gate: –</div>
+    <div id="legend"><span style="--c:#22c55e">new</span><span style="--c:#3b82f6">changed</span><span style="--c:#ef4444">removed</span></div>
+    <div id="toast"></div>
+    <div id="title-card"><h2 id="title-text">CadFactory</h2><p id="title-sub"></p></div>
     <div id="tt"><span id="tt-label"></span> &nbsp;<button class="sm" id="tt-back">Back to live</button></div>
     <div id="code"><div class="hd"><b id="code-title" class="mono">code</b>
       <span><button class="sm ghost" id="code-mode">diff</button> <button class="sm ghost" id="code-close">×</button></span></div>
@@ -263,9 +274,20 @@ async function setBase(parts) {
   for (const w of work.values()) { if (w.current) workRoot.remove(w.current); if (w.ghost) workRoot.remove(w.ghost); }
   work.clear(); clearClash();
 }
+const NEW_C = 0x22c55e, CHANGED_C = 0x3b82f6;
+const agentAction = new Map(); const changedAgents = new Set();   // agent -> add|edit; agents changed on request
+const workColor = (id) => new THREE.Color(changedAgents.has(id) || agentAction.get(id) === 'edit' ? CHANGED_C : NEW_C);
+let legendTimer = null;
+function showLegend(ms = 7000) { const l = $('legend'); l.style.display = 'flex'; clearTimeout(legendTimer); legendTimer = setTimeout(() => (l.style.display = 'none'), ms); }
+function recolorWork(id) {
+  const w = work.get(id); if (!w?.current) return; const c = workColor(id);
+  w.current.traverse((o) => o.isMesh && o.material.color && o.material.color.copy(c));
+}
+let toastTimer = null;
+function toast(html, ms = 4500) { const t = $('toast'); t.innerHTML = html; t.style.display = 'block'; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.style.display = 'none'), ms); }
 async function setWork(a) {
   const w = work.get(a.agent_id) ?? { urls: {} }; work.set(a.agent_id, w);
-  const color = new THREE.Color(a.color);
+  const color = workColor(a.agent_id);
   if (a.assets.ghost && a.assets.ghost !== w.urls.ghost) {
     w.urls.ghost = a.assets.ghost; const s = await load(a.assets.ghost);
     s.traverse((o) => o.isMesh && (o.material = new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: .3 })));
@@ -297,7 +319,8 @@ async function showGate(g) {
 async function showDiff(e) {
   for (const o of diffs.get(e.agent_id) ?? []) workRoot.remove(o);
   const objs = [];
-  for (const [url, color, op] of [[e.added_url, 0x22c55e, .85], [e.removed_url, 0xef4444, .55]]) {
+  const addC = changedAgents.has(e.agent_id) || agentAction.get(e.agent_id) === 'edit' ? CHANGED_C : NEW_C;
+  for (const [url, color, op] of [[e.added_url, addC, .85], [e.removed_url, 0xef4444, .55]]) {
     if (!url) continue; const s = await load(url);
     s.traverse((o) => { if (o.isMesh) { o.material = overlayMat(color, op); o.renderOrder = 8; } }); workRoot.add(s); objs.push(s);
   }
@@ -654,6 +677,7 @@ async function onEvent(e) {
   switch (e.type) {
     case 'assembly.updated': await setBase(e.parts); logLine(`◆ assembly: ${e.parts.map((p) => p.part).join(', ')}`); break;
     case 'run.started': { const keep = e.agents.length === 1 && e.agents[0].agent_id === selected ? selected : null;
+      agentAction.clear(); changedAgents.clear(); e.agents.forEach((a) => agentAction.set(a.agent_id, /^edit/.test(a.task) ? 'edit' : 'add'));
       refs.clear(); renderRefs(); setPickMode(false); runInfo = e; agents.clear(); thoughts.clear(); tools.clear(); code.clear(); selected = keep;
       renderCode(); renderCards(); setStatus(`▶ running: ${e.agents.map((a) => `${a.agent_id}→${a.part}`).join(', ')}`); $('cancel').disabled = false;
       logLine(`▶ run ${e.run_id}: ${e.prompt}`); break; }
@@ -663,18 +687,19 @@ async function onEvent(e) {
     case 'agent.tool': { const list = tools.get(e.agent_id) ?? []; const i = list.findIndex((c) => c.call_id === e.call_id);
       if (i >= 0) list[i] = e; else list.push(e); tools.set(e.agent_id, list); renderCards();
       if (e.status !== 'started') logLine(`[${e.agent_id}] ${e.tool} ${e.status} ${e.duration_ms ? (e.duration_ms / 1000).toFixed(1) + 's' : ''} — ${e.summary}`, e.status === 'error' ? 'warning' : ''); break; }
-    case 'agent.message': { const list = tools.get(e.agent_id) ?? []; list.push({ call_id: `h${e.seq}`, tool: `you: ${e.action}`, status: 'human', summary: e.text });
+    case 'agent.message': { if (['message', 'undo'].includes(e.action)) changedAgents.add(e.agent_id);  // turns blue when the changed version loads
+      const list = tools.get(e.agent_id) ?? []; list.push({ call_id: `h${e.seq}`, tool: `you: ${e.action}`, status: 'human', summary: e.text });
       tools.set(e.agent_id, list); renderCards(); logLine(`✋ you → ${e.agent_id} (${e.action}): ${e.text}`); break; }
     case 'agent.code': code.set(e.agent_id, e); if (selected === e.agent_id) renderCode();
       if (e.status === 'saved') logLine(`[${e.agent_id}] saved parts/${e.part}.py v${e.version}`); break;
-    case 'agent.diff': await showDiff(e); break;
+    case 'agent.diff': await showDiff(e); if (e.removed_url) showLegend(); break;
     case 'gate.report': await showGate(e); break;
     case 'log': if (e.level !== 'debug') logLine(`[${e.agent_id ?? 'orch'}] ${e.message}`, e.level); break;
     case 'checkpoint.created': logLine(`⚑ ${e.checkpoint_id}: ${e.summary}`); loadCheckpoints(); break;
     case 'review.required': addReview(e); setStatus('⏸ waiting for your decision on the design review'); logLine(`⚖ review: ${e.summary}`, 'warning'); break;
     case 'review.noted': addFyi(e); logLine(`⚖ review note: ${e.summary}`); break;
     case 'review.resolved': $(`review-${e.review_id}`)?.remove(); logLine(`⚖ decision: ${e.decision}`); break;
-    case 'brief.updated': $('product').textContent = e.product; logLine(`📋 brief rev ${e.rev}: ${e.product}${e.changes.length ? ' — ' + e.changes.join('; ') : ''}`); break;
+    case 'brief.updated': $('product').textContent = e.product; if (e.changes.length) toast('🎯 ' + e.changes.map(esc).join(' · ')); logLine(`📋 brief rev ${e.rev}: ${e.product}${e.changes.length ? ' — ' + e.changes.join('; ') : ''}`); break;
     case 'proposal.created': addProposal(e); logLine(`💡 ${e.title}`); break;
     case 'run.finished': loadSessions(); loadHistory(); setStatus(`■ ${e.outcome}: ${e.summary}`); $('go').disabled = false; $('cancel').disabled = true; logLine(`■ ${e.outcome}: ${e.summary}`); break;
   }
@@ -780,7 +805,10 @@ async function highlight(ref, replace = true) {
   const s = await load(ref.highlight_url); s.traverse((o) => { if (o.isMesh) { o.material = overlayMat(0xf97316); o.renderOrder = 12; } });
   s.userData.ref = ref.ref_id; pickRoot.add(s);
 }
-const fetchRef = async (h) => { const r = await post('/api/pick', { part: h.part, point: h.point.toArray(), normal: null }); return r.ok ? r.json() : null; };
+const fetchRef = async (h) => {
+  const r = await post('/api/pick', { part: h.part, point: h.point.toArray(), normal: null }); if (r.ok) return r.json();
+  return { ref_id: h.part, part: h.part, title: h.part, label: 'the whole part', kind: 'part', highlight_url: null };
+};
 async function pickAt(h) {
   if (pickBusy) { pickQueued = h; return; } pickBusy = true;
   try { const ref = await fetchRef(h); if (ref) { pickHover = ref; await highlight(ref); tipPick(); } }
@@ -823,7 +851,14 @@ async function sendChat() {
   if (!chat) return; const text = $('chat-text').value.trim(); if (!text) return;
   const sent = chat.items.map((it) => it.ref);
   const prompt = `${sent.map((r, i) => `${sent.length > 1 ? (i + 1) + '=' : ''}[${r.ref_id} ${r.title}]`).join(' ')} ${text}`;
-  $('prompt').value = prompt; $('chat-text').value = ''; closeChat();
+  $('chat-text').value = ''; closeChat();
+  const owner = runInfo && [...agents.values()].find((a) => ACTIVE.includes(a.status) && sent.some((r) => r.part === a.part));
+  if (owner) {   // the part is being worked on right now: tell its agent
+    const r = await post(`/api/runs/${runInfo.run_id}/agents/${owner.agent_id}/message`, { text: prompt }); const body = await r.json();
+    if (!r.ok) { logLine(`message failed: ${body.detail}`, 'error'); alert(body.detail); } else { setStatus(`💬 sent to ${owner.agent_id} while it works`); selectAgent(owner.agent_id); }
+    return;
+  }
+  $('prompt').value = prompt;   // a new run: keep a visible record of what was asked
   const r = await post('/api/runs', { prompt, mode: $('mode').value, references: sent }); const body = await r.json();
   if (!r.ok) { logLine(`error ${r.status}: ${body.detail}`, 'error'); alert(body.detail); } else { $('go').disabled = true; setStatus('⚖ design review…'); }
 }
@@ -870,12 +905,54 @@ renderer.domElement.addEventListener('pointerup', (ev) => {
   if (pickMode || ev.altKey) fetchRef(h).then((ref) => ref && addRef(ref)); else insertText(h.part);
 });
 
+// ================================================================ demo helpers (Playwright)
+function animateView(pos, target, ms = 1500) {
+  const p0 = camera.position.clone(), t0 = controls.target.clone(), p1 = new THREE.Vector3(...pos), t1 = new THREE.Vector3(...target);
+  const start = performance.now();
+  return new Promise((done) => { const step = (now) => { const k = Math.min(1, (now - start) / ms), e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+    camera.position.lerpVectors(p0, p1, e); controls.target.lerpVectors(t0, t1, e); if (k < 1) requestAnimationFrame(step); else done(); }; requestAnimationFrame(step); });
+}
+function partObject(part) {
+  let found = null;
+  for (const root of [workRoot, baseRoot]) root.traverse((o) => { if (!found && o.isMesh && o.visible && o.name.startsWith(part + '__solid')) found = o; });
+  return found;
+}
+window.cadDemo = {
+  setView: (pos, target, ms) => animateView(pos, target, ms),
+  partScreen(part, dz = 0) {          // client coords of a VISIBLE point on the part, near its centre (+dz mm)
+    const o = partObject(part); if (!o) return null;
+    const b = new THREE.Box3().setFromObject(o); const goal = b.getCenter(new THREE.Vector3()); goal.z = Math.min(b.max.z, goal.z + dz);
+    const pos = o.geometry.attributes.position; const v = new THREE.Vector3(); const cands = [];
+    const stepN = Math.max(1, Math.floor(pos.count / 400));
+    for (let i = 0; i < pos.count; i += stepN) { v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); cands.push(v.clone()); }
+    cands.sort((a, c) => a.distanceTo(goal) - c.distanceTo(goal));
+    const r = renderer.domElement.getBoundingClientRect();
+    for (const c of cands.slice(0, 120)) {
+      // nudge towards the camera-facing interior of the face, then check what a click there would hit
+      const s2 = screenOf(c); if (s2.behind) continue;
+      for (const [dx, dy] of [[0, 0], [3, 3], [-3, 3], [3, -3], [-3, -3], [6, 0], [0, 6]]) {
+        const ev = { clientX: r.left + s2.x + dx, clientY: r.top + s2.y + dy };
+        const h = pick(ev); if (h && h.part === part) return { x: ev.clientX, y: ev.clientY };
+      }
+    }
+    return null;
+  },
+  hasPart: (part) => !!partObject(part),
+  title(text = 'CadFactory', sub = '') { $('title-text').textContent = text; $('title-sub').textContent = sub; $('title-card').style.display = 'flex'; },
+  hideTitle() { $('title-card').style.display = 'none'; },
+  state: () => ({ run: runInfo?.run_id ?? null, running: !$('cancel').disabled, agents: [...agents.values()].map((a) => ({ id: a.agent_id, part: a.part, status: a.status, step: a.step, thought: thoughts.get(a.agent_id)?.text ?? '' })),
+                  reviews: $('attention').querySelectorAll('.review').length }),
+};
+
 // ================================================================ boot
 function resize() { const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize); new ResizeObserver(resize).observe(view); resize();
 renderer.setAnimationLoop(() => { controls.update(); placeChat(); renderer.render(scene, camera); });
 loadCheckpoints(); loadSessions(); loadHistory();
-loadBrief().then((b) => { if (b && !b.exists) openBrief(); });
+Promise.all([loadBrief(), fetch('/api/health').then((r) => r.json())]).then(([b, h]) => {
+  // the scripted demo captures the goal from the first request: no onboarding window
+  if (b && !b.exists && h.llm_provider !== 'mock') openBrief();
+});
 </script>
 </body>
 </html>

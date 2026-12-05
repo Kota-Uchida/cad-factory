@@ -216,11 +216,16 @@ def _keepouts(geoms: dict[str, PartGeometry], spec: dict) -> list[Conflict]:
     return out
 
 
-def _tool_access(geoms: dict[str, PartGeometry]) -> list[Conflict]:
+def _tool_access(geoms: dict[str, PartGeometry], removable: frozenset[str] = frozenset()
+                 ) -> list[Conflict]:
+    """Removable parts (covers, lids: ``"removable": True`` in build()) are lifted off for
+    assembly and service, so they never block another part's screws."""
     out = []
     for owner, g in sorted(geoms.items()):
         for i, clearance in enumerate(g.tool_clearances):
             for blocker, h in sorted(geoms.items()):
+                if blocker in removable and blocker != owner:
+                    continue
                 common, vol = _intersection(
                     h.solid, clearance, ("tool", owner, g.key, i, blocker, h.key))
                 if common is None:
@@ -363,7 +368,8 @@ def verify(
     pairs, engine = _candidate_pairs(geoms, use_runout)
     conflicts += _clashes(pairs, geoms, spec, priority or [], out_dir, asset_url)
     conflicts += _keepouts(geoms, spec)
-    conflicts += _tool_access(geoms)
+    removable = frozenset(p for p, b in builds.items() if b.ok and b.meta.get("removable"))
+    conflicts += _tool_access(geoms, removable)
     conflicts += _contracts(geoms, spec)
     neighbours = neighbour_pairs(geoms, neighbour_margin_mm) if neighbour_margin_mm else []
 

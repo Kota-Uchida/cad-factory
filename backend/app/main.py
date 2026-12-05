@@ -53,8 +53,7 @@ from .vision.mock_intent import mock_intent
 
 FIXTURE_FILE = FIXTURES_DIR / "demo_run.jsonl"
 FIXTURE_ASSETS = FIXTURES_DIR / "assets"
-WORKSPACE_DIR = REPO_DIR / "workspace"
-WORKSPACE_BUILD = WORKSPACE_DIR / "build"
+DEFAULT_WORKSPACE = REPO_DIR / "workspace"
 
 
 def _refuse_mounted_windows_path(path: Path) -> None:
@@ -64,13 +63,16 @@ def _refuse_mounted_windows_path(path: Path) -> None:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    WORKSPACE_DIR = Path(settings.workspace_dir) if settings.workspace_dir else DEFAULT_WORKSPACE
+    WORKSPACE_BUILD = WORKSPACE_DIR / "build"
     _refuse_mounted_windows_path(REPO_DIR)
 
     bus = EventBus()
     fixture = load_fixture(FIXTURE_FILE)
     orch = None
-    has_llm = settings.openai_api_key if settings.llm_provider == "openai" \
-        else settings.anthropic_api_key
+    has_llm = (settings.llm_provider == "mock" or
+               (settings.openai_api_key if settings.llm_provider == "openai"
+                else settings.anthropic_api_key))
     if has_llm:  # real agents available (per-request mode or default)
         from .agents.orchestrator import Orchestrator
         from .vcs.design_repo import DesignRepo
@@ -115,6 +117,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             contract_version=CONTRACT_VERSION,
             default_mode=RunMode.mock if settings.mock_llm else RunMode.real,
             mock_intent=settings.mock_intent,
+            llm_provider=settings.llm_provider,
             runout_enabled=settings.runout_enabled,
         )
 
@@ -132,7 +135,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/runs", response_model=CreateRunResponse, status_code=202, responses=errors)
     async def create_run(req: CreateRunRequest) -> CreateRunResponse:  # needs the event loop
         mode = req.mode or (RunMode.mock if settings.mock_llm else RunMode.real)
-        if mode is RunMode.real and orch is not None and orch.brief() is None:
+        if mode is RunMode.real and orch is not None and orch.brief() is None \
+                and settings.llm_provider != "mock":  # the demo captures the goal itself
             raise HTTPException(409, "No product brief yet: describe the product first "
                                      "(POST /api/brief/chat, then /api/brief/confirm).")
         try:

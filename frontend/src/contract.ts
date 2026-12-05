@@ -827,6 +827,10 @@ export interface Health {
   default_mode: RunMode1;
   mock_intent: boolean;
   runout_enabled: boolean;
+  /**
+   * openai | anthropic | mock (scripted demo)
+   */
+  llm_provider: string;
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema

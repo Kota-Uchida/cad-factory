@@ -270,6 +270,10 @@ class Orchestrator:
         if self.references_text():
             user += "\n\n" + self.references_text()
         data = None
+        if self.provider == "mock":
+            from .demo import mock
+
+            return await mock.plan(self, prompt)
         if self.provider == "openai":
             from .openai_agent import plan_openai
 
@@ -461,7 +465,15 @@ class Orchestrator:
 
             old = import_brep(str(prev.out_dir / "solid.brep"))
             new = import_brep(str(b.out_dir / "solid.brep"))
-            added, removed = new - old, old - new
+            from build123d import Compound
+
+            def one(shape):  # a boolean can return several disjoint pieces (a ShapeList)
+                if shape is None or hasattr(shape, "volume"):
+                    return shape
+                pieces = list(shape)
+                return Compound(pieces) if pieces else None
+
+            added, removed = one(new - old), one(old - new)
             res = {}
             for name, shape in (("added", added), ("removed", removed)):
                 vol = shape.volume if shape is not None else 0.0
@@ -504,7 +516,7 @@ class Orchestrator:
 
     def human_message(self, agent_id: str, text: str) -> str:
         st = self._active_worker(agent_id)
-        if self.provider != "openai":
+        if self.provider not in ("openai", "mock"):
             raise NotImplementedError("messages to running agents need LLM_PROVIDER=openai")
         st.inbox.append(text)
         self.emit(AgentMessage, agent_id=agent_id, part=st.task.part, action="message", text=text,
@@ -678,7 +690,12 @@ class Orchestrator:
         )
         self.agent_update(st)
         try:
-            if self.provider == "openai":
+            if self.provider == "mock":
+                from .demo.mock import run_mock_worker
+
+                await run_mock_worker(self, st)
+                messages = []
+            elif self.provider == "openai":
                 from .openai_agent import run_openai_worker
 
                 await run_openai_worker(self, st, follow_up or self.task_prompt(t, others),
@@ -751,10 +768,16 @@ class Orchestrator:
 
     async def review_gate(self, request: str) -> str | None:
         """Judge the request against the brief. Returns the request to execute, or None."""
-        if self.provider != "openai" or not self.brief():
+        if self.provider == "mock":
+            from .demo import mock
+
+            self.log("Design review: checking the request against the product brief…")
+            res = await mock.review(self, request)
+        elif self.provider != "openai" or not self.brief():
             return request
-        self.log("Design review: checking the request against the product brief…")
-        res = await review(self, request, self.references_text())
+        else:
+            self.log("Design review: checking the request against the product brief…")
+            res = await review(self, request, self.references_text())
         severity = {p["id"]: p.get("severity", "guideline")
                     for p in (self.brief() or {}).get("principles") or []}
         critical = [c for c in res["conflicts"] if severity.get(c["principle_id"]) == "critical"]

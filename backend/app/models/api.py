@@ -17,6 +17,7 @@ class Health(Model):
     default_mode: RunMode = Field(description="Mode used when a run request omits it")
     mock_intent: bool
     runout_enabled: bool
+    llm_provider: str = Field("openai", description="openai | anthropic | mock (scripted demo)")
 
 
 class AssemblyState(Model):
