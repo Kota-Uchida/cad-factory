@@ -52,6 +52,12 @@
     #code .add { background:rgba(34,197,94,.16); color:#bbf7d0; } #code .del { background:rgba(239,68,68,.16); color:#fecaca; }
     #code .hunk { color:#93c5fd; } .cursor { display:inline-block; width:7px; background:#e5e7eb; animation: blink 1s steps(1) infinite; }
     @keyframes blink { 50% { opacity:0; } }
+    #tip { position:fixed; pointer-events:none; display:none; z-index:20; background:rgba(16,18,22,.95);
+           border:1px solid #475569; border-radius:6px; padding:6px 9px; font-size:12px; line-height:1.4; }
+    #tip b { font-family: ui-monospace, monospace; font-size:13px; }
+    #parts { padding:8px 14px; border-bottom:1px solid var(--line); }
+    #parts .p { display:inline-block; margin:2px 4px 2px 0; padding:2px 7px; border-radius:10px; background:#2c3038;
+                font:12px ui-monospace, monospace; cursor:pointer; } #parts .p:hover { background:#3b4250; }
   </style>
   <script type="importmap">
     { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -59,6 +65,7 @@
   </script>
 </head>
 <body>
+<div id="tip"></div>
 <div id="app">
   <aside>
     <div class="box">
@@ -74,6 +81,7 @@
       </div>
       <div class="row muted" id="run">idle</div>
     </div>
+    <div id="parts"><span class="muted">Parts (hover in 3D, click to add to the prompt):</span><div id="parts-list"></div></div>
     <div id="agents"></div>
   </aside>
   <main><div id="gate" class="muted">gate: –</div>
@@ -123,7 +131,23 @@ const diffs = new Map();        // agent -> Object3D[]
 let selected = null; let codeMode = 'diff';
 let runInfo = null;
 
+const partInfo = new Map();     // part -> PartInfo from assembly.updated
+function renderPartsList() {
+  document.getElementById('parts-list').innerHTML = [...partInfo.keys()].sort()
+    .map((p) => `<span class="p" data-part="${p}">${p}</span>`).join('');
+  document.querySelectorAll('#parts .p').forEach((el) => (el.onclick = () => insertPart(el.dataset.part)));
+}
+function insertPart(name) {
+  const ta = document.getElementById('prompt');
+  const pos = ta.selectionStart ?? ta.value.length;
+  const pre = ta.value.slice(0, pos), post = ta.value.slice(pos);
+  const sep = pre && !/\s$/.test(pre) ? ' ' : '';
+  ta.value = pre + sep + name + ' ' + post; ta.focus();
+  ta.selectionStart = ta.selectionEnd = (pre + sep + name + ' ').length;
+}
+
 async function setBase(parts) {
+  partInfo.clear(); parts.forEach((p) => partInfo.set(p.part, p)); renderPartsList();
   for (const o of basePart.values()) baseRoot.remove(o); basePart.clear();
   for (const p of parts) {
     const s = await load(p.glb_url);
@@ -270,6 +294,43 @@ document.getElementById('go').onclick = async () => {
   const body = await r.json(); if (!r.ok) { logLine(`error ${r.status}: ${body.detail}`, 'error'); btn.disabled = false; }
 };
 document.getElementById('cancel').onclick = () => runInfo && fetch(`/api/runs/${runInfo.run_id}/cancel`, { method: 'POST' });
+
+// ---------------------------------------------------------------- hover + click to name parts
+const ray = new THREE.Raycaster(); const ptr = new THREE.Vector2();
+let hovered = null; let downAt = null;
+function partOf(o) { while (o) { if (o.name && o.name.includes('__')) return o.name.split('__')[0]; o = o.parent; } return null; }
+function pick(ev) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ptr.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  const hits = ray.intersectObjects([baseRoot, workRoot], true)
+    .filter((h) => h.object.isMesh && h.object.visible && !h.object.material.wireframe && (h.object.material.opacity ?? 1) > .5);
+  return hits.length ? { part: partOf(hits[0].object), mesh: hits[0].object, point: hits[0].point } : null;
+}
+function setHover(mesh) {
+  if (hovered === mesh) return;
+  if (hovered?.material?.emissive) hovered.material.emissive.setHex(hovered.userData.emis ?? 0);
+  hovered = mesh;
+  if (mesh?.material?.emissive) { mesh.userData.emis = mesh.material.emissive.getHex(); mesh.material.emissive.setHex(0x334155); }
+}
+renderer.domElement.addEventListener('pointermove', (ev) => {
+  const tip = document.getElementById('tip'); const h = pick(ev);
+  if (!h || !h.part) { tip.style.display = 'none'; setHover(null); return; }
+  setHover(h.mesh);
+  const info = partInfo.get(h.part); const agent = [...agents.values()].find((a) => a.part === h.part && !['merged', 'failed'].includes(a.status));
+  const size = info ? info.bbox.max.map((v, i) => Math.round(v - info.bbox.min[i])).join(' × ') + ' mm' : '';
+  tip.innerHTML = `<b>${h.part}</b>` +
+    (agent ? `<div style="color:${agent.color}">being edited by ${agent.agent_id} (${agent.status})</div>` : '') +
+    (info ? `<div class="muted">owner ${info.owner} · ${size}${info.mass_g ? ' · ' + Math.round(info.mass_g) + ' g' : ''}</div>` : '') +
+    `<div class="muted">at (${h.point.toArray().map((v) => Math.round(v)).join(', ')}) mm · click to add to prompt</div>`;
+  tip.style.display = 'block'; tip.style.left = ev.clientX + 14 + 'px'; tip.style.top = ev.clientY + 14 + 'px';
+});
+renderer.domElement.addEventListener('pointerleave', () => { document.getElementById('tip').style.display = 'none'; setHover(null); });
+renderer.domElement.addEventListener('pointerdown', (ev) => (downAt = [ev.clientX, ev.clientY]));
+renderer.domElement.addEventListener('pointerup', (ev) => {   // a click, not an orbit drag
+  if (!downAt || Math.hypot(ev.clientX - downAt[0], ev.clientY - downAt[1]) > 4) return;
+  const h = pick(ev); if (h?.part) insertPart(h.part);
+});
 
 function resize() { const w = main.clientWidth, h = main.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
