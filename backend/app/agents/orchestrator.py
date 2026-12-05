@@ -170,6 +170,11 @@ class Orchestrator:
         self._review_n = 0
         self.baseline_good: dict[str, PartBuild] = {}
         self._proposal_n = 0
+        # requests that arrive during a run: "open" = this run takes them, "closed" = next run
+        self.accepting: str | None = None
+        self.requests: list[tuple[str, list]] = []
+        self.queued: list[tuple[str, list]] = []
+        self.wake = asyncio.Event()
 
     # ------------------------------------------------------------------ helpers
 
@@ -264,9 +269,18 @@ class Orchestrator:
     def provider(self) -> str:
         return self.settings.llm_provider
 
-    async def plan(self, prompt: str) -> tuple[str, list[Task]]:
+    async def plan(self, prompt: str,
+                   running: dict[str, WorkerState] | None = None) -> tuple[str, list[Task]]:
         user = (f"{brief_prompt_text(self.brief())}\n\nCurrent assembly:\n"
                 f"{self.assembly_summary()}\n\nUser request:\n{prompt}")
+        if running:
+            user += ("\n\nThe user sent this while a run is in progress. Agents of this run (if "
+                     "the request changes one of these parts, use that exact part id. A picked "
+                     "feature on one of them may only say where something goes: if the user asks "
+                     "for a new part, add a new task for it, and if it depends on one of these, "
+                     "name that in `after`):\n")
+            user += "\n".join(f"- {p}: {s.task.title} ({s.status.value})"
+                              for p, s in running.items())
         if self.references_text():
             user += "\n\n" + self.references_text()
         data = None
@@ -303,7 +317,7 @@ class Orchestrator:
                               material=t.get("material") or "pla_white",
                               color=PALETTE[i % len(PALETTE)],
                               after=(t.get("after") or "").strip().lower() or None))
-        parts = {t.part for t in tasks}
+        parts = {t.part for t in tasks} | set(running or {})
         for t in tasks:  # `after` must name another task of this run
             if t.after not in parts or t.after == t.part:
                 t.after = None
@@ -504,7 +518,9 @@ class Orchestrator:
         """Human messages queued for this agent, as Responses API user inputs."""
         msgs, st.inbox = st.inbox, []
         return [{"role": "user", "content": "Message from the human supervisor (it overrides "
-                 "earlier instructions where they conflict): " + m} for m in msgs]
+                 "earlier instructions where they conflict). First revise your plan with "
+                 "report_progress so that this comes next, do it, run build_and_check, then "
+                 "finish what is left of your task: " + m} for m in msgs]
 
     def _active_worker(self, agent_id: str) -> WorkerState:
         st = self.workers.get(agent_id)
@@ -834,14 +850,18 @@ class Orchestrator:
     async def continue_run(self, run_id: str, agent_id: str, text: str) -> None:
         """Continue a finished agent's own conversation with a new instruction."""
         self.run_id = run_id
+        self.accepting = "closed"
         try:
             await self._continue(agent_id, text)
         except asyncio.CancelledError:
+            self.queued.clear()
             self.emit(RunFinished, outcome=RunOutcome.cancelled, summary="Cancelled by the user.")
             raise
         except Exception as e:
             log.exception("follow-up failed")
             self.emit(RunFinished, outcome=RunOutcome.failed, summary=f"{type(e).__name__}: {e}")
+        finally:
+            self.accepting = None
 
     async def _continue(self, agent_id: str, text: str) -> None:
         if not self.last_good:
@@ -993,14 +1013,191 @@ class Orchestrator:
     async def run(self, run_id: str, prompt: str, references: list | None = None) -> None:
         self.run_id = run_id
         self.references = list(references or [])
+        self.accepting, self.requests = "open", []
         try:
             await self._run(prompt)
         except asyncio.CancelledError:
+            self.requests.clear()
+            self.queued.clear()
             self.emit(RunFinished, outcome=RunOutcome.cancelled, summary="Cancelled by the user.")
             raise
         except Exception as e:
             log.exception("run failed")
             self.emit(RunFinished, outcome=RunOutcome.failed, summary=f"{type(e).__name__}: {e}")
+        finally:
+            self.queued += self.requests
+            self.accepting, self.requests = None, []
+
+    # ------------------------------------------------------------------ requests during a run
+
+    def submit(self, run_id: str, prompt: str, references: list) -> bool:
+        """Take a request made while run ``run_id`` is active; False if it cannot be taken."""
+        if self.accepting is None or self.run_id != run_id \
+                or self.provider not in ("openai", "mock"):
+            return False
+        if self.accepting == "open":
+            self.requests.append((prompt, list(references)))
+            self.wake.set()
+            self.log(f"Received during the run: {prompt}")
+        else:
+            self.queued.append((prompt, list(references)))
+            self.log(f"Queued for the next run: {prompt}")
+        return True
+
+    async def _take_request(self, prompt: str, references: list,
+                            by_part: dict[str, WorkerState], deliver, add) -> None:
+        try:
+            self.references += references
+            text = await self.review_gate(prompt)
+            if text is None:
+                self.log(f"Not modelled: stopped at the design review: {prompt}")
+                return
+            # the planner always decides: a picked feature may only say where a new part goes
+            picked = sorted({r.part for r in references} & set(by_part))
+            geometry = self.references_text()
+            planner_follow_ups = list(self.follow_ups)
+            summary, tasks = await self.plan(text, running=by_part)
+            self.follow_ups = planner_follow_ups + self.follow_ups
+            new, told = [], []
+            for t in tasks:
+                if t.part in by_part:
+                    told.append(t.part)
+                else:
+                    t.instructions += f"\n\nThe user's request: {text}\n{geometry}"
+                    new.append(t)
+            if not tasks:
+                told = picked
+            if not told and not new:
+                self.log(f"Nothing to do for: {prompt} ({summary})", level="warning")
+                return
+            for part in dict.fromkeys(told):
+                deliver(by_part[part], text)
+            add(new)
+        except Exception as e:  # a bad request must not kill the run
+            log.exception("request during run failed")
+            self.log(f"could not apply '{prompt}': {type(e).__name__}: {e}", level="error")
+
+    async def _execute(self, states: list[WorkerState]) -> None:
+        """Run the workers, and any the user's later requests add or wake, until all are done."""
+        by_part = {s.task.part: s for s in states}
+        done_evt = {p: asyncio.Event() for p in by_part}
+        running: set[asyncio.Task] = set()
+        slots = asyncio.Semaphore(max(1, self.settings.max_parallel_agents))
+
+        async def scheduled(s: WorkerState, follow_up: str | None, previous) -> None:
+            s.handle = asyncio.current_task()
+            try:
+                if s.task.after:
+                    s.step = f"Waiting for {s.task.after} to finish first"
+                    self.agent_update(s)
+                    await done_evt[s.task.after].wait()
+                    if not by_part[s.task.after].passed:
+                        s.status, s.step = AgentStatus.failed, f"Skipped: {s.task.after} failed"
+                        self.agent_update(s)
+                        return
+                async with slots:
+                    await self.run_worker(
+                        s, [o.task for o in states if o is not s], follow_up=follow_up)
+            except asyncio.CancelledError:
+                if not s.stop_requested:
+                    raise  # the whole run was cancelled
+                s.passed = False
+                if s.task.part in self.baseline_good:
+                    self.last_good[s.task.part] = self.baseline_good[s.task.part]
+                else:
+                    self.last_good.pop(s.task.part, None)
+                s.status, s.step = AgentStatus.cancelled, "Stopped by you — changes discarded"
+                self.agent_update(s)
+                self.log(f"{s.task.agent_id} stopped by the human", s.task.agent_id, "warning")
+            finally:
+                if previous and not s.passed:  # a failed rework keeps the earlier good result
+                    source, build = previous
+                    (self.ws / "parts" / f"{s.task.part}.py").write_text(source, encoding="utf-8")
+                    self.last_good[s.task.part] = build
+                    s.passed = True
+                    s.status, s.step = AgentStatus.merged, "Rework failed — kept the earlier result"
+                    self.agent_update(s)
+                done_evt[s.task.part].set()
+
+        def start(s: WorkerState, follow_up: str | None = None, previous=None) -> None:
+            running.add(asyncio.create_task(scheduled(s, follow_up, previous)))
+
+        def deliver(s: WorkerState, text: str) -> None:
+            t = s.task
+            if refs := self.references_text(t.part):
+                text = f"{text}\n\n{refs}"
+            if s.status in self.ACTIVE:
+                self.human_message(t.agent_id, text)
+                return
+            previous = None
+            if s.passed:
+                source = (self.ws / "parts" / f"{t.part}.py").read_text(encoding="utf-8")
+                previous = (source, self.last_good[t.part])
+            follow_up = None
+            if s.response_id:
+                follow_up = (f"Follow-up from the human supervisor: {text}\nOther agents may have "
+                             f"changed the design since. Re-read parts/{t.part}.py, make the "
+                             "change and run build_and_check.")
+            else:
+                t.instructions += f"\n\nThe human supervisor added: {text}"
+            t.after = None
+            s.passed = s.last_failed = s.stop_requested = False
+            s.handle = None
+            s.status, s.step = AgentStatus.planning, f"Reworking: {text[:80]}"
+            done_evt[t.part] = asyncio.Event()
+            self.emit(AgentMessage, agent_id=t.agent_id, part=t.part, action="continue",
+                      text=text, version_id=s.head_vid)
+            self.agent_update(s)
+            start(s, follow_up, previous)
+
+        def add(tasks: list[Task]) -> None:
+            new = []
+            for t in tasks:
+                base, n = t.agent_id, 2
+                while t.agent_id in self.workers:
+                    t.agent_id, n = f"{base}_{n}", n + 1
+                t.color = PALETTE[len(states) % len(PALETTE)]
+                self.prepare_spec(t)
+                s = WorkerState(t)
+                states.append(s)
+                new.append(s)
+                self.workers[t.agent_id] = by_part[t.part] = s
+                done_evt[t.part] = asyncio.Event()
+                self.log(f"Added {t.agent_id}→{t.part} ({t.action}) to this run")
+            for s in new:
+                self.agent_update(s)
+                start(s)
+
+        for s in states:
+            start(s)
+        intake: asyncio.Task | None = None
+        try:
+            while True:
+                if intake is None and self.requests:
+                    prompt, references = self.requests.pop(0)
+                    intake = asyncio.create_task(
+                        self._take_request(prompt, references, by_part, deliver, add))
+                    running.add(intake)
+                if not running:
+                    break
+                self.wake.clear()
+                waker = asyncio.create_task(self.wake.wait())
+                try:
+                    done, _ = await asyncio.wait({*running, waker},
+                                                 return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    waker.cancel()
+                for task in done - {waker}:
+                    running.discard(task)
+                    if task is intake:
+                        intake = None
+                    task.result()
+        finally:
+            if running:  # cancelled or crashed: take the workers down with the run
+                for task in running:
+                    task.cancel()
+                await asyncio.gather(*running, return_exceptions=True)
+        self.accepting = "closed"
 
     async def _run(self, prompt: str) -> None:
         if not self.last_good:
@@ -1029,35 +1226,6 @@ class Orchestrator:
         self.baseline_good = dict(self.last_good)
         states = [WorkerState(t) for t in tasks]
         self.workers = {s.task.agent_id: s for s in states}
-        done_evt = {s.task.part: asyncio.Event() for s in states}
-        by_part = {s.task.part: s for s in states}
-
-        async def scheduled(s: WorkerState) -> None:
-            s.handle = asyncio.current_task()
-            try:
-                if s.task.after:
-                    s.step = f"Waiting for {s.task.after} to finish first"
-                    self.agent_update(s)
-                    await done_evt[s.task.after].wait()
-                    if not by_part[s.task.after].passed:
-                        s.status, s.step = AgentStatus.failed, f"Skipped: {s.task.after} failed"
-                        self.agent_update(s)
-                        return
-                await self.run_worker(s, [o.task for o in states if o is not s])
-            except asyncio.CancelledError:
-                if not s.stop_requested:
-                    raise  # the whole run was cancelled
-                s.passed = False
-                if s.task.part in self.baseline_good:
-                    self.last_good[s.task.part] = self.baseline_good[s.task.part]
-                else:
-                    self.last_good.pop(s.task.part, None)
-                s.status, s.step = AgentStatus.cancelled, "Stopped by you — changes discarded"
-                self.agent_update(s)
-                self.log(f"{s.task.agent_id} stopped by the human", s.task.agent_id, "warning")
-            finally:
-                done_evt[s.task.part].set()
-
-        await asyncio.gather(*(scheduled(s) for s in states))
+        await self._execute(states)
 
         await self._finalize(states, contacts_before, prompt)

@@ -142,7 +142,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             run_id = runs.start(mode, req.prompt, req.references)
         except RunBusyError as e:
-            raise HTTPException(409, str(e)) from e
+            # a real run takes further requests itself and answers with its own run id
+            run_id = runs.active_run_id
+            if mode is not RunMode.real or orch is None \
+                    or not orch.submit(run_id, req.prompt, req.references):
+                raise HTTPException(409, str(e)) from e
         except ModeNotAvailableError as e:
             raise HTTPException(501, str(e)) from e
         return CreateRunResponse(run_id=run_id, mode=mode)
@@ -281,6 +285,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             agent_id, text = orch.pending.pop(0)
             orch.log(f"starting queued follow-up for {agent_id}: {text}")
             _start_follow_up(agent_id, text)
+        elif orch is not None and orch.queued and runs.active_run_id is None:
+            prompt, references = orch.queued.pop(0)
+            orch.log(f"starting queued request: {prompt}")
+            runs.start(RunMode.real, prompt, references)
 
     runs.on_idle = _drain_follow_ups
 
