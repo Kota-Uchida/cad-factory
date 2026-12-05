@@ -68,6 +68,13 @@
     #chat .hd { padding:7px 10px; border-bottom:1px solid #3f3f46; font-size:12px; }
     #chat .hd b { font-family: ui-monospace, monospace; color:#fdba74; }
     #chat .hd .lab { color:#d6d3d1; margin-top:2px; }
+    #chat .item { display:flex; gap:6px; align-items:flex-start; margin:3px 0; }
+    #chat .num { flex:none; width:18px; height:18px; border-radius:9px; background:#ea580c; color:#fff;
+                 font:600 11px/18px system-ui; text-align:center; }
+    #chat .item .x { cursor:pointer; color:#a8a29e; margin-left:auto; }
+    .pinnum { position:absolute; z-index:14; pointer-events:none; width:18px; height:18px; border-radius:9px;
+              background:#ea580c; color:#fff; font:600 11px/18px system-ui; text-align:center;
+              transform:translate(-50%, -150%); box-shadow:0 1px 4px rgba(0,0,0,.6); }
     #chat textarea { width:100%; height:62px; border:0; border-radius:0 0 10px 10px; background:transparent; outline:none; }
     #chat .ft { display:flex; justify-content:space-between; align-items:center; padding:0 10px 8px; font-size:11px; color:#a8a29e; }
     #chat:before { content:''; position:absolute; left:-7px; top:14px; border:7px solid transparent; border-left:0; border-right-color:#ea580c; }
@@ -109,9 +116,9 @@
     <div id="agents"></div>
   </aside>
   <main><div id="gate" class="muted">gate: –</div>
-    <div id="chat"><div class="hd"><b id="chat-title"></b><div class="lab" id="chat-label"></div></div>
+    <div id="chat"><div class="hd" id="chat-items"></div>
       <textarea id="chat-text" placeholder="What should change here?  (Enter = run, Shift+Enter = newline, Esc = close)"></textarea>
-      <div class="ft"><span>the request is about this place</span><button id="chat-send">Run ↵</button></div></div>
+      <div class="ft"><span id="chat-hint">Ctrl+click / C on more spots to add them</span><button id="chat-send">Run ↵</button></div></div>
     <div id="code"><div class="hd"><b id="code-title">code</b>
       <span><button class="ghost" id="code-mode">diff</button> <button class="ghost" id="code-close">×</button></span></div>
       <pre id="code-body"></pre></div></main>
@@ -413,45 +420,82 @@ function renderRefs() {
 }
 
 // ---------------------------------------------------------------- anchored chat (C or Ctrl+click)
-let chat = null;                               // {ref, pin: Object3D, point: Vector3}
+// One chat box, any number of picked features: [{ref, pin, point, badge}]
+let chat = null;
 const pinMat = new THREE.MeshBasicMaterial({ color: 0xea580c, depthTest: false });
-async function openChatAt(h) {
+const NUM = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨'];
+async function fetchRef(h) {
   const r = await fetch('/api/pick', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ part: h.part, point: h.point.toArray(), normal: null }) });
-  if (!r.ok) { logLine(`pick failed: ${(await r.json()).detail}`, 'error'); return; }
-  const ref = await r.json();
-  closeChat();
+  if (!r.ok) { logLine(`pick failed: ${(await r.json()).detail}`, 'error'); return null; }
+  return r.json();
+}
+async function openChatAt(h) {
+  const ref = await fetchRef(h); if (!ref) return;
+  if (!chat) { chat = { items: [] }; clearPickHighlight(); }
+  if (chat.items.some((it) => it.ref.ref_id === ref.ref_id)) return;   // already selected
   const pin = new THREE.Mesh(new THREE.SphereGeometry(2.2, 16, 10), pinMat);
   pin.position.copy(h.point); pin.renderOrder = 13; overlay.add(pin);
-  chat = { ref, pin, point: h.point.clone() };
-  await showPickHighlight(ref);
-  document.getElementById('chat-title').textContent = ref.title;
-  document.getElementById('chat-label').textContent = ref.label;
+  const badge = document.createElement('div'); badge.className = 'pinnum'; main.appendChild(badge);
+  chat.items.push({ ref, pin, point: h.point.clone(), badge });
+  await addHighlight(ref);
+  renderChat();
   const box = document.getElementById('chat'); box.style.display = 'block';
-  placeChat(); const ta = document.getElementById('chat-text'); ta.value = ''; ta.focus();
+  placeChat(); document.getElementById('chat-text').focus();
+}
+async function addHighlight(ref) {
+  if (!ref.highlight_url) return;
+  const s = await load(ref.highlight_url);
+  s.traverse((o) => { if (o.isMesh) { o.material = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: .9, depthTest: false, side: THREE.DoubleSide }); o.renderOrder = 12; } });
+  s.userData.ref = ref.ref_id; pickRoot.add(s);
+}
+function renderChat() {
+  if (!chat) return;
+  chat.items.forEach((it, i) => (it.badge.textContent = i + 1));
+  const el = document.getElementById('chat-items');
+  el.innerHTML = chat.items.map((it, i) => `<div class="item"><span class="num">${i + 1}</span>
+    <div><b>${esc(it.ref.title)}</b><div class="lab">${esc(it.ref.label)}</div></div>
+    <span class="x" data-i="${i}" title="remove">×</span></div>`).join('');
+  el.querySelectorAll('.x').forEach((x) => (x.onclick = () => removeItem(+x.dataset.i)));
+  document.getElementById('chat-text').placeholder = chat.items.length > 1
+    ? `What should change at these ${chat.items.length} places?  (Enter = run)`
+    : 'What should change here?  (Enter = run, Shift+Enter = newline, Esc = close)';
+}
+function removeItem(i) {
+  const it = chat.items[i]; overlay.remove(it.pin); it.badge.remove();
+  for (const o of [...pickRoot.children]) if (o.userData.ref === it.ref.ref_id) pickRoot.remove(o);
+  chat.items.splice(i, 1);
+  if (!chat.items.length) closeChat(); else renderChat();
 }
 function closeChat() {
-  if (!chat) return; overlay.remove(chat.pin); chat = null;
-  document.getElementById('chat').style.display = 'none';
-  if (!pickMode) clearPickHighlight();
-}
-function placeChat() {                         // keep the box next to its 3D point
   if (!chat) return;
-  const v = chat.point.clone().project(camera); const box = document.getElementById('chat');
-  const w = main.clientWidth, hgt = main.clientHeight;
-  const x = (v.x + 1) / 2 * w, y = (1 - v.y) / 2 * hgt;
-  const behind = v.z > 1;
-  box.style.visibility = behind ? 'hidden' : 'visible';
-  box.style.left = Math.min(x + 16, w - 330) + 'px'; box.style.top = Math.max(8, Math.min(y - 20, hgt - 150)) + 'px';
+  for (const it of chat.items) { overlay.remove(it.pin); it.badge.remove(); }
+  chat = null; document.getElementById('chat').style.display = 'none';
+  clearPickHighlight();
+}
+function screenOf(p) {
+  const v = p.clone().project(camera);
+  return { x: (v.x + 1) / 2 * main.clientWidth, y: (1 - v.y) / 2 * main.clientHeight, behind: v.z > 1 };
+}
+function placeChat() {                         // box next to the first pin; badges on every pin
+  if (!chat) return;
+  for (const it of chat.items) { const s = screenOf(it.point);
+    it.badge.style.display = s.behind ? 'none' : 'block'; it.badge.style.left = s.x + 'px'; it.badge.style.top = s.y + 'px'; }
+  const s = screenOf(chat.items[0].point); const box = document.getElementById('chat');
+  box.style.visibility = s.behind ? 'hidden' : 'visible';
+  box.style.left = Math.min(s.x + 16, main.clientWidth - 330) + 'px';
+  box.style.top = Math.max(8, Math.min(s.y - 20, main.clientHeight - 60 - box.offsetHeight)) + 'px';
 }
 async function sendChat() {
   if (!chat) return; const text = document.getElementById('chat-text').value.trim(); if (!text) return;
-  const ref = chat.ref;
-  const prompt = `[${ref.ref_id} ${ref.title}] ${text}`;
+  const refsSent = chat.items.map((it) => it.ref);
+  const tags = refsSent.map((r, i) => `${refsSent.length > 1 ? (i + 1) + '=' : ''}[${r.ref_id} ${r.title}]`).join(' ');
+  const prompt = `${tags} ${text}`;
   document.getElementById('prompt').value = prompt;   // visible record of what was asked
+  document.getElementById('chat-text').value = '';
   closeChat();
   const r = await fetch('/api/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt, mode: document.getElementById('mode').value, references: [ref] }) });
+    body: JSON.stringify({ prompt, mode: document.getElementById('mode').value, references: refsSent }) });
   const body = await r.json();
   if (!r.ok) logLine(`error ${r.status}: ${body.detail}`, 'error');
   else { document.getElementById('go').disabled = true; logLine(`💬 ${prompt}`); }
@@ -460,7 +504,7 @@ document.getElementById('chat-send').onclick = sendChat;
 document.getElementById('chat-text').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
   if (e.key === 'Escape') { e.preventDefault(); closeChat(); }
-  e.stopPropagation();                          // typing 'c' here must not reopen the box
+  e.stopPropagation();                          // typing 'c' here must not add a pin
 });
 let lastHit = null;
 addEventListener('keydown', (e) => {
