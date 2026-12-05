@@ -522,14 +522,27 @@ function renderGraph() {
   // lane lines
   for (const lane of m.lanes) {
     const rs = m.rows.filter((r) => r.lane === lane.x && !r.abandoned); if (!rs.length) continue;
-    const y0 = lane.x === 0 ? Y(rs[0]) : Y(m.first.get(lane.id) || rs[0]); const y1 = Y(rs[rs.length - 1]);
+    const y0 = Y(lane.x === 0 ? rs[0] : (m.first.get(lane.id) || rs[0])); const y1 = Y(rs[rs.length - 1]);
     svg += `<line x1="${GX + lane.x * LANE}" y1="${y0}" x2="${GX + lane.x * LANE}" y2="${y1}" stroke="${lane.color}" stroke-width="2.5" opacity=".75"/>`;
   }
+  // git-graph style: change lanes with a short curve inside ONE row, then run straight.
+  // fork / after / undo branch: curve right below the parent, then vertical down to the child.
+  // merge: vertical down the agent lane, then curve into the target in the row above it.
+  const edgePath = (e) => {
+    const x1 = X(e.from), y1 = Y(e.from), x2 = X(e.to), y2 = Y(e.to);
+    if (x1 === x2) return `M${x1} ${y1} L${x2} ${y2}`;
+    const k = ROW * 0.55;  // control-point reach: a smooth, symmetric S within one row
+    if (e.kind === 'merge') {
+      const yb = Math.max(y1, y2 - ROW);
+      return `M${x1} ${y1} L${x1} ${yb} C ${x1} ${yb + k}, ${x2} ${y2 - k}, ${x2} ${y2}`;
+    }
+    const ya = Math.min(y2, y1 + ROW);
+    return `M${x1} ${y1} C ${x1} ${y1 + k}, ${x2} ${ya - k}, ${x2} ${ya} L${x2} ${y2}`;
+  };
   for (const e of m.edges) {
-    const x1 = X(e.from), y1 = Y(e.from), x2 = X(e.to), y2 = Y(e.to); const my = (y1 + y2) / 2;
     const c = e.kind === 'merge' ? color(e.from.lane) : e.kind === 'abandoned' ? '#6b7280' : e.kind === 'after' ? '#e5e7eb' : color(e.to.lane);
     const dash = e.kind === 'after' ? ' stroke-dasharray="4 3"' : e.kind === 'abandoned' ? ' stroke-dasharray="2 3"' : '';
-    svg += `<path d="M${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}" fill="none" stroke="${c}" stroke-width="2"${dash} opacity=".85"/>`;
+    svg += `<path d="${edgePath(e)}" fill="none" stroke="${c}" stroke-width="2"${dash} stroke-linecap="round" opacity=".9"/>`;
   }
   for (const r of m.rows) {
     const x = X(r), y = Y(r), c = r.abandoned ? '#6b7280' : color(r.lane);
