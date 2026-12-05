@@ -213,7 +213,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     first_ts = first_ts or ev.get("ts")
                     if ev.get("type") == "run.started":
                         started, prompt, mode = ev["ts"], ev["prompt"], ev["mode"]
-                        agents = ev["agents"]
+                        agents = list(ev["agents"])
+                    elif ev.get("type") == "agent.update" \
+                            and ev["agent_id"] not in {a["agent_id"] for a in agents}:
+                        # added during the run: not listed in run.started
+                        agents.append({"agent_id": ev["agent_id"], "part": ev["part"],
+                                       "color": ev["color"], "task": "added during the run",
+                                       "after": None})
                     elif ev.get("type") == "run.finished":
                         outcome, summary = ev["outcome"], ev["summary"]
             if prompt is None:  # stopped before planning (e.g. at the design review)
