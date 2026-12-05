@@ -18,6 +18,7 @@ dependencies = [
     "gitpython>=3.1",
     "claude-agent-sdk",
     "google-genai",
+    "openai>=3.65.0",
 ]
 
 [project.optional-dependencies]

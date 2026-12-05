@@ -37,7 +37,7 @@ class RunManager:
         if self._task is not None and not self._task.done():
             raise RunBusyError(f"run {self.active_run_id} is still active")
         if mode is RunMode.real and self.real_runner is None:
-            raise ModeNotAvailableError("real mode needs ANTHROPIC_API_KEY; use mode 'mock'")
+            raise ModeNotAvailableError("real mode needs an LLM API key; use mode 'mock'")
         run_id = f"r_{secrets.token_hex(3)}"
         self.active_run_id = run_id
         coro = self.real_runner(run_id, prompt) if mode is RunMode.real else \

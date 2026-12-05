@@ -14,7 +14,7 @@ from app.replay import load_fixture
 @pytest.fixture
 def client():
     app = create_app(Settings(mock_llm=True, mock_intent=True, mock_speed=1000.0,
-                              _env_file=None))
+                              _env_file=None, openai_api_key="", anthropic_api_key=""))
     with TestClient(app) as c:
         yield c
 
@@ -68,7 +68,7 @@ def test_mock_run_streams_full_storyline(client):
 
 
 def test_second_run_while_busy_is_409_and_cancel_works():
-    app = create_app(Settings(mock_speed=0.01, _env_file=None))  # slow: stays active
+    app = create_app(Settings(mock_speed=0.01, _env_file=None, openai_api_key="", anthropic_api_key=""))  # slow: stays active
     with TestClient(app) as c, c.websocket_connect("/ws/events") as ws:
         run_id = c.post("/api/runs", json={"prompt": "demo"}).json()["run_id"]
         assert c.post("/api/runs", json={"prompt": "again"}).status_code == 409

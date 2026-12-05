@@ -49,7 +49,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     bus = EventBus()
     fixture = load_fixture(FIXTURE_FILE)
     orch = None
-    if settings.anthropic_api_key:  # real agents available (per-request mode or default)
+    has_llm = settings.openai_api_key if settings.llm_provider == "openai" \
+        else settings.anthropic_api_key
+    if has_llm:  # real agents available (per-request mode or default)
         from .agents.orchestrator import Orchestrator
         from .vcs.design_repo import DesignRepo
 

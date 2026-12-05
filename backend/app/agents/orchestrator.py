@@ -70,6 +70,16 @@ WORKER_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep"]
 CAD_TOOLS = ["report_progress", "list_parts", "read_spec", "search_spec", "build_and_check"]
 
 
+async def _aiter(source):
+    """Iterate an async iterator, or nothing for a plain list (OpenAI path already ran)."""
+    if isinstance(source, list):
+        for item in source:
+            yield item
+    else:
+        async for item in source:
+            yield item
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
 
@@ -194,20 +204,29 @@ class Orchestrator:
 
     # ------------------------------------------------------------------ planning
 
+    @property
+    def provider(self) -> str:
+        return self.settings.llm_provider
+
     async def plan(self, prompt: str) -> tuple[str, list[Task]]:
-        opts = ClaudeAgentOptions(
-            model=self.settings.claude_orchestrator_model, system_prompt=PLANNER_SYSTEM,
-            tools=[], setting_sources=[], max_turns=4, env=self._sdk_env(),
-            output_format={"type": "json_schema", "schema": PLANNER_SCHEMA},
-        )
         user = f"Current assembly:\n{self.assembly_summary()}\n\nUser request:\n{prompt}"
         data = None
-        async for m in query(prompt=user, options=opts):
-            if isinstance(m, ResultMessage):
-                data = m.structured_output
-                if data is None and m.result:
-                    text = m.result.strip().removeprefix("```json").removesuffix("```")
-                    data = json.loads(text)
+        if self.provider == "openai":
+            from .openai_agent import plan_openai
+
+            data = await plan_openai(self, user)
+        else:
+            opts = ClaudeAgentOptions(
+                model=self.settings.claude_orchestrator_model, system_prompt=PLANNER_SYSTEM,
+                tools=[], setting_sources=[], max_turns=4, env=self._sdk_env(),
+                output_format={"type": "json_schema", "schema": PLANNER_SCHEMA},
+            )
+            async for m in query(prompt=user, options=opts):
+                if isinstance(m, ResultMessage):
+                    data = m.structured_output
+                    if data is None and m.result:
+                        text = m.result.strip().removeprefix("```json").removesuffix("```")
+                        data = json.loads(text)
         if not data:
             raise RuntimeError("planner returned no plan")
         existing = set(self.last_good)
@@ -255,14 +274,7 @@ class Orchestrator:
                       "required": ["text", "state"]}}},
                "required": ["step"]})
         async def report_progress(args):
-            st.step = str(args.get("step", ""))[:200]
-            if args.get("plan"):
-                st.plan = [PlanItem(text=str(p["text"])[:120], state=PlanItemState(p["state"]))
-                           for p in args["plan"] if p.get("state") in PlanItemState.__members__]
-            if st.status == AgentStatus.planning and st.checks:
-                st.status = AgentStatus.modelling
-            self.agent_update(st)
-            return {"content": [{"type": "text", "text": "ok"}]}
+            return {"content": [{"type": "text", "text": self.report_progress(st, args)}]}
 
         @tool("list_parts", "All parts with owner, bbox, material; interfaces; keep-outs.", {})
         async def list_parts(args):
@@ -290,6 +302,16 @@ class Orchestrator:
 
         return create_sdk_mcp_server("cad", tools=[report_progress, list_parts, read_spec,
                                                    search_spec, build_and_check])
+
+    def report_progress(self, st: WorkerState, args: dict) -> str:
+        st.step = str(args.get("step", ""))[:200]
+        if args.get("plan"):
+            st.plan = [PlanItem(text=str(p["text"])[:120], state=PlanItemState(p["state"]))
+                       for p in args["plan"] if p.get("state") in PlanItemState.__members__]
+        if st.status == AgentStatus.planning and st.checks:
+            st.status = AgentStatus.modelling
+        self.agent_update(st)
+        return "ok"
 
     async def check(self, st: WorkerState) -> str:
         t = st.task
@@ -383,7 +405,14 @@ class Orchestrator:
         )
         self.agent_update(st)
         try:
-            async for m in query(prompt=self.task_prompt(t, others), options=opts):
+            if self.provider == "openai":
+                from .openai_agent import run_openai_worker
+
+                await run_openai_worker(self, st, self.task_prompt(t, others))
+                messages = []
+            else:
+                messages = query(prompt=self.task_prompt(t, others), options=opts)
+            async for m in _aiter(messages):
                 if isinstance(m, AssistantMessage):
                     for blk in m.content:
                         if isinstance(blk, ToolUseBlock):
