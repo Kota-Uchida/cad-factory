@@ -216,11 +216,16 @@ def _keepouts(geoms: dict[str, PartGeometry], spec: dict) -> list[Conflict]:
     return out
 
 
-def _tool_access(geoms: dict[str, PartGeometry]) -> list[Conflict]:
+def _tool_access(geoms: dict[str, PartGeometry], removable: frozenset[str] = frozenset()
+                 ) -> list[Conflict]:
+    """Removable parts (covers, lids: ``"removable": True`` in build()) are lifted off for
+    assembly and service, so they never block another part's screws."""
     out = []
     for owner, g in sorted(geoms.items()):
         for i, clearance in enumerate(g.tool_clearances):
             for blocker, h in sorted(geoms.items()):
+                if blocker in removable and blocker != owner:
+                    continue
                 common, vol = _intersection(
                     h.solid, clearance, ("tool", owner, g.key, i, blocker, h.key))
                 if common is None:
@@ -296,6 +301,36 @@ def _candidate_pairs(geoms: dict[str, PartGeometry], use_runout: bool) -> tuple[
     return pairs, "occt"
 
 
+CONTACT_TOL_MM = 0.05
+
+
+_CONTACT_CACHE: dict[tuple[str, str], bool] = {}
+
+
+def contact_pairs(geoms: dict[str, PartGeometry], tol_mm: float = CONTACT_TOL_MM,
+                  only: set[str] | None = None) -> set[tuple[str, str]]:
+    """Pairs of parts whose solids touch (gap <= tol): the 'mates with' graph used to find
+    which parts must follow when one changes (e.g. a lid resting on a box). ``only`` limits
+    the search to those parts (template parts never change, so they are skipped). Results are
+    cached per pair of build keys, so repeated calls are cheap."""
+    names = sorted(p for p in geoms if only is None or p in only)
+    out = set()
+    for a, b in itertools.combinations(names, 2):
+        ga, gb = geoms[a], geoms[b]
+        key = (ga.key or a, gb.key or b)
+        if key not in _CONTACT_CACHE:
+            touching = False
+            if _bboxes_overlap(ga.solid, gb.solid, margin=tol_mm):
+                try:
+                    touching = ga.solid.distance_to(gb.solid) <= tol_mm
+                except Exception:  # noqa: BLE001 — a failed distance query = unknown
+                    touching = False
+            _CONTACT_CACHE[key] = touching
+        if _CONTACT_CACHE[key]:
+            out.add((a, b))
+    return out
+
+
 def neighbour_pairs(geoms: dict[str, PartGeometry], margin_mm: float) -> list[
         tuple[str, str, float]]:
     """Ghost-first proximity (DESIGN §5.2.3): pairs whose ghosts (or solids, if no ghost)
@@ -333,7 +368,8 @@ def verify(
     pairs, engine = _candidate_pairs(geoms, use_runout)
     conflicts += _clashes(pairs, geoms, spec, priority or [], out_dir, asset_url)
     conflicts += _keepouts(geoms, spec)
-    conflicts += _tool_access(geoms)
+    removable = frozenset(p for p, b in builds.items() if b.ok and b.meta.get("removable"))
+    conflicts += _tool_access(geoms, removable)
     conflicts += _contracts(geoms, spec)
     neighbours = neighbour_pairs(geoms, neighbour_margin_mm) if neighbour_margin_mm else []
 

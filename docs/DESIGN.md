@@ -44,6 +44,7 @@ supervision so the design never collapses."**
 | CAD tooling | Parts are built by our own subprocess harness (`app/cad/runner.py` + `child.py`); **agentcad** is used for headless render (and later inspect/measure) | `agentcad run` expects its own project layout and `show_object()`, while our part contract is `build(spec) -> dict` with ghost/keepouts/clearances; a 100-line harness gives timeouts, verbatim errors and a content-addressed cache. Decided in M1 (2026-12-05). |
 | Geometry gate | **OCCT boolean checks** (baseline, always on) + **runout** (optional, `RUNOUT_ENABLED`) | OCCT works on exact B-rep solids, needs no GPU and keeps tests deterministic. runout (Warp GPU, CPU fallback) adds fast clearance/overlap on meshes and clash STL export; verified in WSL on 2026-12-05 (see §12.2). Tests never depend on runout. |
 | Agent runtime | **Claude Agent SDK (Python)** for orchestrator and workers | Native tools, hooks, sub-processes; lets us enforce guardrails with PreToolUse hooks (the same mechanism gstack's guard uses). |
+| LLM provider (2026-12-05) | **OpenAI GPT by default** (`gpt-6.2-sol`, Responses API function calling, own tool loop in `app/agents/openai_agent.py`); Claude Agent SDK kept as `LLM_PROVIDER=anthropic` fallback; GPT vision replaces Gemini for sketches | User's credit; one provider for text, code and vision. Both paths share the same tools, guard, gate and events. |
 | Shared memory | **Markdown notes in `workspace/spec/`** (YAML frontmatter + `[[wikilinks]]`) as the source of truth, written only by our Python `SpecStore`; workers read them through plain `read_spec` / `search_spec` tools | Files stay authoritative and diffable in Git. gbrain (indexing + MCP search) was considered and **deferred** for time; the note format stays gbrain-compatible so it can be added later. |
 | Dev workflow | GitHub PRs between the backend and frontend owners; Claude Code `/code-review` before merge. gstack is **not installed**; its guard idea is re-implemented as the per-worker write guard (§5.1) | Saves setup time; the guard is product functionality and is ours anyway. |
 | Models | **Claude** (default: Opus 5.5 for orchestrator/negotiation, Sonnet 5.5 for workers) and **Gemini** (current Pro model) for vision tasks; both IDs in config | Claude: long agentic coding + tool use. Gemini: sketch/image spatial reasoning, PDF drawings. |
@@ -204,6 +205,33 @@ actually meet:
   agents never work from a stale picture.
 
 ---
+
+### 5.4 Design intent: product brief and design review (decided 2026-12-05)
+The geometry gate can only check rules; it cannot tell whether a change *makes sense for the
+product* (an open vent is good for cooling but wrong for a robot driven in the rain). So the
+user and the AI first agree on the **product brief** — `spec/brief.md`: use case,
+environment, users, manufacturing, priorities and numbered, checkable **design principles**
+(P1, P2, …). It is the shared consensus every change is judged against.
+
+- **Onboarding:** real-mode runs are refused until a brief exists. The AI interviews the user
+  (≤ 3 questions per turn, with defaults), drafts the brief, and the user confirms it
+  (`POST /api/brief/chat`, `/api/brief/confirm`). Editing later uses the same chat; the draft
+  lists its changes. Each confirmation is a commit (`brief rev N`). The brief carries no
+  geometry, so it never invalidates the build cache.
+- **Design review — the user is in charge** (revised 2026-12-05 after user feedback that it
+  was too strict): each principle has a severity, `critical` (hard requirement, e.g. rain and
+  dust protection for outdoor use; usually 1–3) or `guideline`. Before planning (and before
+  follow-ups) the request is judged against the brief:
+  - `aligned` (the default) → proceed;
+  - `note` → proceed, with a non-blocking `review.noted` FYI (tension with a guideline, or a
+    critical one where the user explicitly acknowledged the trade-off, e.g. "I know it will
+    get wet, but for indoor testing…");
+  - `conflict` → only for a clear violation of a **critical** principle: the run pauses with
+    `review.required` (principle, physical consequence, alternatives that keep the user's
+    goal). The human picks an alternative, proceeds anyway (recorded and passed to the
+    agents), edits the brief, or cancels. A reviewer "conflict" naming only guidelines is
+    downgraded to a note by the orchestrator.
+- Planner and workers receive the brief in their prompts and follow its principles.
 
 ## 6. Verification gate
 

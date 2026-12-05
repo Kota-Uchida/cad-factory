@@ -16,12 +16,18 @@ FIXTURES_DIR = CONTRACT_DIR / "fixtures"
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=REPO_DIR / ".env", extra="ignore")
 
+    llm_provider: str = "openai"  # "openai" (default) or "anthropic"
+    openai_api_key: str = ""
+    openai_planner_model: str = "gpt-6.2-sol"
+    openai_worker_model: str = "gpt-6.2-sol"
+    openai_vision_model: str = "gpt-6.2-sol"
     anthropic_api_key: str = ""
     gemini_api_key: str = ""
     claude_orchestrator_model: str = "claude-opus-5-5"
     claude_worker_model: str = "claude-sonnet-5-5"
     gemini_model: str = ""
 
+    workspace_dir: str = ""  # design repo location; default <repo>/workspace (demo: workspace_demo)
     mock_llm: bool = True
     mock_intent: bool = True
     runout_enabled: bool = False

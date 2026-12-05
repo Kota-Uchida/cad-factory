@@ -169,6 +169,40 @@ emits the expected event sequence (test asserts it; it also validates against th
 contract). With real Claude, the prompt "add a LiDAR mount on the front deck holes and a
 battery box at the rear" produces two merged parts that pass the gate.
 
+### M2 + M3 status (demo scope, 2026-12-05)
+Decided with the user: no edge-case hardening, focus on the demo. **No per-agent worktrees**:
+agents share one design repo (`../workspace`, its own git repo) and the guard lets each write
+only `parts/<part>.py`; a part becomes "last good" only when its gate check passes, so a
+half-finished part never breaks others. Git gives checkpoints `cp/<n>` and revert.
+Real agents work end to end (`app/agents/orchestrator.py`): planner (orchestrator model,
+structured JSON) → spec notes for new parts → parallel workers (Agent SDK, tools
+`report_progress`, `list_parts`, `read_spec`, `search_spec`, `build_and_check`) → final gate
+→ checkpoint → `assembly.updated`. Verified: "add a LiDAR mount" (71 s, contract mismatch
+self-repaired) and "make it 20 mm taller + add a battery box" in parallel (77 s, 2 repairs).
+Try it: `MOCK_LLM=false uv run uvicorn app.main:app --port 8000`, open
+`http://localhost:8000/dev/live.html`, or `uv run python scripts/run_agents.py "<prompt>"`.
+Switched to GPT as default (2026-12-05): `gpt-6.2-sol` planned 3 agents for "LiDAR mount +
+battery box with lid", all merged in 96 s with two gate-driven repairs.
+Not done yet: scripted mock agents through the real gate (the fixture replay is the
+backup), negotiation rounds between two active agents, worker budget limits.
+
+### Design intent (2026-12-05)
+Product brief + design review are in (DESIGN §5.4). Verified: the onboarding chat asked 3
+targeted questions, then drafted 6 principles; "add four 6 mm ventilation holes on top of the
+battery_box_lid" was flagged as a conflict with "P3 Protect electronics from rain and dust",
+with two alternatives (sealed heat spreader, splash-protected side vents); choosing one ran
+that instead.
+
+### Trajectory graph (2026-12-05)
+Agent work is shown as a git-log-style graph (live page, bottom panel): main lane = plan,
+design review, final gate, checkpoint; one lane per agent; one node per saved code version
+with build / gate / step badges; undo forks (abandoned versions greyed), `after` edges,
+merges into the checkpoint. Click a node for its diff, narration, steps and checks, and
+"show in 3D" (time travel to that version's build). Data: contract 0.7.0 (`version_id` /
+`parent_id` on agent.code, `agent.build`, attribution on gate/tool/diff/message, run
+`base_commit` + agent `after`, checkpoint `merged`); every run is persisted to
+`workspace/build/_runs/<run>.jsonl` (`GET /api/history`, `/api/runs/{id}/events`).
+
 ## M4 — Viewer + monitoring UI (P0, FE)
 Developed against `contract/fixtures` from M0.5, then against the live backend.
 - Vite/R3F app: assembly GLB, orbit controls, Z-up, part picking.

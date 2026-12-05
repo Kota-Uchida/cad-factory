@@ -32,8 +32,11 @@ Two developers working in parallel: **BE** owns `backend/` and `workspace_templa
 - Deadline is under 24 h: scope is M0–M5 (M5 sketch annotation is a must-have), then M10.
   M6 only if ahead; M7–M9 are out.
 - Live demo runs real Claude workers; a one-click switch to the mock replay is the backup.
-- Models: Claude for the orchestrator and CAD-code workers; Gemini for sketch/image
-  interpretation (IntentSpec) and vision QA. Model IDs live in `.env` (see `.env.example`).
+- Models (changed 2026-12-05): **OpenAI GPT is the default** (`LLM_PROVIDER=openai`, default
+  model `gpt-6.2-sol`) for the planner, the CAD workers and sketch vision (replaces Gemini).
+  The Claude Agent SDK path stays as a fallback (`LLM_PROVIDER=anthropic`). Model IDs live in
+  `.env` (see `.env.example`). Shell env vars override `.env`: unset a stale exported
+  `OPENAI_API_KEY` when starting the backend.
 - Geometry gate: OCCT is the baseline and the only engine tests depend on. runout is an
   optional uv extra behind `RUNOUT_ENABLED` (runs on CPU without CUDA). Details and the WSL
   `LD_LIBRARY_PATH` fix are in DESIGN §12.2.
@@ -54,6 +57,9 @@ Two developers working in parallel: **BE** owns `backend/` and `workspace_templa
   Node names use `__` as separator; part IDs are snake_case without `__`.
 - With ROS sourced, `PYTHONPATH` and `LD_LIBRARY_PATH` point into `/opt/ros`; pytest is
   configured to ignore ROS plugins, and runout needs `/usr/lib/wsl/lib` prepended.
+- Design intent (DESIGN §5.4): a confirmed product brief (`spec/brief.md`) is required
+  before real agents run; every request passes a design review against it, and conflicts
+  pause the run for the human. Planner and workers get the brief in their prompts.
 - Node 22 is required for the frontend (Ubuntu's Node 18 is too old for Vite); use nvm.
 
 ## Reference projects (READMEs checked 2026-12-05)

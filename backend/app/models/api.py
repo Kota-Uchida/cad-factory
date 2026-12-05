@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field
 
-from .common import AssetUrl, Model, RequestModel
+from .common import AssetUrl, BBox, Model, RequestModel, Vec3
 from .events import GateReport, PartInfo, RunMode
 from .intent import AnnotationPayload, IntentSpec
 
@@ -17,6 +17,7 @@ class Health(Model):
     default_mode: RunMode = Field(description="Mode used when a run request omits it")
     mock_intent: bool
     runout_enabled: bool
+    llm_provider: str = Field("openai", description="openai | anthropic | mock (scripted demo)")
 
 
 class AssemblyState(Model):
@@ -27,10 +28,36 @@ class AssemblyState(Model):
     active_run_id: str | None = None
 
 
+class FeatureRef(Model):
+    """A feature of a part the user picked in pick mode (exact B-rep, design frame mm)."""
+
+    ref_id: str = Field(description="Short id; the prompt refers to it as [ref_id ...]")
+    part: str
+    name: str | None = Field(description="Named feature from the part's build(), if any")
+    title: str = Field(description="e.g. 'battery_box › hole'")
+    kind: str = Field(description="hole | boss | slot | face | fillet | chamfer | surface")
+    label: str = Field(description="Human-readable geometry, e.g. 'hole Ø3.4 mm, depth 4 mm'")
+    point: Vec3 = Field(description="Where the user clicked")
+    center: Vec3
+    axis: Vec3 | None = Field(description="Hole/slot axis or face normal")
+    dims: dict[str, Any] = Field(description="diameter/depth/length/width/radius/size/area…")
+    bbox: BBox
+    highlight_url: AssetUrl | None = Field(description="GLB, node <part>__pick")
+    face_count: int
+
+
+class PickRequest(RequestModel):
+    part: str
+    point: Vec3 = Field(description="Raycast hit, design frame mm")
+    normal: Vec3 | None = None
+
+
 class CreateRunRequest(RequestModel):
     prompt: str = Field(min_length=1)
     annotation: AnnotationPayload | None = None
     mode: RunMode | None = Field(None, description="Defaults to the server's default_mode")
+    references: list[FeatureRef] = Field(
+        default_factory=list, description="Features picked in pick mode, cited in the prompt")
 
 
 class CreateRunResponse(Model):
@@ -46,6 +73,116 @@ class IntentRequest(RequestModel):
 class IntentResponse(Model):
     intent: IntentSpec
     needs_clarification: bool
+
+
+class CheckpointInfo(Model):
+    tag: str = Field(description="cp/<n>; cp/0 is the template robot")
+    commit: str
+    summary: str
+
+
+class CheckpointList(Model):
+    checkpoints: list[CheckpointInfo]
+    head: str
+
+
+class ResetRequest(RequestModel):
+    checkpoint: str = Field("cp/0", description="Checkpoint tag to restore")
+
+
+class AgentMessageRequest(RequestModel):
+    text: str = Field(min_length=1, description="Instruction for the running agent")
+
+
+class AgentUndoRequest(RequestModel):
+    note: str = Field("", description="Optional reason, passed on to the agent")
+
+
+class AgentControlResponse(Model):
+    agent_id: str
+    action: Literal["message", "undo", "stop", "continue"]
+    detail: str
+    run_id: str | None = Field(None, description="Set when a follow-up run was started")
+
+
+class AgentSessionInfo(Model):
+    agent_id: str
+    part: str
+    color: str
+    last_task: str
+
+
+class AgentSessionList(Model):
+    agents: list[AgentSessionInfo]
+
+
+class ContinueRequest(RequestModel):
+    text: str = Field(min_length=1, description="Follow-up instruction for a finished agent")
+
+
+class BriefPrinciple(Model):
+    id: str = Field(description="P1, P2, ...")
+    title: str
+    rule: str = Field(description="Checkable design rule")
+    why: str
+    severity: Literal["critical", "guideline"] = Field(
+        "guideline", description="critical = the review may pause a run; guideline = FYI only")
+
+
+class BriefDoc(Model):
+    """The design intent agreed with the user (spec/brief.md)."""
+
+    product: str
+    use_case: str
+    environment: str
+    users: str
+    manufacturing: str
+    priorities: list[str]
+    principles: list[BriefPrinciple]
+    assumptions: list[str]
+
+
+class BriefState(Model):
+    exists: bool
+    rev: int
+    brief: BriefDoc | None = None
+
+
+class BriefChatRequest(RequestModel):
+    message: str = Field(min_length=1)
+    restart: bool = Field(False, description="Start a new chat (onboarding or a new edit)")
+
+
+class BriefChatResponse(Model):
+    reply: str
+    questions: list[str]
+    draft: BriefDoc | None = None
+    ready: bool = Field(description="The draft is complete enough to confirm")
+    changes: list[str] = Field(description="When editing: what the draft changes")
+
+
+class BriefConfirmRequest(RequestModel):
+    brief: BriefDoc
+    changes: list[str] = Field(default_factory=list)
+
+
+class ReviewDecisionRequest(RequestModel):
+    decision: Literal["alternative", "proceed", "cancel", "edit_brief"]
+    alternative: int | None = Field(None, description="Index into the review's alternatives")
+
+
+class RunSummary(Model):
+    run_id: str
+    started: str | None
+    prompt: str
+    mode: str | None
+    agents: list[dict[str, Any]]
+    outcome: str | None
+    summary: str | None
+
+
+class RunHistory(Model):
+    runs: list[RunSummary] = Field(description="Newest first")
 
 
 class ErrorResponse(Model):

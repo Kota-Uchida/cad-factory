@@ -22,7 +22,7 @@ import traceback
 from pathlib import Path
 
 REQUIRED_KEYS = {"solid"}
-OPTIONAL_KEYS = {"ghost", "keepouts", "tool_clearances", "features"}
+OPTIONAL_KEYS = {"ghost", "keepouts", "tool_clearances", "features", "removable"}
 
 
 def _fail(out_dir: Path, kind: str, message: str, tb: str = "") -> int:
@@ -93,8 +93,15 @@ def main(workspace: Path, part: str, out_dir: Path) -> int:
                      or project.get("default_material"))
     material = (project.get("materials") or {}).get(material_name) or {}
     materials = {f"{part}__solid": pbr_material(material_name, material)} if material else {}
-    export_glb({f"{part}__{name}": s for name, s in named.items()}, out_dir / "part.glb",
+    from app.cad.gltf import shape_to_mesh
+
+    meshes = {f"{part}__{name}": shape_to_mesh(s) for name, s in named.items()}  # once
+    export_glb(meshes, out_dir / "part.glb", materials=materials)
+    # single-node files for agent.update.assets (contract: one node per agent asset GLB)
+    export_glb({f"{part}__solid": meshes[f"{part}__solid"]}, out_dir / "solid.glb",
                materials=materials)
+    if f"{part}__ghost" in meshes:
+        export_glb({f"{part}__ghost": meshes[f"{part}__ghost"]}, out_dir / "ghost.glb")
 
     density = float(material.get("density_g_cm3") or project.get("density_g_cm3", 1.0))
     bb = solid.bounding_box()
@@ -106,6 +113,7 @@ def main(workspace: Path, part: str, out_dir: Path) -> int:
         "mass_g": volume * density / 1000.0,
         "material": material_name if material else None,
         "n_solids": len(solid.solids()),
+        "removable": bool(result.get("removable", False)),
         "files": sorted(f"{n}.brep" for n in named),
         "build_s": round(time.perf_counter() - t0, 3),
     }

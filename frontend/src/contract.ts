@@ -1,5 +1,5 @@
 /* Generated from contract/schema.json by backend/scripts/export_contract.py.
- * Contract version 0.1.0. Do not edit by hand. */
+ * Contract version 0.7.0. Do not edit by hand. */
 
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -15,6 +15,17 @@ export type Event =
   | SpecChanged
   | CheckpointCreated
   | IntentParsed
+  | AgentTool
+  | AgentThought
+  | AgentCode
+  | AgentDiff
+  | AgentBuild
+  | ProposalCreated
+  | AgentMessage
+  | ReviewRequired
+  | ReviewNoted
+  | ReviewResolved
+  | BriefUpdated
   | LogEvent;
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -74,6 +85,16 @@ export type Severity = "error" | "warning";
  */
 export type FeatureKind = "mount" | "vent_slots" | "hole" | "cover" | "boss" | "box" | "bracket" | "other";
 /**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ToolStatus".
+ */
+export type ToolStatus = "started" | "ok" | "error";
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "CodeStatus".
+ */
+export type CodeStatus = "typing" | "saved";
+/**
  * Mode used when a run request omits it
  */
 export type RunMode1 = "mock" | "real";
@@ -90,8 +111,23 @@ export interface CadFactoryContract {
   event: Event;
   health: Health;
   assembly_state: AssemblyState;
+  agent_message_request: AgentMessageRequest;
+  agent_undo_request: AgentUndoRequest;
+  agent_control_response: AgentControlResponse;
+  run_history: RunHistory;
+  brief_state: BriefState;
+  brief_chat_request: BriefChatRequest;
+  brief_chat_response: BriefChatResponse;
+  brief_confirm_request: BriefConfirmRequest;
+  review_decision_request: ReviewDecisionRequest;
+  agent_session_list: AgentSessionList;
+  continue_request: ContinueRequest;
+  checkpoint_list: CheckpointList;
+  reset_request: ResetRequest;
   create_run_request: CreateRunRequest;
   create_run_response: CreateRunResponse;
+  feature_ref: FeatureRef;
+  pick_request: PickRequest;
   intent_request: IntentRequest;
   intent_response: IntentResponse;
   intent_spec: IntentSpec;
@@ -113,6 +149,10 @@ export interface RunStarted {
   prompt: string;
   mode: RunMode;
   agents: AgentInfo[];
+  /**
+   * Design-repo commit the run forks from
+   */
+  base_commit: string | null;
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -126,6 +166,10 @@ export interface AgentInfo {
   part: string;
   color: string;
   task: string;
+  /**
+   * Part that must be finished first
+   */
+  after: string | null;
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -278,6 +322,14 @@ export interface GateReport {
   ts: string;
   run_id: string | null;
   type: "gate.report";
+  /**
+   * Agent whose check this is (None: final)
+   */
+  agent_id: string | null;
+  /**
+   * Code version that was checked
+   */
+  version_id: string | null;
   report_id: string;
   scope: GateScope;
   passed: boolean;
@@ -376,10 +428,26 @@ export interface CheckpointCreated {
   ts: string;
   run_id: string | null;
   type: "checkpoint.created";
+  /**
+   * Agent versions merged into this checkpoint
+   */
+  merged: MergedVersion[];
   checkpoint_id: string;
   commit: string;
   summary: string;
   thumbnail_url: string | null;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "MergedVersion".
+ */
+export interface MergedVersion {
+  agent_id: string;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  version_id: string | null;
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -436,6 +504,304 @@ export interface AnnotationIntent {
   suggested_part_id: string | null;
 }
 /**
+ * One tool call of an agent (timeline chip). ``started`` then ``ok``/``error``.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentTool".
+ */
+export interface AgentTool {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "agent.tool";
+  agent_id: string;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  call_id: string;
+  tool: string;
+  status: ToolStatus;
+  /**
+   * Agent's code version when called
+   */
+  version_id: string | null;
+  /**
+   * Short human-readable args (started) or result (done)
+   */
+  summary: string;
+  duration_ms: number | null;
+}
+/**
+ * Streaming narration / reasoning summary. Same ``thought_id`` = replace the text.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentThought".
+ */
+export interface AgentThought {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "agent.thought";
+  agent_id: string;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  thought_id: string;
+  kind: "reasoning" | "message";
+  text: string;
+  done: boolean;
+}
+/**
+ * The agent's part script, live. ``version`` increments on every save.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentCode".
+ */
+export interface AgentCode {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "agent.code";
+  agent_id: string;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  path: string;
+  status: CodeStatus;
+  version: number;
+  content: string;
+  /**
+   * Unified diff vs the previous saved version
+   */
+  diff: string | null;
+  /**
+   * Unique id of a saved version
+   */
+  version_id: string | null;
+  /**
+   * Version this one was derived from; None = the run's base. An undo forks from the restored one.
+   */
+  parent_id: string | null;
+}
+/**
+ * Geometry change between two consecutive builds of the agent's part (3D highlight).
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentDiff".
+ */
+export interface AgentDiff {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "agent.diff";
+  agent_id: string;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  /**
+   * GLB, node <part>__added
+   */
+  added_url: string | null;
+  /**
+   * GLB, node <part>__removed
+   */
+  removed_url: string | null;
+  added_mm3: number;
+  removed_mm3: number;
+  bbox: BBox | null;
+  version_id: string | null;
+}
+/**
+ * A build of one code version (preview after a save, or a check). Carries the GLB, so
+ * any version can be shown in 3D later (time travel).
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentBuild".
+ */
+export interface AgentBuild {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "agent.build";
+  agent_id: string;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  version_id: string | null;
+  kind: "preview" | "check";
+  ok: boolean;
+  message: string;
+  build_s: number | null;
+  glb_url: string | null;
+  ghost_url: string | null;
+}
+/**
+ * A suggested follow-up change the human can apply (runs ``prompt``) or dismiss.
+ *
+ * Raised when a change affects other parts: a part that touched an edited part no longer
+ * fits (contact lost / clash), or the planner flagged a possible follow-up.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ProposalCreated".
+ */
+export interface ProposalCreated {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "proposal.created";
+  proposal_id: string;
+  title: string;
+  reason: string;
+  parts: string[];
+  /**
+   * Natural-language request to run if the human applies it
+   */
+  prompt: string;
+  source: "geometry" | "planner";
+}
+/**
+ * The human intervened in a running agent: a message, an undo of its last edit, or a stop.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentMessage".
+ */
+export interface AgentMessage {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "agent.message";
+  agent_id: string;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  action: "message" | "undo" | "stop" | "continue";
+  text: string;
+  /**
+   * Agent's code version at that moment
+   */
+  version_id: string | null;
+}
+/**
+ * Design review against the product brief found a conflict: the run waits for the human.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ReviewRequired".
+ */
+export interface ReviewRequired {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "review.required";
+  review_id: string;
+  request: string;
+  verdict: "conflict";
+  summary: string;
+  conflicts: ReviewConflict[];
+  alternatives: ReviewAlternative[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ReviewConflict".
+ */
+export interface ReviewConflict {
+  principle_id: string;
+  principle: string;
+  explanation: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ReviewAlternative".
+ */
+export interface ReviewAlternative {
+  title: string;
+  prompt: string;
+}
+/**
+ * Non-blocking review result: a tension with a guideline; the run proceeds.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ReviewNoted".
+ */
+export interface ReviewNoted {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "review.noted";
+  request: string;
+  summary: string;
+  conflicts: ReviewConflict[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ReviewResolved".
+ */
+export interface ReviewResolved {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "review.resolved";
+  review_id: string;
+  decision: "alternative" | "proceed" | "cancel" | "edit_brief";
+  /**
+   * The request that is executed (empty if cancelled)
+   */
+  prompt: string;
+}
+/**
+ * The product brief (design intent) was confirmed or changed.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "BriefUpdated".
+ */
+export interface BriefUpdated {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "brief.updated";
+  rev: number;
+  product: string;
+  changes: string[];
+}
+/**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
  * via the `definition` "LogEvent".
  */
@@ -461,6 +827,10 @@ export interface Health {
   default_mode: RunMode1;
   mock_intent: boolean;
   runout_enabled: boolean;
+  /**
+   * openai | anthropic | mock (scripted demo)
+   */
+  llm_provider: string;
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -475,6 +845,213 @@ export interface AssemblyState {
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentMessageRequest".
+ */
+export interface AgentMessageRequest {
+  /**
+   * Instruction for the running agent
+   */
+  text: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentUndoRequest".
+ */
+export interface AgentUndoRequest {
+  /**
+   * Optional reason, passed on to the agent
+   */
+  note?: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentControlResponse".
+ */
+export interface AgentControlResponse {
+  agent_id: string;
+  action: "message" | "undo" | "stop" | "continue";
+  detail: string;
+  /**
+   * Set when a follow-up run was started
+   */
+  run_id: string | null;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "RunHistory".
+ */
+export interface RunHistory {
+  /**
+   * Newest first
+   */
+  runs: RunSummary[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "RunSummary".
+ */
+export interface RunSummary {
+  run_id: string;
+  started: string | null;
+  prompt: string;
+  mode: string | null;
+  agents: {
+    [k: string]: unknown;
+  }[];
+  outcome: string | null;
+  summary: string | null;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "BriefState".
+ */
+export interface BriefState {
+  exists: boolean;
+  rev: number;
+  brief: BriefDoc | null;
+}
+/**
+ * The design intent agreed with the user (spec/brief.md).
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "BriefDoc".
+ */
+export interface BriefDoc {
+  product: string;
+  use_case: string;
+  environment: string;
+  users: string;
+  manufacturing: string;
+  priorities: string[];
+  principles: BriefPrinciple[];
+  assumptions: string[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "BriefPrinciple".
+ */
+export interface BriefPrinciple {
+  /**
+   * P1, P2, ...
+   */
+  id: string;
+  title: string;
+  /**
+   * Checkable design rule
+   */
+  rule: string;
+  why: string;
+  /**
+   * critical = the review may pause a run; guideline = FYI only
+   */
+  severity: "critical" | "guideline";
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "BriefChatRequest".
+ */
+export interface BriefChatRequest {
+  message: string;
+  /**
+   * Start a new chat (onboarding or a new edit)
+   */
+  restart?: boolean;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "BriefChatResponse".
+ */
+export interface BriefChatResponse {
+  reply: string;
+  questions: string[];
+  draft: BriefDoc | null;
+  /**
+   * The draft is complete enough to confirm
+   */
+  ready: boolean;
+  /**
+   * When editing: what the draft changes
+   */
+  changes: string[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "BriefConfirmRequest".
+ */
+export interface BriefConfirmRequest {
+  brief: BriefDoc;
+  changes?: string[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ReviewDecisionRequest".
+ */
+export interface ReviewDecisionRequest {
+  decision: "alternative" | "proceed" | "cancel" | "edit_brief";
+  /**
+   * Index into the review's alternatives
+   */
+  alternative?: number | null;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentSessionList".
+ */
+export interface AgentSessionList {
+  agents: AgentSessionInfo[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentSessionInfo".
+ */
+export interface AgentSessionInfo {
+  agent_id: string;
+  part: string;
+  color: string;
+  last_task: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ContinueRequest".
+ */
+export interface ContinueRequest {
+  /**
+   * Follow-up instruction for a finished agent
+   */
+  text: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "CheckpointList".
+ */
+export interface CheckpointList {
+  checkpoints: CheckpointInfo[];
+  head: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "CheckpointInfo".
+ */
+export interface CheckpointInfo {
+  /**
+   * cp/<n>; cp/0 is the template robot
+   */
+  tag: string;
+  commit: string;
+  summary: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ResetRequest".
+ */
+export interface ResetRequest {
+  /**
+   * Checkpoint tag to restore
+   */
+  checkpoint?: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
  * via the `definition` "CreateRunRequest".
  */
 export interface CreateRunRequest {
@@ -484,6 +1061,10 @@ export interface CreateRunRequest {
    * Defaults to the server's default_mode
    */
   mode?: RunMode | null;
+  /**
+   * Features picked in pick mode, cited in the prompt
+   */
+  references?: FeatureRef[];
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -583,12 +1164,86 @@ export interface StrokeHit {
   part: string;
 }
 /**
+ * A feature of a part the user picked in pick mode (exact B-rep, design frame mm).
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "FeatureRef".
+ */
+export interface FeatureRef {
+  /**
+   * Short id; the prompt refers to it as [ref_id ...]
+   */
+  ref_id: string;
+  part: string;
+  /**
+   * Named feature from the part's build(), if any
+   */
+  name: string | null;
+  /**
+   * e.g. 'battery_box › hole'
+   */
+  title: string;
+  /**
+   * hole | boss | slot | face | fillet | chamfer | surface
+   */
+  kind: string;
+  /**
+   * Human-readable geometry, e.g. 'hole Ø3.4 mm, depth 4 mm'
+   */
+  label: string;
+  /**
+   * Where the user clicked
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  point: [number, number, number];
+  /**
+   * [x, y, z] in mm
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  center: [number, number, number];
+  /**
+   * Hole/slot axis or face normal
+   */
+  axis: [number, number, number] | null;
+  /**
+   * diameter/depth/length/width/radius/size/area…
+   */
+  dims: {
+    [k: string]: unknown;
+  };
+  bbox: BBox;
+  /**
+   * GLB, node <part>__pick
+   */
+  highlight_url: string | null;
+  face_count: number;
+}
+/**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
  * via the `definition` "CreateRunResponse".
  */
 export interface CreateRunResponse {
   run_id: string;
   mode: RunMode;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "PickRequest".
+ */
+export interface PickRequest {
+  part: string;
+  /**
+   * Raycast hit, design frame mm
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  point: [number, number, number];
+  normal?: [number, number, number] | null;
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema

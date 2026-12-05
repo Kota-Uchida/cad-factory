@@ -37,6 +37,373 @@
       "title": "AgentAssets",
       "type": "object"
     },
+    "AgentBuild": {
+      "additionalProperties": false,
+      "description": "A build of one code version (preview after a save, or a check). Carries the GLB, so\nany version can be shown in 3D later (time travel).",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "agent.build",
+          "default": "agent.build",
+          "type": "string"
+        },
+        "agent_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "part": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "version_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "enum": [
+            "preview",
+            "check"
+          ],
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        },
+        "build_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "glb_url": {
+          "anyOf": [
+            {
+              "description": "URL path served by the backend, e.g. /assets/...",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "ghost_url": {
+          "anyOf": [
+            {
+              "description": "URL path served by the backend, e.g. /assets/...",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "agent_id",
+        "part",
+        "version_id",
+        "kind",
+        "ok",
+        "message",
+        "build_s",
+        "glb_url",
+        "ghost_url"
+      ],
+      "title": "AgentBuild",
+      "type": "object"
+    },
+    "AgentCode": {
+      "additionalProperties": false,
+      "description": "The agent's part script, live. ``version`` increments on every save.",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "agent.code",
+          "default": "agent.code",
+          "type": "string"
+        },
+        "agent_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "part": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/CodeStatus"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "content": {
+          "type": "string"
+        },
+        "diff": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Unified diff vs the previous saved version"
+        },
+        "version_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Unique id of a saved version"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Version this one was derived from; None = the run's base. An undo forks from the restored one."
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "agent_id",
+        "part",
+        "path",
+        "status",
+        "version",
+        "content",
+        "diff",
+        "version_id",
+        "parent_id"
+      ],
+      "title": "AgentCode",
+      "type": "object"
+    },
+    "AgentControlResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "action": {
+          "enum": [
+            "message",
+            "undo",
+            "stop",
+            "continue"
+          ],
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set when a follow-up run was started"
+        }
+      },
+      "required": [
+        "agent_id",
+        "action",
+        "detail",
+        "run_id"
+      ],
+      "title": "AgentControlResponse",
+      "type": "object"
+    },
+    "AgentDiff": {
+      "additionalProperties": false,
+      "description": "Geometry change between two consecutive builds of the agent's part (3D highlight).",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "agent.diff",
+          "default": "agent.diff",
+          "type": "string"
+        },
+        "agent_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "part": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "added_url": {
+          "anyOf": [
+            {
+              "description": "URL path served by the backend, e.g. /assets/...",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "GLB, node <part>__added"
+        },
+        "removed_url": {
+          "anyOf": [
+            {
+              "description": "URL path served by the backend, e.g. /assets/...",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "GLB, node <part>__removed"
+        },
+        "added_mm3": {
+          "type": "number"
+        },
+        "removed_mm3": {
+          "type": "number"
+        },
+        "bbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BBox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "version_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "agent_id",
+        "part",
+        "added_url",
+        "removed_url",
+        "added_mm3",
+        "removed_mm3",
+        "bbox",
+        "version_id"
+      ],
+      "title": "AgentDiff",
+      "type": "object"
+    },
     "AgentInfo": {
       "additionalProperties": false,
       "properties": {
@@ -55,13 +422,28 @@
         },
         "task": {
           "type": "string"
+        },
+        "after": {
+          "anyOf": [
+            {
+              "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+              "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Part that must be finished first"
         }
       },
       "required": [
         "agent_id",
         "part",
         "color",
-        "task"
+        "task",
+        "after"
       ],
       "title": "AgentInfo",
       "type": "object"
@@ -119,6 +501,138 @@
       "title": "AgentInterrupted",
       "type": "object"
     },
+    "AgentMessage": {
+      "additionalProperties": false,
+      "description": "The human intervened in a running agent: a message, an undo of its last edit, or a stop.",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "agent.message",
+          "default": "agent.message",
+          "type": "string"
+        },
+        "agent_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "part": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "action": {
+          "enum": [
+            "message",
+            "undo",
+            "stop",
+            "continue"
+          ],
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "version_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Agent's code version at that moment"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "agent_id",
+        "part",
+        "action",
+        "text",
+        "version_id"
+      ],
+      "title": "AgentMessage",
+      "type": "object"
+    },
+    "AgentMessageRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "description": "Instruction for the running agent",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "AgentMessageRequest",
+      "type": "object"
+    },
+    "AgentSessionInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "part": {
+          "type": "string"
+        },
+        "color": {
+          "type": "string"
+        },
+        "last_task": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_id",
+        "part",
+        "color",
+        "last_task"
+      ],
+      "title": "AgentSessionInfo",
+      "type": "object"
+    },
+    "AgentSessionList": {
+      "additionalProperties": false,
+      "properties": {
+        "agents": {
+          "items": {
+            "$ref": "#/$defs/AgentSessionInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "agents"
+      ],
+      "title": "AgentSessionList",
+      "type": "object"
+    },
     "AgentStatus": {
       "enum": [
         "planning",
@@ -134,6 +648,178 @@
       ],
       "title": "AgentStatus",
       "type": "string"
+    },
+    "AgentThought": {
+      "additionalProperties": false,
+      "description": "Streaming narration / reasoning summary. Same ``thought_id`` = replace the text.",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "agent.thought",
+          "default": "agent.thought",
+          "type": "string"
+        },
+        "agent_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "part": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "thought_id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "reasoning",
+            "message"
+          ],
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "done": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "agent_id",
+        "part",
+        "thought_id",
+        "kind",
+        "text",
+        "done"
+      ],
+      "title": "AgentThought",
+      "type": "object"
+    },
+    "AgentTool": {
+      "additionalProperties": false,
+      "description": "One tool call of an agent (timeline chip). ``started`` then ``ok``/``error``.",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "agent.tool",
+          "default": "agent.tool",
+          "type": "string"
+        },
+        "agent_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "part": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "call_id": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ToolStatus"
+        },
+        "version_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Agent's code version when called"
+        },
+        "summary": {
+          "description": "Short human-readable args (started) or result (done)",
+          "type": "string"
+        },
+        "duration_ms": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "agent_id",
+        "part",
+        "call_id",
+        "tool",
+        "status",
+        "version_id",
+        "summary",
+        "duration_ms"
+      ],
+      "title": "AgentTool",
+      "type": "object"
+    },
+    "AgentUndoRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "note": {
+          "default": "",
+          "description": "Optional reason, passed on to the agent",
+          "type": "string"
+        }
+      },
+      "title": "AgentUndoRequest",
+      "type": "object"
     },
     "AgentUpdate": {
       "additionalProperties": false,
@@ -502,6 +1188,259 @@
       "title": "BBox",
       "type": "object"
     },
+    "BriefChatRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "restart": {
+          "default": false,
+          "description": "Start a new chat (onboarding or a new edit)",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "BriefChatRequest",
+      "type": "object"
+    },
+    "BriefChatResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "reply": {
+          "type": "string"
+        },
+        "questions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "draft": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BriefDoc"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "ready": {
+          "description": "The draft is complete enough to confirm",
+          "type": "boolean"
+        },
+        "changes": {
+          "description": "When editing: what the draft changes",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "reply",
+        "questions",
+        "draft",
+        "ready",
+        "changes"
+      ],
+      "title": "BriefChatResponse",
+      "type": "object"
+    },
+    "BriefConfirmRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "brief": {
+          "$ref": "#/$defs/BriefDoc"
+        },
+        "changes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "brief"
+      ],
+      "title": "BriefConfirmRequest",
+      "type": "object"
+    },
+    "BriefDoc": {
+      "additionalProperties": false,
+      "description": "The design intent agreed with the user (spec/brief.md).",
+      "properties": {
+        "product": {
+          "type": "string"
+        },
+        "use_case": {
+          "type": "string"
+        },
+        "environment": {
+          "type": "string"
+        },
+        "users": {
+          "type": "string"
+        },
+        "manufacturing": {
+          "type": "string"
+        },
+        "priorities": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "principles": {
+          "items": {
+            "$ref": "#/$defs/BriefPrinciple"
+          },
+          "type": "array"
+        },
+        "assumptions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "product",
+        "use_case",
+        "environment",
+        "users",
+        "manufacturing",
+        "priorities",
+        "principles",
+        "assumptions"
+      ],
+      "title": "BriefDoc",
+      "type": "object"
+    },
+    "BriefPrinciple": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "P1, P2, ...",
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "rule": {
+          "description": "Checkable design rule",
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        },
+        "severity": {
+          "default": "guideline",
+          "description": "critical = the review may pause a run; guideline = FYI only",
+          "enum": [
+            "critical",
+            "guideline"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "rule",
+        "why",
+        "severity"
+      ],
+      "title": "BriefPrinciple",
+      "type": "object"
+    },
+    "BriefState": {
+      "additionalProperties": false,
+      "properties": {
+        "exists": {
+          "type": "boolean"
+        },
+        "rev": {
+          "type": "integer"
+        },
+        "brief": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BriefDoc"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "exists",
+        "rev",
+        "brief"
+      ],
+      "title": "BriefState",
+      "type": "object"
+    },
+    "BriefUpdated": {
+      "additionalProperties": false,
+      "description": "The product brief (design intent) was confirmed or changed.",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "brief.updated",
+          "default": "brief.updated",
+          "type": "string"
+        },
+        "rev": {
+          "type": "integer"
+        },
+        "product": {
+          "type": "string"
+        },
+        "changes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "rev",
+        "product",
+        "changes"
+      ],
+      "title": "BriefUpdated",
+      "type": "object"
+    },
     "CameraPose": {
       "additionalProperties": false,
       "description": "three.js camera in world (design-frame) coordinates.",
@@ -578,6 +1517,13 @@
           "default": "checkpoint.created",
           "type": "string"
         },
+        "merged": {
+          "description": "Agent versions merged into this checkpoint",
+          "items": {
+            "$ref": "#/$defs/MergedVersion"
+          },
+          "type": "array"
+        },
         "checkpoint_id": {
           "type": "string"
         },
@@ -605,6 +1551,7 @@
         "ts",
         "run_id",
         "type",
+        "merged",
         "checkpoint_id",
         "commit",
         "summary",
@@ -612,6 +1559,56 @@
       ],
       "title": "CheckpointCreated",
       "type": "object"
+    },
+    "CheckpointInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "tag": {
+          "description": "cp/<n>; cp/0 is the template robot",
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tag",
+        "commit",
+        "summary"
+      ],
+      "title": "CheckpointInfo",
+      "type": "object"
+    },
+    "CheckpointList": {
+      "additionalProperties": false,
+      "properties": {
+        "checkpoints": {
+          "items": {
+            "$ref": "#/$defs/CheckpointInfo"
+          },
+          "type": "array"
+        },
+        "head": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "checkpoints",
+        "head"
+      ],
+      "title": "CheckpointList",
+      "type": "object"
+    },
+    "CodeStatus": {
+      "enum": [
+        "typing",
+        "saved"
+      ],
+      "title": "CodeStatus",
+      "type": "string"
     },
     "Conflict": {
       "additionalProperties": false,
@@ -746,6 +1743,21 @@
       "title": "ConflictType",
       "type": "string"
     },
+    "ContinueRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "description": "Follow-up instruction for a finished agent",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "ContinueRequest",
+      "type": "object"
+    },
     "CreateRunRequest": {
       "additionalProperties": false,
       "properties": {
@@ -775,6 +1787,13 @@
           ],
           "default": null,
           "description": "Defaults to the server's default_mode"
+        },
+        "references": {
+          "description": "Features picked in pick mode, cited in the prompt",
+          "items": {
+            "$ref": "#/$defs/FeatureRef"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -826,6 +1845,117 @@
       ],
       "title": "FeatureKind",
       "type": "string"
+    },
+    "FeatureRef": {
+      "additionalProperties": false,
+      "description": "A feature of a part the user picked in pick mode (exact B-rep, design frame mm).",
+      "properties": {
+        "ref_id": {
+          "description": "Short id; the prompt refers to it as [ref_id ...]",
+          "type": "string"
+        },
+        "part": {
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Named feature from the part's build(), if any"
+        },
+        "title": {
+          "description": "e.g. 'battery_box › hole'",
+          "type": "string"
+        },
+        "kind": {
+          "description": "hole | boss | slot | face | fillet | chamfer | surface",
+          "type": "string"
+        },
+        "label": {
+          "description": "Human-readable geometry, e.g. 'hole Ø3.4 mm, depth 4 mm'",
+          "type": "string"
+        },
+        "point": {
+          "description": "Where the user clicked",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "center": {
+          "description": "[x, y, z] in mm",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "axis": {
+          "anyOf": [
+            {
+              "description": "[x, y, z] in mm",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Hole/slot axis or face normal"
+        },
+        "dims": {
+          "additionalProperties": true,
+          "description": "diameter/depth/length/width/radius/size/area…",
+          "type": "object"
+        },
+        "bbox": {
+          "$ref": "#/$defs/BBox"
+        },
+        "highlight_url": {
+          "anyOf": [
+            {
+              "description": "URL path served by the backend, e.g. /assets/...",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "GLB, node <part>__pick"
+        },
+        "face_count": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ref_id",
+        "part",
+        "name",
+        "title",
+        "kind",
+        "label",
+        "point",
+        "center",
+        "axis",
+        "dims",
+        "bbox",
+        "highlight_url",
+        "face_count"
+      ],
+      "title": "FeatureRef",
+      "type": "object"
     },
     "Focus": {
       "additionalProperties": false,
@@ -902,6 +2032,31 @@
           "default": "gate.report",
           "type": "string"
         },
+        "agent_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Agent whose check this is (None: final)"
+        },
+        "version_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Code version that was checked"
+        },
         "report_id": {
           "type": "string"
         },
@@ -941,6 +2096,8 @@
         "ts",
         "run_id",
         "type",
+        "agent_id",
+        "version_id",
         "report_id",
         "scope",
         "passed",
@@ -981,6 +2138,11 @@
         },
         "runout_enabled": {
           "type": "boolean"
+        },
+        "llm_provider": {
+          "default": "openai",
+          "description": "openai | anthropic | mock (scripted demo)",
+          "type": "string"
         }
       },
       "required": [
@@ -988,7 +2150,8 @@
         "contract_version",
         "default_mode",
         "mock_intent",
-        "runout_enabled"
+        "runout_enabled",
+        "llm_provider"
       ],
       "title": "Health",
       "type": "object"
@@ -1162,6 +2325,37 @@
       "title": "LogEvent",
       "type": "object"
     },
+    "MergedVersion": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "part": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "version_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "agent_id",
+        "part",
+        "version_id"
+      ],
+      "title": "MergedVersion",
+      "type": "object"
+    },
     "PartInfo": {
       "additionalProperties": false,
       "properties": {
@@ -1218,6 +2412,46 @@
       "title": "PartInfo",
       "type": "object"
     },
+    "PickRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "part": {
+          "type": "string"
+        },
+        "point": {
+          "description": "Raycast hit, design frame mm",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "normal": {
+          "anyOf": [
+            {
+              "description": "[x, y, z] in mm",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "part",
+        "point"
+      ],
+      "title": "PickRequest",
+      "type": "object"
+    },
     "PlanItem": {
       "additionalProperties": false,
       "properties": {
@@ -1244,6 +2478,337 @@
       ],
       "title": "PlanItemState",
       "type": "string"
+    },
+    "ProposalCreated": {
+      "additionalProperties": false,
+      "description": "A suggested follow-up change the human can apply (runs ``prompt``) or dismiss.\n\nRaised when a change affects other parts: a part that touched an edited part no longer\nfits (contact lost / clash), or the planner flagged a possible follow-up.",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "proposal.created",
+          "default": "proposal.created",
+          "type": "string"
+        },
+        "proposal_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "parts": {
+          "items": {
+            "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+            "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "prompt": {
+          "description": "Natural-language request to run if the human applies it",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "geometry",
+            "planner"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "proposal_id",
+        "title",
+        "reason",
+        "parts",
+        "prompt",
+        "source"
+      ],
+      "title": "ProposalCreated",
+      "type": "object"
+    },
+    "ResetRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "checkpoint": {
+          "default": "cp/0",
+          "description": "Checkpoint tag to restore",
+          "type": "string"
+        }
+      },
+      "title": "ResetRequest",
+      "type": "object"
+    },
+    "ReviewAlternative": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "prompt"
+      ],
+      "title": "ReviewAlternative",
+      "type": "object"
+    },
+    "ReviewConflict": {
+      "additionalProperties": false,
+      "properties": {
+        "principle_id": {
+          "type": "string"
+        },
+        "principle": {
+          "type": "string"
+        },
+        "explanation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "principle_id",
+        "principle",
+        "explanation"
+      ],
+      "title": "ReviewConflict",
+      "type": "object"
+    },
+    "ReviewDecisionRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "decision": {
+          "enum": [
+            "alternative",
+            "proceed",
+            "cancel",
+            "edit_brief"
+          ],
+          "type": "string"
+        },
+        "alternative": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Index into the review's alternatives"
+        }
+      },
+      "required": [
+        "decision"
+      ],
+      "title": "ReviewDecisionRequest",
+      "type": "object"
+    },
+    "ReviewNoted": {
+      "additionalProperties": false,
+      "description": "Non-blocking review result: a tension with a guideline; the run proceeds.",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "review.noted",
+          "default": "review.noted",
+          "type": "string"
+        },
+        "request": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "conflicts": {
+          "items": {
+            "$ref": "#/$defs/ReviewConflict"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "request",
+        "summary",
+        "conflicts"
+      ],
+      "title": "ReviewNoted",
+      "type": "object"
+    },
+    "ReviewRequired": {
+      "additionalProperties": false,
+      "description": "Design review against the product brief found a conflict: the run waits for the human.",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "review.required",
+          "default": "review.required",
+          "type": "string"
+        },
+        "review_id": {
+          "type": "string"
+        },
+        "request": {
+          "type": "string"
+        },
+        "verdict": {
+          "const": "conflict",
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "conflicts": {
+          "items": {
+            "$ref": "#/$defs/ReviewConflict"
+          },
+          "type": "array"
+        },
+        "alternatives": {
+          "items": {
+            "$ref": "#/$defs/ReviewAlternative"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "review_id",
+        "request",
+        "verdict",
+        "summary",
+        "conflicts",
+        "alternatives"
+      ],
+      "title": "ReviewRequired",
+      "type": "object"
+    },
+    "ReviewResolved": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "review.resolved",
+          "default": "review.resolved",
+          "type": "string"
+        },
+        "review_id": {
+          "type": "string"
+        },
+        "decision": {
+          "enum": [
+            "alternative",
+            "proceed",
+            "cancel",
+            "edit_brief"
+          ],
+          "type": "string"
+        },
+        "prompt": {
+          "description": "The request that is executed (empty if cancelled)",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "review_id",
+        "decision",
+        "prompt"
+      ],
+      "title": "ReviewResolved",
+      "type": "object"
     },
     "RunFinished": {
       "additionalProperties": false,
@@ -1288,6 +2853,23 @@
         "summary"
       ],
       "title": "RunFinished",
+      "type": "object"
+    },
+    "RunHistory": {
+      "additionalProperties": false,
+      "properties": {
+        "runs": {
+          "description": "Newest first",
+          "items": {
+            "$ref": "#/$defs/RunSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "runs"
+      ],
+      "title": "RunHistory",
       "type": "object"
     },
     "RunMode": {
@@ -1345,6 +2927,18 @@
             "$ref": "#/$defs/AgentInfo"
           },
           "type": "array"
+        },
+        "base_commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Design-repo commit the run forks from"
         }
       },
       "required": [
@@ -1354,9 +2948,79 @@
         "type",
         "prompt",
         "mode",
-        "agents"
+        "agents",
+        "base_commit"
       ],
       "title": "RunStarted",
+      "type": "object"
+    },
+    "RunSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "started": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "agents": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "run_id",
+        "started",
+        "prompt",
+        "mode",
+        "agents",
+        "outcome",
+        "summary"
+      ],
+      "title": "RunSummary",
       "type": "object"
     },
     "Severity": {
@@ -1525,6 +3189,15 @@
       "title": "StrokeKind",
       "type": "string"
     },
+    "ToolStatus": {
+      "enum": [
+        "started",
+        "ok",
+        "error"
+      ],
+      "title": "ToolStatus",
+      "type": "string"
+    },
     "Viewport": {
       "additionalProperties": false,
       "properties": {
@@ -1546,13 +3219,24 @@
       "title": "Event",
       "discriminator": {
         "mapping": {
+          "agent.build": "#/$defs/AgentBuild",
+          "agent.code": "#/$defs/AgentCode",
+          "agent.diff": "#/$defs/AgentDiff",
           "agent.interrupted": "#/$defs/AgentInterrupted",
+          "agent.message": "#/$defs/AgentMessage",
+          "agent.thought": "#/$defs/AgentThought",
+          "agent.tool": "#/$defs/AgentTool",
           "agent.update": "#/$defs/AgentUpdate",
           "assembly.updated": "#/$defs/AssemblyUpdated",
+          "brief.updated": "#/$defs/BriefUpdated",
           "checkpoint.created": "#/$defs/CheckpointCreated",
           "gate.report": "#/$defs/GateReport",
           "intent.parsed": "#/$defs/IntentParsed",
           "log": "#/$defs/LogEvent",
+          "proposal.created": "#/$defs/ProposalCreated",
+          "review.noted": "#/$defs/ReviewNoted",
+          "review.required": "#/$defs/ReviewRequired",
+          "review.resolved": "#/$defs/ReviewResolved",
           "run.finished": "#/$defs/RunFinished",
           "run.started": "#/$defs/RunStarted",
           "spec.changed": "#/$defs/SpecChanged"
@@ -1588,6 +3272,39 @@
           "$ref": "#/$defs/IntentParsed"
         },
         {
+          "$ref": "#/$defs/AgentTool"
+        },
+        {
+          "$ref": "#/$defs/AgentThought"
+        },
+        {
+          "$ref": "#/$defs/AgentCode"
+        },
+        {
+          "$ref": "#/$defs/AgentDiff"
+        },
+        {
+          "$ref": "#/$defs/AgentBuild"
+        },
+        {
+          "$ref": "#/$defs/ProposalCreated"
+        },
+        {
+          "$ref": "#/$defs/AgentMessage"
+        },
+        {
+          "$ref": "#/$defs/ReviewRequired"
+        },
+        {
+          "$ref": "#/$defs/ReviewNoted"
+        },
+        {
+          "$ref": "#/$defs/ReviewResolved"
+        },
+        {
+          "$ref": "#/$defs/BriefUpdated"
+        },
+        {
           "$ref": "#/$defs/LogEvent"
         }
       ]
@@ -1604,11 +3321,56 @@
     "assembly_state": {
       "$ref": "#/$defs/AssemblyState"
     },
+    "agent_message_request": {
+      "$ref": "#/$defs/AgentMessageRequest"
+    },
+    "agent_undo_request": {
+      "$ref": "#/$defs/AgentUndoRequest"
+    },
+    "agent_control_response": {
+      "$ref": "#/$defs/AgentControlResponse"
+    },
+    "run_history": {
+      "$ref": "#/$defs/RunHistory"
+    },
+    "brief_state": {
+      "$ref": "#/$defs/BriefState"
+    },
+    "brief_chat_request": {
+      "$ref": "#/$defs/BriefChatRequest"
+    },
+    "brief_chat_response": {
+      "$ref": "#/$defs/BriefChatResponse"
+    },
+    "brief_confirm_request": {
+      "$ref": "#/$defs/BriefConfirmRequest"
+    },
+    "review_decision_request": {
+      "$ref": "#/$defs/ReviewDecisionRequest"
+    },
+    "agent_session_list": {
+      "$ref": "#/$defs/AgentSessionList"
+    },
+    "continue_request": {
+      "$ref": "#/$defs/ContinueRequest"
+    },
+    "checkpoint_list": {
+      "$ref": "#/$defs/CheckpointList"
+    },
+    "reset_request": {
+      "$ref": "#/$defs/ResetRequest"
+    },
     "create_run_request": {
       "$ref": "#/$defs/CreateRunRequest"
     },
     "create_run_response": {
       "$ref": "#/$defs/CreateRunResponse"
+    },
+    "feature_ref": {
+      "$ref": "#/$defs/FeatureRef"
+    },
+    "pick_request": {
+      "$ref": "#/$defs/PickRequest"
     },
     "intent_request": {
       "$ref": "#/$defs/IntentRequest"
@@ -1630,8 +3392,23 @@
     "event",
     "health",
     "assembly_state",
+    "agent_message_request",
+    "agent_undo_request",
+    "agent_control_response",
+    "run_history",
+    "brief_state",
+    "brief_chat_request",
+    "brief_chat_response",
+    "brief_confirm_request",
+    "review_decision_request",
+    "agent_session_list",
+    "continue_request",
+    "checkpoint_list",
+    "reset_request",
     "create_run_request",
     "create_run_response",
+    "feature_ref",
+    "pick_request",
     "intent_request",
     "intent_response",
     "intent_spec",
@@ -1641,5 +3418,5 @@
   "title": "CadFactoryContract",
   "type": "object",
   "$comment": "Generated by backend/scripts/export_contract.py. Do not edit.",
-  "x-contract-version": "0.1.0"
+  "x-contract-version": "0.7.0"
 }

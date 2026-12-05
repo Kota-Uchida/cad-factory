@@ -22,16 +22,31 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.config import CONTRACT_DIR, REPO_DIR
 from app.models import (
     CONTRACT_VERSION,
+    AgentControlResponse,
+    AgentMessageRequest,
+    AgentSessionList,
+    AgentUndoRequest,
     AnnotationPayload,
     AssemblyState,
+    BriefChatRequest,
+    BriefChatResponse,
+    BriefConfirmRequest,
+    BriefState,
+    CheckpointList,
+    ContinueRequest,
     CreateRunRequest,
     CreateRunResponse,
     ErrorResponse,
     Event,
+    FeatureRef,
     Health,
     IntentRequest,
     IntentResponse,
     IntentSpec,
+    PickRequest,
+    ResetRequest,
+    ReviewDecisionRequest,
+    RunHistory,
 )
 
 SCHEMA_PATH = CONTRACT_DIR / "schema.json"
@@ -47,8 +62,23 @@ class CadFactoryContract(BaseModel):
     event: Event
     health: Health
     assembly_state: AssemblyState
+    agent_message_request: AgentMessageRequest
+    agent_undo_request: AgentUndoRequest
+    agent_control_response: AgentControlResponse
+    run_history: RunHistory
+    brief_state: BriefState
+    brief_chat_request: BriefChatRequest
+    brief_chat_response: BriefChatResponse
+    brief_confirm_request: BriefConfirmRequest
+    review_decision_request: ReviewDecisionRequest
+    agent_session_list: AgentSessionList
+    continue_request: ContinueRequest
+    checkpoint_list: CheckpointList
+    reset_request: ResetRequest
     create_run_request: CreateRunRequest
     create_run_response: CreateRunResponse
+    feature_ref: FeatureRef
+    pick_request: PickRequest
     intent_request: IntentRequest
     intent_response: IntentResponse
     intent_spec: IntentSpec
