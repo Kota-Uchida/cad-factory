@@ -3,7 +3,7 @@
 Start the demo backend first (scripted AI, separate demo workspace, port 8001):
 
     cd backend
-    env -u OPENAI_API_KEY LLM_PROVIDER=mock MOCK_LLM=false MOCK_SPEED=1 \\
+    env -u OPENAI_API_KEY LLM_PROVIDER=mock MOCK_SPEED=1 \\
         WORKSPACE_DIR=$PWD/../workspace_demo uv run uvicorn app.main:app --port 8001
 
 Then, in another terminal (headed Chromium appears on Windows through WSLg):
@@ -91,7 +91,7 @@ def warmup(base: str) -> None:
     say("warm-up: running the scenario once (≈ 1 min)…")
     wait_idle(base)
     api(base, "/api/reset", {"checkpoint": "cp/0"})
-    run = api(base, "/api/runs", {"prompt": PROMPT_1, "mode": "real"})["run_id"]
+    run = api(base, "/api/runs", {"prompt": PROMPT_1})["run_id"]
     sent = False
     while api(base, "/api/assembly")["active_run_id"]:
         if not sent:
@@ -102,7 +102,7 @@ def warmup(base: str) -> None:
             except Exception:  # noqa: BLE001, S110 — agent not ready yet; try again
                 pass
         time.sleep(0.5)
-    run = api(base, "/api/runs", {"prompt": PROMPT_2, "mode": "real"})["run_id"]
+    run = api(base, "/api/runs", {"prompt": PROMPT_2})["run_id"]
     for _ in range(60):
         try:
             api(base, f"/api/runs/{run}/review", {"decision": "alternative", "alternative": 0})

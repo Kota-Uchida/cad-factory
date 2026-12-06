@@ -1,4 +1,4 @@
-"""Deterministic IntentSpec for ``MOCK_INTENT=true`` (no Gemini call).
+"""Deterministic IntentSpec for ``MOCK_INTENT=true`` (no vision-model call).
 
 Placement comes from the raycast hits, exactly as in the real path (DESIGN §8): the region is
 the bounding box of each stroke's hits, and the target parts are the parts those hits landed

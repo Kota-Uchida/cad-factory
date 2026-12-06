@@ -15,7 +15,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from .config import BACKEND_DIR, FIXTURES_DIR, REPO_DIR, Settings, get_settings
+from .config import BACKEND_DIR, REPO_DIR, Settings, get_settings
 from .events import EventBus
 from .local_only import LocalOnlyMiddleware
 from .models import (
@@ -47,13 +47,10 @@ from .models import (
     RunHistory,
     RunSummary,
 )
-from .models.events import AgentMessage, RunMode
-from .replay import initial_assembly, load_fixture
-from .runs import ModeNotAvailableError, RunBusyError, RunManager, RunNotFoundError
+from .models.events import AgentMessage
+from .runs import NO_PROVIDER, RunBusyError, RunManager, RunNotFoundError
 from .vision.mock_intent import mock_intent
 
-FIXTURE_FILE = FIXTURES_DIR / "demo_run.jsonl"
-FIXTURE_ASSETS = FIXTURES_DIR / "assets"
 DEFAULT_WORKSPACE = REPO_DIR / "workspace"
 
 
@@ -69,34 +66,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     _refuse_mounted_windows_path(REPO_DIR)
 
     bus = EventBus()
-    fixture = load_fixture(FIXTURE_FILE)
-    orch = None
+    from .agents.orchestrator import Orchestrator
+    from .vcs.design_repo import DesignRepo
+
+    WORKSPACE_BUILD.mkdir(parents=True, exist_ok=True)
+    orch = Orchestrator(settings, bus, DesignRepo(WORKSPACE_DIR), WORKSPACE_BUILD)
+    bus.persist_dir = WORKSPACE_BUILD / "_runs"  # run history
     has_llm = (settings.llm_provider == "mock" or
                (settings.openai_api_key if settings.llm_provider == "openai"
                 else settings.anthropic_api_key))
-    if has_llm:  # real agents available (per-request mode or default)
-        from .agents.orchestrator import Orchestrator
-        from .vcs.design_repo import DesignRepo
-
-        WORKSPACE_BUILD.mkdir(parents=True, exist_ok=True)
-        orch = Orchestrator(settings, bus, DesignRepo(WORKSPACE_DIR), WORKSPACE_BUILD)
-        bus.persist_dir = WORKSPACE_BUILD / "_runs"  # run history (real mode only)
-    runs = RunManager(bus, fixture, settings.mock_speed,
-                      real_runner=orch.run if orch else None)
+    runs = RunManager(bus, orch.run if has_llm else None)
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        if orch is not None and not settings.mock_llm:
-            # real mode: the design repo's current assembly is the base layer
-            orch.repo.ensure(REPO_DIR / "workspace_template")
-            await orch.build_baseline()
-            orch.publish_assembly()
-        else:
-            start = initial_assembly(fixture)
-            if start is not None:
-                bus.publish(start.model_copy(update={"run_id": None}))
-            if orch is not None:
-                orch.repo.ensure(REPO_DIR / "workspace_template")
+        # the design repo's current assembly is the base layer
+        orch.repo.ensure(REPO_DIR / "workspace_template")
+        await orch.build_baseline()
+        orch.publish_assembly()
         yield
         await runs.shutdown()
 
@@ -117,7 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def health() -> Health:
         return Health(
             contract_version=CONTRACT_VERSION,
-            default_mode=RunMode.mock if settings.mock_llm else RunMode.real,
+            agents_available=runs.runner is not None,
             mock_intent=settings.mock_intent,
             llm_provider=settings.llm_provider,
             runout_enabled=settings.runout_enabled,
@@ -136,22 +122,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/runs", response_model=CreateRunResponse, status_code=202, responses=errors)
     async def create_run(req: CreateRunRequest) -> CreateRunResponse:  # needs the event loop
-        mode = req.mode or (RunMode.mock if settings.mock_llm else RunMode.real)
-        if mode is RunMode.real and orch is not None and orch.brief() is None \
-                and settings.llm_provider != "mock":  # the demo captures the goal itself
+        if runs.runner is None:
+            raise HTTPException(501, NO_PROVIDER)
+        if orch.brief() is None and settings.llm_provider != "mock":  # the demo captures the goal itself
             raise HTTPException(409, "No product brief yet: describe the product first "
                                      "(POST /api/brief/chat, then /api/brief/confirm).")
         try:
-            run_id = runs.start(mode, req.prompt, req.references)
+            run_id = runs.start(req.prompt, req.references)
         except RunBusyError as e:
-            # a real run takes further requests itself and answers with its own run id
+            # an active run takes further requests itself and answers with its own run id
             run_id = runs.active_run_id
-            if mode is not RunMode.real or orch is None \
-                    or not orch.submit(run_id, req.prompt, req.references):
+            if not orch.submit(run_id, req.prompt, req.references):
                 raise HTTPException(409, str(e)) from e
-        except ModeNotAvailableError as e:
-            raise HTTPException(501, str(e)) from e
-        return CreateRunResponse(run_id=run_id, mode=mode)
+        return CreateRunResponse(run_id=run_id)
 
     @app.post("/api/runs/{run_id}/cancel", status_code=204, responses=errors)
     async def cancel_run(run_id: str) -> None:
@@ -163,12 +146,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/intent", response_model=IntentResponse, responses=errors)
     def intent(req: IntentRequest) -> IntentResponse:
         if not settings.mock_intent:
-            raise HTTPException(501, "Gemini intent parsing arrives in M5; set MOCK_INTENT=true")
+            raise HTTPException(501, "vision intent parsing is not implemented yet; set MOCK_INTENT=true")
         spec = mock_intent(req.prompt, req.annotation)
         return IntentResponse(intent=spec, needs_clarification=bool(spec.open_questions))
 
     def _control(run_id: str, agent_id: str, action: str, fn) -> AgentControlResponse:
-        if orch is None or runs.active_run_id != run_id:
+        if runs.active_run_id != run_id:
             raise HTTPException(404, f"no active run {run_id}")
         try:
             detail = fn()
@@ -203,7 +186,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Past runs (newest first), from the persisted event logs."""
         out = []
         for f in RUNS_DIR.glob("r_*.jsonl"):
-            started = prompt = mode = outcome = summary = None
+            started = prompt = outcome = summary = None
             agents: list = []
             first_ts = None
             with f.open(encoding="utf-8") as fh:
@@ -214,7 +197,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         continue
                     first_ts = first_ts or ev.get("ts")
                     if ev.get("type") == "run.started":
-                        started, prompt, mode = ev["ts"], ev["prompt"], ev["mode"]
+                        started, prompt = ev["ts"], ev["prompt"]
                         agents = list(ev["agents"])
                     elif ev.get("type") == "agent.update" \
                             and ev["agent_id"] not in {a["agent_id"] for a in agents}:
@@ -227,7 +210,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if prompt is None:  # stopped before planning (e.g. at the design review)
                 prompt = "(stopped before planning)"
             out.append(RunSummary(run_id=f.stem, started=started or first_ts, prompt=prompt,
-                                  mode=mode, agents=agents, outcome=outcome, summary=summary))
+                                  agents=agents, outcome=outcome, summary=summary))
         out.sort(key=lambda r: r.started or "", reverse=True)
         return RunHistory(runs=out[:limit])
 
@@ -241,8 +224,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/brief", response_model=BriefState, responses=errors)
     def get_brief() -> BriefState:
-        if orch is None:
-            raise HTTPException(501, "real agents not configured")
         b = orch.brief()
         return BriefState(exists=b is not None, rev=orch.brief_rev(),
                           brief=BriefDoc(**b) if b else None)
@@ -250,7 +231,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/brief/chat", response_model=BriefChatResponse, responses=errors)
     async def brief_chat(req: BriefChatRequest) -> BriefChatResponse:
         """Onboarding / editing chat: the AI asks questions and drafts the brief."""
-        if orch is None or settings.llm_provider != "openai":
+        if settings.llm_provider != "openai":
             raise HTTPException(501, "the brief chat needs LLM_PROVIDER=openai")
         from .agents.brief import interview
 
@@ -258,8 +239,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/brief/confirm", response_model=BriefState, responses=errors)
     async def brief_confirm(req: BriefConfirmRequest) -> BriefState:
-        if orch is None:
-            raise HTTPException(501, "real agents not configured")
         orch.repo.ensure(REPO_DIR / "workspace_template")
         rev = await asyncio.to_thread(orch.write_brief, req.brief.model_dump(), req.changes)
         orch.brief_session = None
@@ -267,7 +246,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/runs/{run_id}/review", response_model=AgentControlResponse, responses=errors)
     async def review_decision(run_id: str, req: ReviewDecisionRequest) -> AgentControlResponse:
-        if orch is None or runs.active_run_id != run_id:
+        if runs.active_run_id != run_id:
             raise HTTPException(404, f"no active run {run_id}")
         try:
             orch.resolve_review(req.decision, req.alternative)
@@ -281,22 +260,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/agents", response_model=AgentSessionList, responses=errors)
     def agent_sessions() -> AgentSessionList:
         """Finished agents whose conversation can be continued."""
-        if orch is None:
-            raise HTTPException(501, "real agents not configured")
         return AgentSessionList(agents=[AgentSessionInfo(**a) for a in orch.session_list()])
 
     def _start_follow_up(agent_id: str, text: str) -> str:
         return runs.start_task(lambda run_id: orch.continue_run(run_id, agent_id, text))
 
     def _drain_follow_ups() -> None:
-        if orch is not None and orch.pending and runs.active_run_id is None:
+        if orch.pending and runs.active_run_id is None:
             agent_id, text = orch.pending.pop(0)
             orch.log(f"starting queued follow-up for {agent_id}: {text}")
             _start_follow_up(agent_id, text)
-        elif orch is not None and orch.queued and runs.active_run_id is None:
+        elif orch.queued and runs.active_run_id is None:
             prompt, references = orch.queued.pop(0)
             orch.log(f"starting queued request: {prompt}")
-            runs.start(RunMode.real, prompt, references)
+            runs.start(prompt, references)
 
     runs.on_idle = _drain_follow_ups
 
@@ -305,7 +282,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def agent_continue(agent_id: str, req: ContinueRequest) -> AgentControlResponse:
         """Send a finished agent a follow-up; it continues its own conversation in a new run
         (queued until the current run ends, if one is active)."""
-        if orch is None or settings.llm_provider != "openai":
+        if settings.llm_provider != "openai":
             raise HTTPException(501, "follow-ups need real agents with LLM_PROVIDER=openai")
         if agent_id not in orch.sessions:
             raise HTTPException(404, f"no finished conversation for agent {agent_id}")
@@ -325,8 +302,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/pick", response_model=FeatureRef, responses=errors)
     async def pick(req: PickRequest) -> FeatureRef:
         """Pick mode: the B-rep feature under a clicked point (hole, slot, face, …)."""
-        if orch is None:
-            raise HTTPException(501, "no design repo (real agents not configured)")
         build = orch.last_good.get(req.part)
         if build is None:
             raise HTTPException(404, f"unknown part {req.part}")
@@ -338,8 +313,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/checkpoints", response_model=CheckpointList, responses=errors)
     def checkpoints() -> CheckpointList:
-        if orch is None:
-            raise HTTPException(501, "no design repo (real agents not configured)")
         orch.repo.ensure(REPO_DIR / "workspace_template")
         return CheckpointList(checkpoints=[CheckpointInfo(**c) for c in orch.repo.checkpoint_list()],
                               head=orch.repo.head())
@@ -347,8 +320,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/reset", response_model=CheckpointList, responses=errors)
     async def reset(req: ResetRequest) -> CheckpointList:
         """Restore a checkpoint as a new commit (history kept), rebuild, broadcast."""
-        if orch is None:
-            raise HTTPException(501, "no design repo (real agents not configured)")
         if runs.active_run_id is not None:
             raise HTTPException(409, f"run {runs.active_run_id} is active; cancel it first")
         if req.checkpoint not in orch.repo.checkpoints():
@@ -378,12 +349,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             bus.unsubscribe(queue)
 
-    # live design-repo builds first (more specific prefix), then the contract fixtures
-    WORKSPACE_BUILD.mkdir(parents=True, exist_ok=True)
     app.mount("/assets/ws", StaticFiles(directory=WORKSPACE_BUILD), name="ws_assets")
-    app.mount("/assets", StaticFiles(directory=FIXTURE_ASSETS), name="assets")
     # backend dev pages (live.html, m1_viewer.html); the product UI is frontend/
-    app.mount("/dev", StaticFiles(directory=BACKEND_DIR / "spike"), name="dev")
+    app.mount("/dev", StaticFiles(directory=BACKEND_DIR / "dev_ui"), name="dev")
     return app
 
 

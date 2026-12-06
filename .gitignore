@@ -32,5 +32,4 @@ backend/assets/
 .claude/settings.local.json
 
 # Spike outputs
-backend/spike/out/
 workspace_demo/

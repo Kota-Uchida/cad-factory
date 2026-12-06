@@ -1,4 +1,4 @@
-"""M0 CAD spike: proves the CAD toolchain works end to end in WSL.
+"""Installation check: proves the CAD toolchain works end to end on this machine.
 
 1. Build two overlapping boxes plus the §7.5 probe box with build123d.
 2. Export a GLB (our exporter, DESIGN §7.5) and a STEP file.
@@ -6,8 +6,8 @@
 4. Render a PNG headlessly with agentcad.
 5. Re-load the GLB and check the round trip back to the design frame.
 
-Run from backend/:  uv run python spike/spike_cad.py
-Outputs go to backend/spike/out/ (gitignored). Exit code 0 = all checks passed.
+Run from backend/:  uv run python scripts/check_install.py
+Outputs go to a temporary folder (printed). Exit code 0 = all checks passed.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from build123d import Box, Compound, Pos, export_step
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.cad.gltf import export_glb, load_glb_design_frame
 
-OUT = Path(__file__).resolve().parent / "out"
+OUT = Path(tempfile.mkdtemp(prefix="cadfactory-check-"))
 
 
 def check(name: str, ok: bool, detail: str = "") -> bool:
@@ -43,8 +44,8 @@ def main() -> int:
 
     # 2. Export GLB + STEP
     t = time.perf_counter()
-    glb = export_glb({"box_a__solid": a, "box_b__solid": b, "probe__solid": probe}, OUT / "spike.glb")
-    step = OUT / "spike.step"
+    glb = export_glb({"box_a__solid": a, "box_b__solid": b, "probe__solid": probe}, OUT / "check.glb")
+    step = OUT / "check.step"
     export_step(Compound([a, b, probe]), str(step))
     export_step(Compound([a, b]), str(OUT / "boxes.step"))
     results.append(check("export GLB + STEP", glb.exists() and step.exists(),
@@ -65,7 +66,7 @@ def main() -> int:
     t = time.perf_counter()
     proc = subprocess.run(
         ["agentcad", "render", str(step), "--view", "45:30", "--size", "800x600",
-         "--name", "spike", "--no-daemon"],
+         "--name", "check", "--no-daemon"],
         capture_output=True, text=True, timeout=180, cwd=OUT, check=False,
     )
     pngs = sorted(OUT.rglob("*.png"))
@@ -81,6 +82,7 @@ def main() -> int:
     results.append(check("GLB round trip (probe bbox)", np.allclose(bounds, expected, atol=1e-3),
                          json.dumps(np.round(bounds, 3).tolist())))
 
+    print(f"outputs: {OUT}")
     print("ALL PASS" if all(results) else "SOME CHECKS FAILED")
     return 0 if all(results) else 1
 

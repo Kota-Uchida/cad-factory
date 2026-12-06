@@ -10,7 +10,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 REPO_DIR = BACKEND_DIR.parent
 CONTRACT_DIR = REPO_DIR / "contract"
-FIXTURES_DIR = CONTRACT_DIR / "fixtures"
 
 
 class Settings(BaseSettings):
@@ -22,22 +21,18 @@ class Settings(BaseSettings):
     openai_worker_model: str = "gpt-6.2-sol"
     openai_vision_model: str = "gpt-6.2-sol"
     anthropic_api_key: str = ""
-    gemini_api_key: str = ""
     claude_orchestrator_model: str = "claude-opus-5-5"
     claude_worker_model: str = "claude-sonnet-5-5"
-    gemini_model: str = ""
 
     workspace_dir: str = ""  # design repo location; default <repo>/workspace (demo: workspace_demo)
     allow_remote: bool = False  # serve clients other than this machine (no auth: SECURITY.md)
     cadfactory_build_memory_mb: int = 4096  # per part build (agent-written code)
     cadfactory_build_file_mb: int = 512
-    mock_llm: bool = True
     mock_intent: bool = True
     runout_enabled: bool = False
     max_parallel_agents: int = 4
-    max_repair_rounds: int = 3
 
-    # Mock replay pacing: 1.0 = the storyline's own timing, 2.0 = twice as fast.
+    # LLM_PROVIDER=mock pacing: 1.0 = the scripted demo's own timing, 2.0 = twice as fast.
     mock_speed: float = 1.0
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 

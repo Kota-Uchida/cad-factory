@@ -21,11 +21,11 @@ Keep the repo on the Linux filesystem (e.g. `~/cad-factory`), never under `/mnt/
    ```
 3. Configure:
    ```bash
-   cp ../.env.example ../.env   # fill in API keys, or keep MOCK_LLM=true / MOCK_INTENT=true
+   cp ../.env.example ../.env   # add OPENAI_API_KEY, or set LLM_PROVIDER=mock
    ```
 4. Check the toolchain:
    ```bash
-   uv run python spike/spike_cad.py   # prints ALL PASS
+   uv run python scripts/check_install.py   # prints ALL PASS
    uv run pytest -q
    ```
 5. VS Code: select `backend/.venv/bin/python` as the Python interpreter.
@@ -48,13 +48,9 @@ Node 22 is required (Ubuntu's packaged Node 18 is too old for Vite). With
 [nvm](https://github.com/nvm-sh/nvm): `nvm install 22`.
 
 The frontend must follow the coordinate rules in DESIGN §7.5 (design frame is mm Z-up;
-GLBs are standard glTF; one root group maps between them). A minimal reference viewer is
-in `backend/spike/viewer.html`:
-```bash
-cd backend && uv run python spike/spike_cad.py      # writes spike/out/spike.glb
-uv run python -m http.server 8765 --bind 127.0.0.1 --directory spike
-# open http://localhost:8765/viewer.html — the panel must show PASS
-```
+GLBs are standard glTF; one root group maps between them). Until the React frontend lands,
+the working UI is a single page, `backend/dev_ui/live.html`, served by the backend at
+<http://localhost:8000/dev/live.html>; it is also the reference for those rules.
 
 ## Contributing
 Branch from `main` (`be/<topic>` or `fe/<topic>`), keep PRs small, and get the other side's

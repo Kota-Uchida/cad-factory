@@ -6,7 +6,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-CONTRACT_VERSION = "0.7.0"
+CONTRACT_VERSION = "0.8.0"
 
 Vec3 = Annotated[list[float], Field(min_length=3, max_length=3, description="[x, y, z] in mm")]
 

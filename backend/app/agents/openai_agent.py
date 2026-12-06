@@ -1,6 +1,6 @@
 """OpenAI (GPT) planner + worker loop — the default provider (LLM_PROVIDER=openai).
 
-Same behaviour as the Claude Agent SDK path in orchestrator.py, implemented as a plain
+Same behaviour as the Claude Agent SDK path in claude_sdk.py, implemented as a plain
 function-calling loop on the Responses API. Workers get no generic file-write tool: they
 change their part only through ``write_part`` / ``edit_part``, which can touch nothing but
 ``parts/<part>.py`` (the guard is applied anyway).

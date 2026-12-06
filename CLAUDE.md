@@ -21,8 +21,8 @@ Two developers working in parallel: **BE** owns `backend/` and `workspace_templa
 - Backend: develop, test and run inside WSL2 (Ubuntu 24.04) or native Linux/macOS. Never place
   the repo or the design workspace under `/mnt/c`. Frontend: any OS with Node 22.
 - Python 3.12 via `uv` (OCP / agentcad do not support 3.13+).
-- Build mock mode (`MOCK_LLM=true`) and tests for the gate, spec diff, guard, orchestrator
-  event sequence and contract fixtures before relying on real LLM calls.
+- Keep the scripted mock provider (`LLM_PROVIDER=mock`) and tests for the gate, spec diff,
+  guard, orchestrator event sequence and contract working; CI must not need API keys.
 - Never edit `contract/schema.json` or `frontend/src/contract.ts` by hand; regenerate them.
 - Never commit `.env`, API keys, `workspace/` or build artifacts.
 - Every milestone must end in a runnable state that meets its acceptance check in PLAN.md.
@@ -31,7 +31,7 @@ Two developers working in parallel: **BE** owns `backend/` and `workspace_templa
 ## Decisions (2026-12-05)
 - Deadline is under 24 h: scope is M0–M5 (M5 sketch annotation is a must-have), then M10.
   M6 only if ahead; M7–M9 are out.
-- Live demo runs real Claude workers; a one-click switch to the mock replay is the backup.
+- Live demo runs real LLM workers; the scripted mock provider (`LLM_PROVIDER=mock`) is the backup.
 - Models (changed 2026-12-05): **OpenAI GPT is the default** (`LLM_PROVIDER=openai`, default
   model `gpt-6.2-sol`) for the planner, the CAD workers and sketch vision (replaces Gemini).
   The Claude Agent SDK path stays as a fallback (`LLM_PROVIDER=anthropic`). Model IDs live in

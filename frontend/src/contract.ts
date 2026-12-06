@@ -1,5 +1,5 @@
 /* Generated from contract/schema.json by backend/scripts/export_contract.py.
- * Contract version 0.7.0. Do not edit by hand. */
+ * Contract version 0.8.0. Do not edit by hand. */
 
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -27,11 +27,6 @@ export type Event =
   | ReviewResolved
   | BriefUpdated
   | LogEvent;
-/**
- * This interface was referenced by `CadFactoryContract`'s JSON-Schema
- * via the `definition` "RunMode".
- */
-export type RunMode = "mock" | "real";
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
  * via the `definition` "RunOutcome".
@@ -95,10 +90,6 @@ export type ToolStatus = "started" | "ok" | "error";
  */
 export type CodeStatus = "typing" | "saved";
 /**
- * Mode used when a run request omits it
- */
-export type RunMode1 = "mock" | "real";
-/**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
  * via the `definition` "StrokeKind".
  */
@@ -147,7 +138,6 @@ export interface RunStarted {
   run_id: string | null;
   type: "run.started";
   prompt: string;
-  mode: RunMode;
   agents: AgentInfo[];
   /**
    * Design-repo commit the run forks from
@@ -824,7 +814,10 @@ export interface LogEvent {
 export interface Health {
   status: "ok";
   contract_version: string;
-  default_mode: RunMode1;
+  /**
+   * False when no LLM is configured: POST /api/runs answers 501
+   */
+  agents_available: boolean;
   mock_intent: boolean;
   runout_enabled: boolean;
   /**
@@ -894,7 +887,6 @@ export interface RunSummary {
   run_id: string;
   started: string | null;
   prompt: string;
-  mode: string | null;
   agents: {
     [k: string]: unknown;
   }[];
@@ -1057,10 +1049,6 @@ export interface ResetRequest {
 export interface CreateRunRequest {
   prompt: string;
   annotation?: AnnotationPayload | null;
-  /**
-   * Defaults to the server's default_mode
-   */
-  mode?: RunMode | null;
   /**
    * Features picked in pick mode, cited in the prompt
    */
@@ -1228,7 +1216,6 @@ export interface FeatureRef {
  */
 export interface CreateRunResponse {
   run_id: string;
-  mode: RunMode;
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema

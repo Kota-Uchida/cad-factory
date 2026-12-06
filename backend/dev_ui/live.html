@@ -146,7 +146,6 @@
   <button class="ghost sm" id="brief-btn" title="Product brief: the design intent every change is checked against">📋 Brief</button>
   <select id="cp" title="checkpoints (newest first)" style="max-width:300px"></select>
   <button class="ghost sm" id="reset" title="Restore the selected checkpoint (saved as a new commit; history is kept)">⟲ Reset</button>
-  <select id="mode" title="agents"><option value="real">AI agents</option><option value="mock">mock replay</option></select>
 </header>
 
 <div id="app">
@@ -708,7 +707,7 @@ async function onEvent(e) {
     case 'run.started': { const keep = e.agents.length === 1 && e.agents[0].agent_id === selected ? selected : null;
       agentAction.clear(); changedAgents.clear(); e.agents.forEach((a) => agentAction.set(a.agent_id, /^edit/.test(a.task) ? 'edit' : 'add'));
       refs.clear(); renderRefs(); setPickMode(false); runInfo = e; agents.clear(); thoughts.clear(); tools.clear(); code.clear(); selected = keep;
-      renderCode(); renderCards(); setStatus(`▶ running: ${e.agents.map((a) => `${a.agent_id}→${a.part}`).join(', ')}`); $('go').disabled = e.mode === 'mock'; $('cancel').disabled = false;
+      renderCode(); renderCards(); setStatus(`▶ running: ${e.agents.map((a) => `${a.agent_id}→${a.part}`).join(', ')}`); $('cancel').disabled = false;
       logLine(`▶ run ${e.run_id}: ${e.prompt}`); break; }
     case 'agent.update': agents.set(e.agent_id, e); renderCards(); deliverWaiting(); await setWork(e);
       if (['merged', 'failed', 'cancelled'].includes(e.status)) { for (const o of diffs.get(e.agent_id) ?? []) workRoot.remove(o); diffs.delete(e.agent_id); } break;
@@ -748,15 +747,14 @@ $('go').onclick = async () => {
   document.querySelectorAll('#attention .fyi').forEach((x) => x.remove());
   $('go').disabled = true;
   const prompt = $('prompt').value;
-  const r = await post('/api/runs', { prompt, mode: $('mode').value, references: [...refs.values()].filter((x) => prompt.includes(`[${x.ref_id}`)) });
+  const r = await post('/api/runs', { prompt, references: [...refs.values()].filter((x) => prompt.includes(`[${x.ref_id}`)) });
   const body = await r.json();
   if (!r.ok) { logLine(`error ${r.status}: ${body.detail}`, 'error'); setStatus(`error: ${body.detail}`); $('go').disabled = false; if (r.status === 409 && /brief/i.test(body.detail)) openBrief(); }
-  else { shownRun = 'live'; $('run-sel').value = 'live'; announce(body.run_id, $('mode').value); }
+  else { shownRun = 'live'; $('run-sel').value = 'live'; announce(body.run_id); }
 };
 // the server answers with the active run's id when it adds a request to that run
-function announce(runId, mode) {
+function announce(runId) {
   const joined = runInfo && runInfo.run_id === runId;
-  $('go').disabled = !joined && mode === 'mock';
   setStatus(joined ? '💬 added to the current run' : '⚖ design review…');
 }
 $('cancel').onclick = () => runInfo && post(`/api/runs/${runInfo.run_id}/cancel`);
@@ -889,7 +887,7 @@ async function sendChat() {
   const sent = chat.items.map((it) => it.ref);
   const prompt = `${sent.map((r, i) => `${sent.length > 1 ? (i + 1) + '=' : ''}[${r.ref_id} ${r.title}]`).join(' ')} ${text}`;
   $('chat-text').value = ''; closeChat();
-  const item = { prompt, refs: sent, mode: $('mode').value };
+  const item = { prompt, refs: sent };
   $('prompt').value = prompt;   // keep a visible record of what was asked
   // the server's planner decides who takes it; talk to the owner directly only if it cannot
   if (await startRun(item) === 'busy' && !await tellOwner(item)) {
@@ -917,8 +915,8 @@ async function tellOwner(item) {
   setStatus(`💬 sent to ${owner.agent_id} while it works`); selectAgent(owner.agent_id); return true;
 }
 async function startRun(item) {
-  const r = await post('/api/runs', { prompt: item.prompt, mode: item.mode, references: item.refs.filter((x) => x.bbox) });
-  if (r.ok) { announce((await r.json()).run_id, item.mode); return 'started'; }
+  const r = await post('/api/runs', { prompt: item.prompt, references: item.refs.filter((x) => x.bbox) });
+  if (r.ok) { announce((await r.json()).run_id); return 'started'; }
   const { detail } = await r.json();
   if (r.status === 409 && /still active/.test(detail)) return 'busy';
   logLine(`error ${r.status}: ${detail}`, 'error'); alert(detail); return 'error';
@@ -1031,6 +1029,10 @@ addEventListener('resize', resize); new ResizeObserver(resize).observe(view); re
 renderer.setAnimationLoop(() => { controls.update(); placeChat(); renderer.render(scene, camera); });
 loadCheckpoints(); loadSessions(); loadHistory();
 Promise.all([loadBrief(), fetch('/api/health').then((r) => r.json())]).then(([b, h]) => {
+  if (!h.agents_available) {  // view-only: no LLM configured
+    setStatus('no LLM configured: set OPENAI_API_KEY in .env, or LLM_PROVIDER=mock for the scripted demo');
+    return;
+  }
   // the scripted demo captures the goal from the first request: no onboarding window
   if (b && !b.exists && h.llm_provider !== 'mock') openBrief();
 });

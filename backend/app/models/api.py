@@ -7,14 +7,15 @@ from typing import Any, Literal
 from pydantic import Field
 
 from .common import AssetUrl, BBox, Model, RequestModel, Vec3
-from .events import GateReport, PartInfo, RunMode
+from .events import GateReport, PartInfo
 from .intent import AnnotationPayload, IntentSpec
 
 
 class Health(Model):
     status: Literal["ok"] = "ok"
     contract_version: str
-    default_mode: RunMode = Field(description="Mode used when a run request omits it")
+    agents_available: bool = Field(
+        description="False when no LLM is configured: POST /api/runs answers 501")
     mock_intent: bool
     runout_enabled: bool
     llm_provider: str = Field("openai", description="openai | anthropic | mock (scripted demo)")
@@ -55,14 +56,12 @@ class PickRequest(RequestModel):
 class CreateRunRequest(RequestModel):
     prompt: str = Field(min_length=1)
     annotation: AnnotationPayload | None = None
-    mode: RunMode | None = Field(None, description="Defaults to the server's default_mode")
     references: list[FeatureRef] = Field(
         default_factory=list, description="Features picked in pick mode, cited in the prompt")
 
 
 class CreateRunResponse(Model):
     run_id: str
-    mode: RunMode
 
 
 class IntentRequest(RequestModel):
@@ -175,7 +174,6 @@ class RunSummary(Model):
     run_id: str
     started: str | None
     prompt: str
-    mode: str | None
     agents: list[dict[str, Any]]
     outcome: str | None
     summary: str | None
