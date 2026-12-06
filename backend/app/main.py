@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from .agents.llm import REAL_PROVIDERS
-from .config import BACKEND_DIR, REPO_DIR, Settings, get_settings
+from .config import REPO_DIR, Settings, get_settings
 
 FRONTEND_DIST = REPO_DIR / "frontend" / "dist"
 from .events import EventBus
@@ -354,8 +354,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             bus.unsubscribe(queue)
 
     app.mount("/assets/ws", StaticFiles(directory=WORKSPACE_BUILD), name="ws_assets")
-    # the original single-page UI, kept until the React app replaces it (PLAN A5)
-    app.mount("/dev", StaticFiles(directory=BACKEND_DIR / "dev_ui"), name="dev")
     # the React app (frontend/), once built with `npm run build`; mounted last
     if (FRONTEND_DIST / "index.html").is_file():
         app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="ui")

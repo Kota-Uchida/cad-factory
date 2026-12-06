@@ -59,8 +59,8 @@ export function BottomPanel() {
   return (
     <section className="col-start-2 flex min-h-0 flex-col bg-panel">
       <div className="flex items-center gap-1 border-b border-line px-2.5 py-1.25">
-        <button className={tabClass('graph')} onClick={() => setTab('graph')}>🌿 Graph</button>
-        <button className={tabClass('log')} onClick={() => setTab('log')}>📜 Log</button>
+        <button className={tabClass('graph')} data-testid="tab-graph" onClick={() => setTab('graph')}>🌿 Graph</button>
+        <button className={tabClass('log')} data-testid="tab-log" onClick={() => setTab('log')}>📜 Log</button>
         <span className="flex-1" />
         {tab === 'graph' && <>
           <label className="mr-2 text-xs text-muted">

@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Colours of the original live page (backend/dev_ui/live.html). */
+/* Dark CAD theme (kept from the original single-page UI). */
 @theme {
   --color-bg: #111318;
   --color-panel: #181b21;

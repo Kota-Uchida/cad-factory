@@ -56,14 +56,20 @@ cd frontend
 npm ci
 npm run build        # writes frontend/dist; the backend then serves the UI at http://localhost:8000/
 npm run dev          # or: hot-reload dev server at http://localhost:5173, proxying to the backend on :8000
-npm run typecheck && npm run lint && npm test
 ```
 
-Set `CADFACTORY_BACKEND` to point the dev server at a backend on another address.
-The React UI is being ported from `backend/dev_ui/live.html` step by step; until the port is
-complete, that page is still served at <http://localhost:8000/dev/live.html> with every feature.
-The viewer follows the coordinate rules in DESIGN §7.5 (design frame is mm Z-up; GLBs are
-standard glTF; one root group maps between them).
+Set `CADFACTORY_BACKEND` to point the dev server at a backend on another address. The viewer
+follows the coordinate rules in DESIGN §7.5 (design frame is mm Z-up; GLBs are standard glTF;
+one root group maps between them).
+
+**Using the UI.** Describe a change and press Run: you watch each agent's plan, thoughts, tool
+calls and code, and its part being built in 3D (green = new, blue = changed, red = clash).
+While agents work you can message one, undo its last edit or stop it. Hover the model and
+press **C** (or Ctrl+click) to ask about a spot; 🎯 Pick (or Alt) references a hole, slot or
+face in the request. A request that breaks a *critical* principle of the product brief
+(📋 Brief) pauses for your decision. The graph below the viewer shows every code version per
+agent; any version can be viewed in 3D, and past runs are in its menu. ⟲ Reset restores a
+checkpoint. Without API keys, `LLM_PROVIDER=mock` plays a scripted demo.
 
 ## Contributing
 Branch from `main`, keep PRs small, and open a PR; don't push to `main` directly.
@@ -74,6 +80,10 @@ cd backend
 uv run ruff check app tests scripts
 uv run pytest -q
 uv run python scripts/export_contract.py --check   # after changing app/models/ (needs Node 22)
+
+cd ../frontend
+npm run typecheck && npm run lint && npm test
+npm run build && npx playwright install chromium && npm run e2e   # the scripted demo through the UI
 ```
 
 ## Security

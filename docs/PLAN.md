@@ -184,7 +184,7 @@ structured JSON) → spec notes for new parts → parallel workers (Agent SDK, t
 → checkpoint → `assembly.updated`. Verified: "add a LiDAR mount" (71 s, contract mismatch
 self-repaired) and "make it 20 mm taller + add a battery box" in parallel (77 s, 2 repairs).
 Try it: `MOCK_LLM=false uv run uvicorn app.main:app --port 8000`, open
-`http://localhost:8000/dev/live.html`, or `uv run python scripts/run_agents.py "<prompt>"`.
+`http://localhost:8000/` (the single-page UI then; the React UI since A5), or `uv run python scripts/run_agents.py "<prompt>"`.
 Switched to GPT as default (2026-12-05): `gpt-6.2-sol` planned 3 agents for "LiDAR mount +
 battery box with lid", all merged in 96 s with two gate-driven repairs.
 Not done yet: scripted mock agents through the real gate (the fixture replay is the

@@ -76,6 +76,8 @@ interface UiState {
   graphSel: number | null
   showTools: boolean
   timeTravel: TimeTravel | null
+  /** full-screen title over the viewer (demo autopilot) */
+  titleCard: { text: string; sub: string } | null
 }
 
 export interface Store extends State, UiState {
@@ -112,6 +114,7 @@ export const useStore = create<Store>((set) => ({
   graphSel: null,
   showTools: false,
   timeTravel: null,
+  titleCard: null,
   apply: (e) => set((s) => applyEvent(s, e)),
   set: (patch) => set(patch),
   update: (fn) => set(fn),

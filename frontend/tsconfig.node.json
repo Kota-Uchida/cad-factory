@@ -2,7 +2,8 @@
   "compilerOptions": {
     "target": "ES2022",
     "lib": [
-      "ES2023"
+      "ES2023",
+      "DOM"
     ],
     "module": "ESNext",
     "moduleResolution": "bundler",
@@ -17,6 +18,7 @@
     "vite.config.ts",
     "eslint.config.js",
     "e2e",
-    "playwright.config.ts"
+    "playwright.config.ts",
+    "src/cadDemo.ts"
   ]
 }

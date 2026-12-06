@@ -49,7 +49,7 @@ function Intervene() {
           <button className="btn-sm" data-testid="iv-continue" onClick={() => void continueAgent()}>▶ Continue</button>
         )}
         <span className="flex-1" />
-        <button className="btn-ghost btn-sm" onClick={() => selectAgent(null)}>×</button>
+        <button className="btn-ghost btn-sm" data-testid="iv-close" onClick={() => selectAgent(null)}>×</button>
       </div>
     </div>
   )

@@ -1,6 +1,7 @@
-"""Hackathon demo autopilot: drives the live page through the storyboard with Playwright.
+"""Demo autopilot: drives the web UI through the storyboard with Playwright.
 
-Start the demo backend first (scripted AI, separate demo workspace, port 8001):
+Build the UI once (`cd frontend && npm ci && npm run build`), then start the demo backend
+(scripted AI, separate demo workspace, port 8001):
 
     cd backend
     env -u OPENAI_API_KEY LLM_PROVIDER=mock MOCK_SPEED=1 \\
@@ -36,6 +37,9 @@ PROMPT_1 = ("I'd like a small outdoor rover with a battery I can swap from the t
             "a Raspberry Pi 5 and a front camera.")
 MOVE_ASK = "That bracket should sit a little farther back."
 PROMPT_2 = "Add a fixed top panel to close the top."
+
+PROMPT_BOX = '[data-testid="prompt"]'
+RUN_BUTTON = '[data-testid="run"]'
 
 VIEW_START = ([330, -430, 330], [0, 0, 50])
 VIEW_BUILD = ([250, -330, 250], [-5, 0, 55])
@@ -138,9 +142,9 @@ def main() -> int:
             args=[f"--window-size={args.width},{args.height}", "--use-gl=angle",
                   "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         page = browser.new_page(viewport={"width": args.width, "height": args.height - 80})
-        page.goto(base + "/dev/live.html")
+        page.goto(base + "/")
         page.wait_for_function("window.cadDemo && cadDemo.hasPart('chassis_base')", timeout=90000)
-        page.evaluate("document.getElementById('prompt').value = ''")
+        page.fill(PROMPT_BOX, "")
         view(page, VIEW_START, 10)
         page.wait_for_timeout(1500)
 
@@ -157,9 +161,9 @@ def main() -> int:
         # ---------------------------------------------------------------- shot 1 (10 s)
         t = shot(1, "type the request and send it")
         page.wait_for_timeout(600)
-        type_into(page, "#prompt", PROMPT_1, args.cps)
+        type_into(page, PROMPT_BOX, PROMPT_1, args.cps)
         page.wait_for_timeout(500)
-        page.click("#go")
+        page.click(RUN_BUTTON)
         hold_until(t + 10)
         snap(1)
 
@@ -184,7 +188,7 @@ def main() -> int:
         page.keyboard.down("Control")
         page.mouse.click(pt["x"], pt["y"])
         page.keyboard.up("Control")
-        page.wait_for_selector("#chat", state="visible", timeout=10000)
+        page.wait_for_selector('[data-testid="chat-text"]', state="visible", timeout=10000)
         page.wait_for_timeout(600)
         page.keyboard.type(MOVE_ASK, delay=1000 / args.cps)
         page.wait_for_timeout(400)
@@ -201,20 +205,20 @@ def main() -> int:
 
         # ---------------------------------------------------------------- shot 4 (19 s)
         page.wait_for_function("!cadDemo.state().running", timeout=60000)
-        if page.is_visible("#iv-close"):
-            page.click("#iv-close")  # close the camera agent's panel from shot 3
+        if page.is_visible('[data-testid="iv-close"]'):
+            page.click('[data-testid="iv-close"]')  # close the camera agent's panel from shot 3
         t = shot(4, "fixed top panel → conflict with battery swap → removable cover")
         view(page, VIEW_REVIEW, 2500)
-        type_into(page, "#prompt", PROMPT_2, args.cps)
+        type_into(page, PROMPT_BOX, PROMPT_2, args.cps)
         page.wait_for_timeout(400)
-        page.click("#go")
-        page.wait_for_selector("#attention .review", timeout=30000)
+        page.click(RUN_BUTTON)
+        page.wait_for_selector('[data-testid="review"]', timeout=30000)
         say("   review card shown — hold for reading")
         page.wait_for_timeout(800)
         if args.screens:
             page.screenshot(path=f"{args.screens}/shot4_review.png")
         page.wait_for_timeout(5700)  # silence: let the viewer read the AI's answer
-        page.click("#attention .review .alt")
+        page.click('[data-testid="review-alt-0"]')
         hold_until(t + 19)
         snap(4)
 

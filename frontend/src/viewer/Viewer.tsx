@@ -5,6 +5,7 @@ import { Canvas } from '@react-three/fiber'
 import { ACESFilmicToneMapping } from 'three'
 import { useStore } from '../store/store'
 import { Assembly } from './Assembly'
+import { DemoBridge } from './DemoBridge'
 import { DesignFrame } from './DesignFrame'
 import { StudioEnvironment } from './Environment'
 import { GlbOverlays, WorldOverlays } from './Overlays'
@@ -38,6 +39,7 @@ export function Viewer() {
       </DesignFrame>
       <WorldOverlays />
       <ChatAnchors />
+      <DemoBridge />
     </Canvas>
   )
 }

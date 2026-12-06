@@ -6,6 +6,7 @@ import { CodePanel } from './overlays/CodePanel'
 import { Legend, Toast } from './overlays/Flashes'
 import { GatePanel } from './overlays/GatePanel'
 import { TimeTravelBanner } from './overlays/TimeTravelBanner'
+import { TitleCard } from './overlays/TitleCard'
 import { Header } from './panels/Header'
 import { Sidebar } from './panels/Sidebar'
 import { Tooltip } from './viewer/Tooltip'
@@ -43,6 +44,7 @@ export function App() {
           <Legend />
           <Toast />
           <TimeTravelBanner />
+          <TitleCard />
         </main>
         <div className="col-start-2 cursor-row-resize bg-line hover:bg-[#3b4250]" title="drag to resize" onPointerDown={onResize} />
         <BottomPanel />
