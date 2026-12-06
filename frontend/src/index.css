@@ -68,4 +68,31 @@
   @keyframes blink { 50% { opacity: 0; } }
   .legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 3px;
                          margin-right: 5px; vertical-align: -1px; background: var(--c); }
+
+  /* needs your attention */
+  .review { border: 1px solid #dc2626; background: rgba(127, 29, 29, .2); border-radius: 8px; padding: 9px 10px; margin-bottom: 8px; }
+  .review b.t { color: #fca5a5; }
+  .review .cf { margin: 5px 0; font-size: 12px; } .review .cf b { color: #fecaca; }
+  .review .alt { display: block; width: 100%; text-align: left; margin-top: 6px; background: #14532d; white-space: normal; }
+  .review .alt small { display: block; color: #bbf7d0; font-weight: 400; }
+  .prop, .fyi { border: 1px solid #a16207; background: rgba(161, 98, 7, .13); border-radius: 8px; padding: 8px 10px;
+                margin-bottom: 8px; font-size: 12px; }
+  .prop b, .fyi b { color: #fde68a; }
+  .prop textarea { height: 50px; font-size: 12px; margin: 5px 0; }
+  .x { float: right; cursor: pointer; color: #a8a29e; background: none; padding: 0 2px; }
+
+  /* the box for talking to the selected agent */
+  .intervene { background: #1a2030; border: 1px solid #2f3a55; border-radius: 8px; padding: 8px; margin-bottom: 8px; }
+  .intervene textarea { height: 46px; font-size: 12px; margin: 5px 0; }
+
+  /* brief window */
+  .msg { margin: 8px 0; padding: 8px 10px; border-radius: 8px; max-width: 92%; white-space: pre-wrap; }
+  .msg.user { background: #1e3a8a; margin-left: auto; } .msg.ai { background: #2a2f38; }
+  .msg .q { margin-top: 6px; padding: 5px 8px; background: #181b21; border-radius: 6px; cursor: pointer; font-size: 12px; }
+  .msg .q:hover { background: #3b4250; }
+  .draft .k { color: var(--color-muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin-top: 10px; }
+  .draft .pr { margin: 6px 0; padding: 6px 8px; border-left: 3px solid #52525b; background: #22252d; border-radius: 4px; }
+  .draft .why { color: var(--color-muted); font-size: 12px; } .draft .chg { color: #fde68a; }
+  .sev { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 8px; margin-left: 6px; }
+  .sev.critical { background: #dc2626; } .sev.guideline { background: #3f3f46; }
 }

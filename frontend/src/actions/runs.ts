@@ -1,29 +1,23 @@
 /** Starting and cancelling runs (POST /api/runs, /api/runs/{id}/cancel). */
 import { ApiError, postJSON } from '../api/client'
 import type { CreateRunRequest, CreateRunResponse } from '../contract'
-import { runAccepted } from '../store/reducer'
+import { dropNotes, runAccepted } from '../store/reducer'
 import { useStore } from '../store/store'
-
-const now = () => new Date().toISOString()
-
-function logError(text: string) {
-  useStore.getState().update((s) => ({
-    log: [...s.log, { ts: now(), text, level: 'error' as const }],
-    status: text,
-  }))
-}
+import { openBrief } from './brief'
+import { errorText, logUi } from './log'
 
 export async function startRun(prompt: string): Promise<void> {
   const { set, update } = useStore.getState()
   if (!prompt.trim()) return
+  update(dropNotes)
   set({ posting: true })
   try {
     const body: CreateRunRequest = { prompt }
     const res = await postJSON<CreateRunResponse>('/api/runs', body)
     update((s) => runAccepted(s, res.run_id))
   } catch (err) {
-    const detail = err instanceof ApiError ? `error ${err.status}: ${err.message}` : `error: ${String(err)}`
-    logError(detail)
+    logUi(errorText(err), 'error')
+    if (err instanceof ApiError && err.status === 409 && /brief/i.test(err.message)) openBrief()
   } finally {
     set({ posting: false })
   }
@@ -35,7 +29,7 @@ export async function cancelRun(): Promise<void> {
   try {
     await postJSON<void>(`/api/runs/${runId}/cancel`)
   } catch (err) {
-    logError(`cancel failed: ${err instanceof Error ? err.message : String(err)}`)
+    logUi(`cancel failed: ${errorText(err)}`, 'error')
   }
 }
 

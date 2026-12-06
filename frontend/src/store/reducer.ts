@@ -10,6 +10,9 @@ import type {
   Event,
   GateReport,
   PartInfo,
+  ProposalCreated,
+  ReviewNoted,
+  ReviewRequired,
   RunStarted,
   ToolStatus,
 } from '../contract'
@@ -47,6 +50,12 @@ export interface Thought {
   kind: 'reasoning' | 'message'
 }
 
+/** Cards in "Needs your attention": a blocking review, a non-blocking note, a suggestion. */
+export type Attention =
+  | { kind: 'review'; key: string; e: ReviewRequired }
+  | { kind: 'fyi'; key: string; e: ReviewNoted }
+  | { kind: 'proposal'; key: string; e: ProposalCreated }
+
 export interface State {
   /** merged assembly: the base layer of the viewer */
   parts: PartInfo[]
@@ -75,6 +84,10 @@ export interface State {
   clashes: Conflict[]
   /** agent whose card is selected (code panel, later messages) */
   selected: string | null
+
+  attention: Attention[]
+  /** parts a new proposal is about: they glow for a moment */
+  glow: { seq: number; parts: string[] } | null
 
   /** seq of the last event that should flash the colour legend / a toast */
   legendSeq: number | null
@@ -105,6 +118,8 @@ const runSlices = {
   clashes: [],
   selected: null,
   legendSeq: null,
+  attention: [],
+  glow: null,
 } satisfies Partial<State>
 
 export const initialState: State = {
@@ -248,13 +263,23 @@ export function applyEvent(s: State, e: Event): State {
     case 'checkpoint.created':
       return addLog(s, e.ts, `⚑ ${e.checkpoint_id}: ${e.summary}`)
     case 'review.required':
-      return addLog(s, e.ts, `⚖ review: ${e.summary}`, 'warning')
+      return addLog({
+        ...s,
+        attention: [...s.attention, { kind: 'review', key: `review-${e.review_id}`, e }],
+        status: '⏸ waiting for your decision on the design review',
+      }, e.ts, `⚖ review: ${e.summary}`, 'warning')
     case 'review.noted':
-      return addLog(s, e.ts, `⚖ review note: ${e.summary}`)
+      return addLog({ ...s, attention: [...s.attention, { kind: 'fyi', key: `fyi-${e.seq}`, e }] },
+        e.ts, `⚖ review note: ${e.summary}`)
     case 'review.resolved':
-      return addLog(s, e.ts, `⚖ decision: ${e.decision}`)
+      return addLog({ ...s, attention: s.attention.filter((a) => a.key !== `review-${e.review_id}`) },
+        e.ts, `⚖ decision: ${e.decision}`)
     case 'proposal.created':
-      return addLog(s, e.ts, `💡 ${e.title}`)
+      return addLog({
+        ...s,
+        attention: [...s.attention, { kind: 'proposal', key: `proposal-${e.proposal_id}`, e }],
+        glow: { seq: e.seq, parts: e.parts },
+      }, e.ts, `💡 ${e.title}`)
 
     case 'log':
       return e.level === 'debug' ? s : addLog(s, e.ts, `[${e.agent_id ?? 'orch'}] ${e.message}`, e.level)
@@ -270,3 +295,17 @@ export function runAccepted(s: State, runId: string): State {
   const joined = s.run?.run_id === runId && s.activeRunId === runId
   return { ...s, activeRunId: runId, status: joined ? '💬 added to the current run' : '⚖ design review…' }
 }
+
+export const dismiss = (s: State, key: string): State => ({ ...s, attention: s.attention.filter((a) => a.key !== key) })
+
+/** A new request from the request box: earlier FYI notes are done with. */
+export const dropNotes = (s: State): State => ({ ...s, attention: s.attention.filter((a) => a.kind !== 'fyi') })
+
+/** The design was reset to a checkpoint (the server sends the new assembly itself). */
+export function afterReset(s: State, checkpoint: string): State {
+  return addLog({ ...s, ...runSlices, status: `⟲ reset to ${checkpoint}` }, new Date().toISOString(), `⟲ reset to ${checkpoint}`)
+}
+
+/** A line in the log from the UI itself (results of the human's actions). */
+export const note = (s: State, text: string, level: LogLevel = 'info'): State =>
+  addLog(s, new Date().toISOString(), text, level)

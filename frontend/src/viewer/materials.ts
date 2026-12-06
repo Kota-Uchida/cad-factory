@@ -70,3 +70,10 @@ export function disposeStyled(root: Object3D) {
     if (m.isMesh) (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose())
   })
 }
+
+export function setEmissive(root: Object3D, hex: number) {
+  root.traverse((o) => {
+    const m = (o as Mesh).material as MeshStandardMaterial | undefined
+    if ((o as Mesh).isMesh && m?.emissive) m.emissive.setHex(hex)
+  })
+}

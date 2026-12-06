@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentStatus, Event } from '../contract'
-import { applyEvent, initialState, MAX_LOG, runAccepted, type State } from './reducer'
+import { afterReset, applyEvent, dismiss, dropNotes, initialState, MAX_LOG, runAccepted, type State } from './reducer'
 
 const base = { seq: 1, ts: '2026-12-06T12:00:00Z', run_id: null }
 const part = (p: string) => ({ part: p, owner: 'template', glb_url: `/assets/ws/${p}.glb`,
@@ -128,5 +128,44 @@ describe('runs', () => {
     expect(s.selected).toBe('A1')
     s = applyEvent(s, started)
     expect(s.selected).toBeNull()
+  })
+})
+
+describe('attention', () => {
+  const conflict = { principle_id: 'P1', principle: 'Battery from the top', explanation: 'a panel covers it' }
+  const required = ev({ type: 'review.required', review_id: 'rv1', request: 'Add a fixed top panel', verdict: 'conflict',
+    summary: 'breaks P1', conflicts: [conflict], alternatives: [{ title: 'Removable cover', prompt: 'Add a removable cover' }] })
+
+  it('a blocking review waits for the human until it is resolved', () => {
+    let s = run(required)
+    expect(s.attention.map((a) => a.key)).toEqual(['review-rv1'])
+    expect(s.status).toBe('⏸ waiting for your decision on the design review')
+    s = applyEvent(s, ev({ type: 'review.resolved', review_id: 'rv1', decision: 'alternative', prompt: 'Add a removable cover' }))
+    expect(s.attention).toEqual([])
+  })
+
+  it('notes go when the next request starts; proposals stay until dismissed and make their parts glow', () => {
+    let s = run(
+      ev({ type: 'review.noted', request: 'x', summary: 'tension with P3', conflicts: [conflict] }),
+      ev({ type: 'proposal.created', proposal_id: 'p1', title: 'Re-seat the bracket', reason: 'lost contact',
+        parts: ['camera_bracket'], prompt: 'Move the bracket', source: 'geometry' }),
+    )
+    expect(s.attention.map((a) => a.kind)).toEqual(['fyi', 'proposal'])
+    expect(s.glow?.parts).toEqual(['camera_bracket'])
+    s = dropNotes(s)
+    expect(s.attention.map((a) => a.kind)).toEqual(['proposal'])
+    s = dismiss(s, 'proposal-p1')
+    expect(s.attention).toEqual([])
+  })
+
+  it('a reset clears the run and what needs attention, but keeps the assembly', () => {
+    let s = run(ev({ type: 'assembly.updated', commit: 'abc', assembly_url: null, parts: [part('chassis_base')] }),
+      started, update('A1', 'lidar_mount', 'building', '/c/v1.glb'), required)
+    s = afterReset(s, 'cp/1')
+    expect(s.agents).toEqual({})
+    expect(s.work).toEqual({})
+    expect(s.attention).toEqual([])
+    expect(s.parts).toHaveLength(1)
+    expect(s.status).toBe('⟲ reset to cp/1')
   })
 })

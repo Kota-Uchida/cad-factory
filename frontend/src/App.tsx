@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { bootstrap } from './bootstrap'
 import { BottomPanel } from './panels/BottomPanel'
+import { BriefWindow } from './overlays/BriefWindow'
 import { CodePanel } from './overlays/CodePanel'
 import { Legend, Toast } from './overlays/Flashes'
 import { GatePanel } from './overlays/GatePanel'
@@ -27,6 +28,7 @@ export function App() {
         <BottomPanel />
       </div>
       <Tooltip />
+      <BriefWindow />
     </div>
   )
 }

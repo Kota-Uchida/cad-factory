@@ -1,6 +1,6 @@
 /** The app's single store: server state (from applyEvent) plus local UI state. */
 import { create } from 'zustand'
-import type { Event, Health } from '../contract'
+import type { AgentSessionInfo, BriefState, CheckpointInfo, Event, Health } from '../contract'
 import { applyEvent, initialState, type State } from './reducer'
 
 export interface Hover {
@@ -24,6 +24,15 @@ interface UiState {
   posting: boolean
   codeOpen: boolean
   codeMode: 'diff' | 'full'
+  /** finished agents that can take a follow-up (GET /api/agents) */
+  sessions: Record<string, AgentSessionInfo>
+  /** text for the selected agent (message / undo reason / follow-up) */
+  ivText: string
+  checkpoints: CheckpointInfo[]
+  checkpoint: string
+  brief: BriefState | null
+  /** the brief window: closed, or open with a prefilled message */
+  briefWindow: { prefill: string } | null
 }
 
 export interface Store extends State, UiState {
@@ -42,6 +51,12 @@ export const useStore = create<Store>((set) => ({
   posting: false,
   codeOpen: false,
   codeMode: 'diff',
+  sessions: {},
+  ivText: '',
+  checkpoints: [],
+  checkpoint: 'cp/0',
+  brief: null,
+  briefWindow: null,
   apply: (e) => set((s) => applyEvent(s, e)),
   set: (patch) => set(patch),
   update: (fn) => set(fn),
