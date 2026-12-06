@@ -9,13 +9,16 @@ import { DesignFrame } from './DesignFrame'
 import { StudioEnvironment } from './Environment'
 import { GlbOverlays, WorldOverlays } from './Overlays'
 import { Pickable } from './Pickable'
+import { ChatAnchors, PickHighlights } from './PickLayer'
 import { WorkLayer } from './WorkLayer'
 
 export function Viewer() {
   const setStore = useStore((s) => s.set)
+  const picking = useStore((s) => s.pickMode)
   return (
     <Canvas
       data-testid="viewer"
+      style={{ cursor: picking ? 'crosshair' : undefined }}
       camera={{ fov: 38, near: 1, far: 20000, position: [330, -430, 330], up: [0, 0, 1] }}
       gl={{ antialias: true, toneMapping: ACESFilmicToneMapping }}
       onPointerLeave={() => setStore({ hover: null })}
@@ -31,8 +34,10 @@ export function Viewer() {
           <WorkLayer />
         </Pickable>
         <GlbOverlays />
+        <PickHighlights />
       </DesignFrame>
       <WorldOverlays />
+      <ChatAnchors />
     </Canvas>
   )
 }

@@ -2,6 +2,8 @@
 import { loadSessions } from './actions/agents'
 import { loadBrief, openBrief } from './actions/brief'
 import { loadCheckpoints } from './actions/checkpoints'
+import { onKey, setPickMode } from './actions/pick'
+import { deliverWaiting, dropWaiting, startWaiting } from './actions/waiting'
 import { getJSON } from './api/client'
 import { connectEvents } from './api/events'
 import type { Event, Health } from './contract'
@@ -9,8 +11,25 @@ import { DEFAULT_PROMPT, MOCK_PROMPT, useStore } from './store/store'
 
 /** Follow-up fetches some events call for (lists the events do not carry). */
 function afterEvent(e: Event) {
-  if (e.type === 'checkpoint.created') void loadCheckpoints()
-  if (e.type === 'run.finished') void loadSessions()
+  switch (e.type) {
+    case 'checkpoint.created':
+      void loadCheckpoints()
+      break
+    case 'run.started':
+      // the references went with the request
+      useStore.getState().set({ refs: {} })
+      setPickMode(false)
+      break
+    case 'agent.update':
+      void deliverWaiting()
+      break
+    case 'run.finished':
+      void loadSessions()
+      if (Date.parse(e.ts) < useStore.getState().openedAt - 1000) break // replayed, not live
+      if (/cancelled by the user/i.test(e.summary)) dropWaiting()
+      else void startWaiting()
+      break
+  }
 }
 
 export function bootstrap(): () => void {
@@ -19,6 +38,7 @@ export function bootstrap(): () => void {
     apply(e)
     afterEvent(e)
   }, (connected) => set({ connected }))
+  addEventListener('keydown', onKey)
   void loadCheckpoints()
   void loadSessions()
   void Promise.all([loadBrief(), getJSON<Health>('/api/health')]).then(([brief, health]) => {
@@ -33,5 +53,8 @@ export function bootstrap(): () => void {
     }
     if (brief && !brief.exists) openBrief()
   })
-  return () => stream.close()
+  return () => {
+    stream.close()
+    removeEventListener('keydown', onKey)
+  }
 }

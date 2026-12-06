@@ -1,6 +1,6 @@
 /** The app's single store: server state (from applyEvent) plus local UI state. */
 import { create } from 'zustand'
-import type { AgentSessionInfo, BriefState, CheckpointInfo, Event, Health } from '../contract'
+import type { AgentSessionInfo, BriefState, CheckpointInfo, Event, FeatureRef, Health } from '../contract'
 import { applyEvent, initialState, type State } from './reducer'
 
 export interface Hover {
@@ -13,6 +13,22 @@ export const DEFAULT_PROMPT = 'Add a LiDAR mount on the front deck holes and a b
 /** The scripted mock provider (LLM_PROVIDER=mock) only knows its demo requests; this is the first. */
 export const MOCK_PROMPT =
   "I'd like a small outdoor rover with a battery I can swap from the top, a Raspberry Pi 5 and a front camera."
+
+/** A picked feature. If /api/pick cannot tell, the whole part (then it has no geometry). */
+export type Ref = Pick<FeatureRef, 'ref_id' | 'part' | 'title' | 'label' | 'kind' | 'highlight_url'> & Partial<FeatureRef>
+
+export type Vec3 = [number, number, number]
+
+/** The chat box anchored at spots on the model (C or Ctrl+click). */
+export interface Chat {
+  items: { ref: Ref; point: Vec3 }[]
+}
+
+/** A request that could not run yet: it goes to the owning agent or the next run. */
+export interface Waiting {
+  prompt: string
+  refs: Ref[]
+}
 
 interface UiState {
   connected: boolean
@@ -33,6 +49,15 @@ interface UiState {
   brief: BriefState | null
   /** the brief window: closed, or open with a prefilled message */
   briefWindow: { prefill: string } | null
+  /** pick mode: hover shows features, click references them (also while Alt is held) */
+  pickMode: boolean
+  /** the feature under the pointer in pick mode */
+  pickHover: Ref | null
+  /** features referenced in the request box, by ref_id */
+  refs: Record<string, Ref>
+  chat: Chat | null
+  chatText: string
+  waiting: Waiting[]
 }
 
 export interface Store extends State, UiState {
@@ -57,6 +82,12 @@ export const useStore = create<Store>((set) => ({
   checkpoint: 'cp/0',
   brief: null,
   briefWindow: null,
+  pickMode: false,
+  pickHover: null,
+  refs: {},
+  chat: null,
+  chatText: '',
+  waiting: [],
   apply: (e) => set((s) => applyEvent(s, e)),
   set: (patch) => set(patch),
   update: (fn) => set(fn),

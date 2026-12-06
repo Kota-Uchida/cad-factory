@@ -95,4 +95,12 @@
   .draft .why { color: var(--color-muted); font-size: 12px; } .draft .chg { color: #fde68a; }
   .sev { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 8px; margin-left: 6px; }
   .sev.critical { background: #dc2626; } .sev.guideline { background: #3f3f46; }
+
+  /* picks, references, anchored chat */
+  .ref { display: flex; gap: 6px; background: #2a1d12; border: 1px solid #9a3412; border-radius: 6px; padding: 3px 7px; font-size: 12px; }
+  .ref b { color: #fdba74; } .ref span { flex: 1; }
+  .btn-on { background: var(--color-pick); }
+  .pinnum, .pinnum-static { display: block; width: 18px; height: 18px; border-radius: 9px; background: var(--color-pick); color: #fff;
+                            font: 600 11px/18px system-ui; text-align: center; flex: none; }
+  .pinnum { transform: translate(-50%, -150%); box-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
 }

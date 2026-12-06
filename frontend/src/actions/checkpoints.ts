@@ -5,6 +5,7 @@ import { afterReset } from '../store/reducer'
 import { useStore } from '../store/store'
 import { loadBrief } from './brief'
 import { errorText, logUi } from './log'
+import { dropWaiting } from './waiting'
 
 export async function loadCheckpoints() {
   try {
@@ -23,6 +24,7 @@ export async function resetTo(checkpoint: string) {
     logUi(`reset failed: ${errorText(err)}`, 'error')
     return
   }
+  dropWaiting()
   useStore.getState().update((s) => ({ ...afterReset(s, checkpoint), codeOpen: false }))
   void loadCheckpoints()
   void loadBrief()
