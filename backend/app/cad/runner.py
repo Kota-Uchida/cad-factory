@@ -14,10 +14,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -25,8 +25,9 @@ from pathlib import Path
 import yaml
 from build123d import Shape, import_brep
 
-from ..config import BACKEND_DIR
+from ..config import BACKEND_DIR, get_settings
 from .gltf import export_glb
+from .sandbox import child_env
 
 DEFAULT_TIMEOUT_S = 120.0
 
@@ -119,14 +120,24 @@ def build_part(
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
 
-    env = {**os.environ, "PYTHONPATH": str(BACKEND_DIR), "PYTHONDONTWRITEBYTECODE": "1"}
-    try:
-        proc = subprocess.run(
-            [sys.executable, "-m", "app.cad.child", str(workspace), part, str(out_dir)],
-            cwd=workspace, env=env, capture_output=True, text=True, timeout=timeout_s,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
+    # no API keys or other secrets reach agent-written code (SECURITY.md)
+    # a private temp folder: the sandbox allows writes only there and in out_dir
+    limits = get_settings()
+    with tempfile.TemporaryDirectory(prefix="cadfactory-build-") as tmp:
+        env = child_env({"PYTHONPATH": str(BACKEND_DIR), "PYTHONDONTWRITEBYTECODE": "1",
+                         "CADFACTORY_BUILD_TIMEOUT": str(timeout_s),
+                         "CADFACTORY_BUILD_MEMORY_MB": str(limits.cadfactory_build_memory_mb),
+                         "CADFACTORY_BUILD_FILE_MB": str(limits.cadfactory_build_file_mb),
+                         "TMPDIR": tmp, "TEMP": tmp, "TMP": tmp})
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-m", "app.cad.child", str(workspace), part, str(out_dir)],
+                cwd=workspace, env=env, capture_output=True, text=True, timeout=timeout_s,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            proc = None
+    if proc is None:
         error = {"kind": "timeout", "message": f"build exceeded {timeout_s:.0f} s",
                  "traceback": ""}
         (out_dir / "error.json").write_text(json.dumps(error))

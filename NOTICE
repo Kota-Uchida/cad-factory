@@ -1,0 +1,26 @@
+CadFactory
+Copyright (c) 2026 Kota Uchida and CadFactory contributors
+Licensed under the MIT License (see LICENSE).
+
+CadFactory depends on, but does not include, the third-party software below. Each is
+installed separately by the package manager and keeps its own licence.
+
+Geometry
+- Open CASCADE Technology (OCCT), via cadquery-ocp — LGPL-2.1 with the OCCT exception.
+  OCCT is dynamically linked; you may replace it with your own build.
+- OCP Python bindings (cadquery-ocp) — Apache-2.0
+- build123d — Apache-2.0
+- agentcad — Apache-2.0
+- trimesh — MIT
+- NumPy — BSD-3-Clause (with bundled MIT / Zlib / 0BSD / CC0 parts)
+- runout (optional extra) — see its own licence
+
+Server and LLM clients
+- FastAPI — MIT; Uvicorn — BSD-3-Clause; Pydantic — MIT
+- openai (Python SDK) — Apache-2.0
+- claude-agent-sdk — MIT
+- google-genai — Apache-2.0
+
+Frontend
+- three.js — MIT, and the other npm packages listed in frontend/package.json
+  (run `npx license-checker` there for the full list).

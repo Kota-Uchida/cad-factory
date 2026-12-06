@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import sys
 import time
 import traceback
@@ -41,7 +42,10 @@ def main(workspace: Path, part: str, out_dir: Path) -> int:
         from lib.spec_loader import load_spec
 
         from app.cad.gltf import export_glb, pbr_material
+        from app.cad.sandbox import harden
 
+        # limits + audit hook before any agent-written code runs (SECURITY.md)
+        harden(out_dir, float(os.environ.get("CADFACTORY_BUILD_TIMEOUT", "120")))
         spec = load_spec(workspace / "spec")
         path = workspace / "parts" / f"{part}.py"
         mod_spec = importlib.util.spec_from_file_location(f"parts.{part}", path)

@@ -60,5 +60,12 @@ uv run python -m http.server 8765 --bind 127.0.0.1 --directory spike
 Branch from `main` (`be/<topic>` or `fe/<topic>`), keep PRs small, and get the other side's
 review for anything under `contract/` or `docs/`. Details in PLAN.md, "Git and collaboration".
 
+## Security
+CadFactory runs part scripts written by an LLM. Builds get no API keys, run with resource
+limits and an audit hook that blocks network access, other programs and writes outside
+their output folder. That hook is a guardrail, not a sandbox: for real isolation use a
+container or VM. The server accepts only local clients unless `ALLOW_REMOTE=true`.
+Details and how to report a vulnerability: [SECURITY.md](SECURITY.md).
+
 ## License
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). Third-party licences: [NOTICE](NOTICE).
