@@ -25,7 +25,7 @@ export async function resetTo(checkpoint: string) {
     return
   }
   dropWaiting()
-  useStore.getState().update((s) => ({ ...afterReset(s, checkpoint), codeOpen: false }))
+  useStore.getState().update((s) => ({ ...afterReset(s, checkpoint), codeOpen: false, timeTravel: null, graphSel: null }))
   void loadCheckpoints()
   void loadBrief()
 }

@@ -117,6 +117,7 @@ export function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape') {
     setPickMode(false)
     closeChat()
+    useStore.getState().set({ timeTravel: null })
     return
   }
   const tag = (document.activeElement as HTMLElement | null)?.tagName ?? ''

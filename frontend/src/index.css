@@ -103,4 +103,18 @@
   .pinnum, .pinnum-static { display: block; width: 18px; height: 18px; border-radius: 9px; background: var(--color-pick); color: #fff;
                             font: 600 11px/18px system-ui; text-align: center; flex: none; }
   .pinnum { transform: translate(-50%, -150%); box-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
+
+  /* run graph */
+  .grow-row { position: absolute; left: 0; right: 0; height: 28px; display: flex; align-items: center; gap: 7px; white-space: nowrap;
+              cursor: pointer; font-size: 12px; padding-right: 10px; border-radius: 4px; }
+  .grow-row:hover { background: rgba(255, 255, 255, .04); } .grow-row.sel { background: rgba(99, 102, 241, .16); }
+  .grow-row .lbl { overflow: hidden; text-overflow: ellipsis; } .grow-row .who { font-weight: 600; }
+  .grow-row.abandoned .lbl { color: #6b7280; text-decoration: line-through; }
+  .bdg { font: 10.5px var(--font-mono); padding: 0 5px; border-radius: 4px; background: #2a2f38; color: #cbd5e1; }
+  .bdg.ok { background: #14532d; color: #dcfce7; } .bdg.err { background: #7f1d1d; color: #fee2e2; }
+  .bdg.warn { background: #78350f; color: #fef3c7; }
+  .detail h3 { margin: 0 0 4px; font-size: 14px; }
+  .detail .k { color: var(--color-muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin-top: 10px; }
+  .detail pre.code { max-height: 260px; border: 1px solid var(--color-line); border-radius: 6px; }
+  .detail .tl div { font-size: 12px; margin: 2px 0; }
 }

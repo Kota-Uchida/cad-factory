@@ -12,14 +12,15 @@ export function Assembly() {
   const work = useStore((s) => s.work)
   const glow = useStore((s) => s.glow)
   const glowing = useFlash(glow?.seq ?? null, 4000)
+  const tt = useStore((s) => s.timeTravel)
   const hidden = useMemo(
     () => new Set(Object.values(work).filter((w) => w.current).map((w) => w.part)),
     [work],
   )
   return (
     <>
-      {parts.filter((p) => !hidden.has(p.part)).map((p) => (
-        <Model key={p.part} url={p.glb_url} style={BASE} glow={glowing && !!glow?.parts.includes(p.part)} />
+      {parts.filter((p) => !hidden.has(p.part) && p.part !== tt?.part).map((p) => (
+        <Model key={p.part} url={p.glb_url} style={BASE} dim={!!tt} glow={glowing && !!glow?.parts.includes(p.part)} />
       ))}
     </>
   )

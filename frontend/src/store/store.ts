@@ -1,6 +1,6 @@
 /** The app's single store: server state (from applyEvent) plus local UI state. */
 import { create } from 'zustand'
-import type { AgentSessionInfo, BriefState, CheckpointInfo, Event, FeatureRef, Health } from '../contract'
+import type { AgentSessionInfo, BriefState, CheckpointInfo, Event, FeatureRef, Health, RunSummary } from '../contract'
 import { applyEvent, initialState, type State } from './reducer'
 
 export interface Hover {
@@ -28,6 +28,16 @@ export interface Chat {
 export interface Waiting {
   prompt: string
   refs: Ref[]
+}
+
+/** A saved version shown in 3D instead of the live state (from the graph). */
+export interface TimeTravel {
+  agent: string
+  version: number
+  part: string
+  url: string
+  color: string
+  abandoned: boolean
 }
 
 interface UiState {
@@ -58,6 +68,14 @@ interface UiState {
   chat: Chat | null
   chatText: string
   waiting: Waiting[]
+  /** which run the graph shows: the live one or one from the history */
+  graphRun: 'live' | string
+  history: RunSummary[]
+  histEvents: Event[]
+  /** selected graph row (index) */
+  graphSel: number | null
+  showTools: boolean
+  timeTravel: TimeTravel | null
 }
 
 export interface Store extends State, UiState {
@@ -88,6 +106,12 @@ export const useStore = create<Store>((set) => ({
   chat: null,
   chatText: '',
   waiting: [],
+  graphRun: 'live',
+  history: [],
+  histEvents: [],
+  graphSel: null,
+  showTools: false,
+  timeTravel: null,
   apply: (e) => set((s) => applyEvent(s, e)),
   set: (patch) => set(patch),
   update: (fn) => set(fn),

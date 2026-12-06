@@ -169,3 +169,21 @@ describe('attention', () => {
     expect(s.status).toBe('⟲ reset to cp/1')
   })
 })
+
+describe('graph events', () => {
+  it('keeps the live run’s steps, without streaming fragments, and starts over with a new run', () => {
+    const thought = (done: boolean) => ev({ type: 'agent.thought', agent_id: 'A1', part: 'p', thought_id: 't', kind: 'message', text: 'x', done })
+    let s = run(started, thought(false), thought(true), ev({ type: 'log', agent_id: null, level: 'info', message: 'hi' }))
+    expect(s.runEvents.map((e) => e.type)).toEqual(['run.started', 'agent.thought', 'log'])
+    expect(s.runEventsId).toBe(RUN)
+    s = applyEvent(s, ev({ ...started, run_id: 'run_2' }))
+    expect(s.runEvents).toHaveLength(1)
+    expect(s.runEventsId).toBe('run_2')
+  })
+
+  it('a replayed run that finished before the page opened leaves no graph', () => {
+    const old = (e: Event) => ({ ...e, ts: '2026-12-06T10:00:00Z' }) as Event
+    const s = run(old(started), old(ev({ type: 'run.finished', outcome: 'succeeded', summary: 'done' })))
+    expect(s.runEvents).toEqual([])
+  })
+})

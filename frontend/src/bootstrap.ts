@@ -2,6 +2,7 @@
 import { loadSessions } from './actions/agents'
 import { loadBrief, openBrief } from './actions/brief'
 import { loadCheckpoints } from './actions/checkpoints'
+import { loadHistory } from './actions/history'
 import { onKey, setPickMode } from './actions/pick'
 import { deliverWaiting, dropWaiting, startWaiting } from './actions/waiting'
 import { getJSON } from './api/client'
@@ -25,6 +26,7 @@ function afterEvent(e: Event) {
       break
     case 'run.finished':
       void loadSessions()
+      void loadHistory()
       if (Date.parse(e.ts) < useStore.getState().openedAt - 1000) break // replayed, not live
       if (/cancelled by the user/i.test(e.summary)) dropWaiting()
       else void startWaiting()
@@ -41,6 +43,7 @@ export function bootstrap(): () => void {
   addEventListener('keydown', onKey)
   void loadCheckpoints()
   void loadSessions()
+  void loadHistory()
   void Promise.all([loadBrief(), getJSON<Health>('/api/health')]).then(([brief, health]) => {
     set({ health })
     if (!health.agents_available) {

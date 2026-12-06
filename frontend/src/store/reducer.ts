@@ -85,6 +85,9 @@ export interface State {
   /** agent whose card is selected (code panel, later messages) */
   selected: string | null
 
+  /** the live run's events for the graph (no streaming fragments), and which run they belong to */
+  runEvents: Event[]
+  runEventsId: string | null
   attention: Attention[]
   /** parts a new proposal is about: they glow for a moment */
   glow: { seq: number; parts: string[] } | null
@@ -120,6 +123,8 @@ const runSlices = {
   legendSeq: null,
   attention: [],
   glow: null,
+  runEvents: [],
+  runEventsId: null,
 } satisfies Partial<State>
 
 export const initialState: State = {
@@ -176,7 +181,25 @@ function onAgentUpdate(s: State, e: AgentUpdate): State {
 
 const secs = (ms: number | null) => (ms ? ` ${(ms / 1000).toFixed(1)}s` : '')
 
+/** Streaming fragments are not graph steps (the server does not persist them either). */
+const isFragment = (e: Event) =>
+  (e.type === 'agent.thought' && !e.done) || (e.type === 'agent.code' && e.status === 'typing')
+
+function recordRunEvent(s: State, e: Event): State {
+  if (!e.run_id || isFragment(e)) return s
+  if (e.run_id !== s.runEventsId) return { ...s, runEvents: [e], runEventsId: e.run_id }
+  return { ...s, runEvents: [...s.runEvents, e] }
+}
+
+/** A replayed run that ended before this page opened: the page starts clean instead. */
+const isStaleFinish = (s: State, e: Event) => e.type === 'run.finished' && Date.parse(e.ts) < s.openedAt - 1000
+
 export function applyEvent(s: State, e: Event): State {
+  const next = reduce(s, e)
+  return isStaleFinish(s, e) ? next : recordRunEvent(next, e)
+}
+
+function reduce(s: State, e: Event): State {
   switch (e.type) {
     case 'assembly.updated':
       // the merged parts replace every working copy and clash overlay
@@ -210,8 +233,7 @@ export function applyEvent(s: State, e: Event): State {
     }
 
     case 'run.finished': {
-      if (Date.parse(e.ts) < s.openedAt - 1000) {
-        // replayed history of a run that ended before this page opened: start clean
+      if (isStaleFinish(s, e)) {
         return { ...s, ...runSlices, status: 'idle', lastFinishedRunId: e.run_id }
       }
       return addLog({

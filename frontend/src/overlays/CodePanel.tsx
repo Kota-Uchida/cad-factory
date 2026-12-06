@@ -1,13 +1,8 @@
 /** The selected agent's part script: live typing, then the diff to its previous version. */
 import { useEffect, useRef } from 'react'
 import { useStore } from '../store/store'
+import { DiffLines } from './DiffLines'
 
-function lineClass(l: string) {
-  if (l.startsWith('@@')) return 'hunk'
-  if (l.startsWith('+') && !l.startsWith('+++')) return 'add'
-  if (l.startsWith('-') && !l.startsWith('---')) return 'del'
-  return ''
-}
 
 export function CodePanel() {
   const selected = useStore((s) => s.selected)
@@ -41,7 +36,7 @@ export function CodePanel() {
         {code && (typing || mode === 'full' || !code.diff ? (
           <>{code.content}{typing && <span className="cursor">&nbsp;</span>}</>
         ) : (
-          code.diff.split('\n').map((l, i) => <div key={i} className={lineClass(l)}>{l || ' '}</div>)
+          <DiffLines diff={code.diff} />
         ))}
       </pre>
     </div>
