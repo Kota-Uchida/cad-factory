@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-import app.agents.orchestrator as orch_mod
+import app.agents.orchestrator.design_review as orch_mod
 from app.agents.orchestrator import Orchestrator
 from app.cad.runner import cache_key
 from app.config import Settings

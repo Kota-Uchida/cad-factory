@@ -163,7 +163,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/intent", response_model=IntentResponse, responses=errors)
     def intent(req: IntentRequest) -> IntentResponse:
         if not settings.mock_intent:
-            raise HTTPException(501, "Gemini intent parsing arrives in M5; set MOCK_INTENT=true")
+            raise HTTPException(501, "vision intent parsing is not implemented yet; set MOCK_INTENT=true")
         spec = mock_intent(req.prompt, req.annotation)
         return IntentResponse(intent=spec, needs_clarification=bool(spec.open_questions))
 
@@ -383,7 +383,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.mount("/assets/ws", StaticFiles(directory=WORKSPACE_BUILD), name="ws_assets")
     app.mount("/assets", StaticFiles(directory=FIXTURE_ASSETS), name="assets")
     # backend dev pages (live.html, m1_viewer.html); the product UI is frontend/
-    app.mount("/dev", StaticFiles(directory=BACKEND_DIR / "spike"), name="dev")
+    app.mount("/dev", StaticFiles(directory=BACKEND_DIR / "dev_ui"), name="dev")
     return app
 
 

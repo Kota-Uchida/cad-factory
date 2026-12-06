@@ -58,13 +58,13 @@ Every event is one JSON text frame. Switch on `event.type`; the `Event` union in
   Put every loaded GLB under one group with `rotation={[Math.PI / 2, 0, 0]} scale={1000}`
   and set `camera.up = (0, 0, 1)`. Then world coordinates = event coordinates: draw
   `focus.bbox`, clash centroids and labels directly in world space, and send raycast
-  `intersection.point` as is. Reference: `backend/spike/viewer.html`.
+  `intersection.point` as is. Reference: `backend/dev_ui/live.html`.
 - **GLB node names**: `<part>__solid`, `<part>__ghost`, `clash__<a>__<b>`. Part ID =
   `name.split("__")[0]`. Don't rely on `/` in names (three.js strips it).
 - **Materials:** every `<part>__solid` node carries a glTF PBR material from the part's spec
   (anodised aluminium, rubber, PLA …). Use it for the merged assembly; switch to the agent
   colour while an agent works on a part. Ghost / keep-out / clearance nodes carry no material.
-  `backend/spike/m1_viewer.html` shows a CAD look: environment light + ACES tone mapping,
+  `backend/dev_ui/live.html` shows a CAD look: environment light + ACES tone mapping,
   soft shadows on a z = 0 ground plane, and `EdgesGeometry(geometry, 28°)` feature lines.
 - Every geometry and gate report in the fixtures is real output of the runner and the gate
   (`scripts/build_fixtures.py`); only timing, plan texts and commit hashes are scripted.

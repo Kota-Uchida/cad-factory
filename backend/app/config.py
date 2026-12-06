@@ -22,10 +22,8 @@ class Settings(BaseSettings):
     openai_worker_model: str = "gpt-6.2-sol"
     openai_vision_model: str = "gpt-6.2-sol"
     anthropic_api_key: str = ""
-    gemini_api_key: str = ""
     claude_orchestrator_model: str = "claude-opus-5-5"
     claude_worker_model: str = "claude-sonnet-5-5"
-    gemini_model: str = ""
 
     workspace_dir: str = ""  # design repo location; default <repo>/workspace (demo: workspace_demo)
     allow_remote: bool = False  # serve clients other than this machine (no auth: SECURITY.md)
