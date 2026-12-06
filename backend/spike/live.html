@@ -155,6 +155,7 @@
       <div class="hd">Request</div>
       <textarea id="prompt" placeholder="Describe a change… (or hover the model and press C to ask about a spot)">Add a LiDAR mount on the front deck holes and a battery box at the rear.</textarea>
       <div id="refs"></div>
+      <div id="waiting"></div>
       <div class="row" style="margin-top:6px">
         <button id="go" class="grow">▶ Run agents</button>
         <button id="pickbtn" class="ghost" title="Pick mode: click a hole, slot or face to reference it (or hold Alt)">🎯 Pick</button>
@@ -470,7 +471,14 @@ function buildGraph(events, showTools = false) {
   for (const e of evs) if (e.type === 'run.started') for (const a of e.agents) { agentColor.set(a.agent_id, a.color); ensureLane(a.agent_id, a.color); if (a.after) after.set(a.agent_id, a.after); }
   const partToAgent = new Map(); for (const e of evs) if (e.agent_id && e.part) partToAgent.set(e.part, e.agent_id);
   const rows = []; const vrow = new Map(); const lastThought = new Map(); const rowOfAgentEnd = new Map();
-  const addRow = (r) => { r.i = rows.length; rows.push(r); return r; };
+  // a message from the human bends the agent's lane: later rows move one step to the side
+  const bend = new Map(), tail = new Map(), bends = [], origin = new Map(); let requestRow = null;
+  const planned = new Set(evs.flatMap((e) => (e.type === 'run.started' ? e.agents.map((a) => a.agent_id) : [])));
+  const addRow = (r) => {
+    r.i = rows.length; rows.push(r);
+    if (r.lane > 0) { r.branch = bend.get(r.agent) || 0; tail.set(r.agent, r); if (!planned.has(r.agent) && !origin.has(r.agent) && requestRow) origin.set(r.agent, requestRow); }
+    return r;
+  };
   let planRow = null, ckRow = null;
   for (const e of evs) {
     switch (e.type) {
@@ -494,8 +502,14 @@ function buildGraph(events, showTools = false) {
         const r = vrow.get(e.version_id); if (r) r.tools.push(e);
         else if (showTools) { const lane = ensureLane(e.agent_id, agentColor.get(e.agent_id)); addRow({ kind: 'tool', lane, agent: e.agent_id, icon: '·', label: `${e.tool} ${e.status} — ${e.summary}`, ev: e }); }
         break; }
+      case 'log': if (e.message.startsWith('Received during the run: ')) requestRow = addRow({ kind: 'human', lane: 0, icon: '✋', label: `you, during the run: ${e.message.slice(25)}`, ev: e }); break;
       case 'agent.message': { const lane = ensureLane(e.agent_id, agentColor.get(e.agent_id));
-        addRow({ kind: 'human', lane, agent: e.agent_id, icon: '✋', label: `you: ${e.action}${e.text ? ' — ' + e.text : ''}`, ev: e }); break; }
+        const redirect = e.action === 'message' || e.action === 'continue'; const from = tail.get(e.agent_id) || planRow;
+        if (e.action === 'continue') rowOfAgentEnd.delete(e.agent_id);  // it will finish again
+        if (redirect) bend.set(e.agent_id, Math.min((bend.get(e.agent_id) || 0) + 1, 3));
+        const r = addRow({ kind: 'human', lane, agent: e.agent_id, icon: '✋', label: `you: ${e.action}${e.text ? ' — ' + e.text : ''}`, ev: e });
+        if (redirect && from) bends.push({ from, to: r, kind: 'bend' });
+        break; }
       case 'agent.update':
         if (['merged', 'failed', 'cancelled'].includes(e.status) && !rowOfAgentEnd.has(e.agent_id)) {
           const lane = ensureLane(e.agent_id, e.color);
@@ -513,22 +527,22 @@ function buildGraph(events, showTools = false) {
     while (cur) { main.add(cur.vid); cur = cur.parent ? vrow.get(cur.parent) : null; }
     for (const v of vs) v.abandoned = !main.has(v.vid);
   }
-  const edges = [];
+  const edges = [...bends];
   const first = new Map(), last = new Map();
   for (const r of rows) if (r.lane > 0 && !r.abandoned) { if (!first.has(r.agent)) first.set(r.agent, r); last.set(r.agent, r); }
   for (const r of rows) if (r.kind === 'version') {
     const p = r.parent && vrow.get(r.parent);
     if (p) { if (r.abandoned || p.abandoned || p.lane !== r.lane) edges.push({ from: p, to: r, kind: r.abandoned ? 'abandoned' : 'fork' }); }
-    else if (planRow && first.get(r.agent) === r) edges.push({ from: planRow, to: r, kind: 'fork' });
+    else if (planRow && first.get(r.agent) === r && !r.branch) edges.push({ from: origin.get(r.agent) || planRow, to: r, kind: 'fork' });
   }
-  for (const [agent, f] of first) if (f.kind !== 'version' && planRow) edges.push({ from: planRow, to: f, kind: 'fork' });
+  for (const [agent, f] of first) if (f.kind !== 'version' && planRow && !f.branch) edges.push({ from: origin.get(agent) || planRow, to: f, kind: 'fork' });
   for (const [agent, end] of rowOfAgentEnd) if (end.status === 'merged' && ckRow) edges.push({ from: end, to: ckRow, kind: 'merge' });
   for (const [agent, part] of after) { const pred = partToAgent.get(part); const a = last.get(pred), b = first.get(agent); if (a && b) edges.push({ from: rowOfAgentEnd.get(pred) || a, to: b, kind: 'after' }); }
   return { lanes, rows, edges, first, last };
 }
 // END buildGraph
 
-const ROW = 28, LANE = 24, GX = 16;
+const ROW = 28, LANE = 24, GX = 16, BEND = 11;
 let graphSel = null; let graphModel = null;
 const liveEvents = []; let liveRunId = null; let shownRun = 'live'; let histEvents = [];
 function renderGraph() {
@@ -538,15 +552,19 @@ function renderGraph() {
     g.innerHTML = `<div class="empty">${shownRun === 'live' ? 'The agents\' steps will appear here: one lane per agent, one node per code version. Older runs are in the menu on the right.' : 'This run has no recorded steps.'}</div>`; return;
   }
   const m = buildGraph(events, $('show-tools').checked); graphModel = m;
-  const nl = m.lanes.length; const subW = 10; const gw = GX + nl * LANE + subW + 8;
-  const X = (r) => GX + r.lane * LANE + (r.abandoned ? subW : 0); const Y = (r) => r.i * ROW + ROW / 2;
+  const subW = 10; const laneX = []; let right = GX;
+  for (const lane of m.lanes) { laneX[lane.x] = right; right += LANE + BEND * Math.max(0, ...m.rows.filter((r) => r.lane === lane.x).map((r) => r.branch || 0)); }
+  const gw = right + subW + 8;
+  const X = (r) => laneX[r.lane] + (r.branch || 0) * BEND + (r.abandoned ? subW : 0); const Y = (r) => r.i * ROW + ROW / 2;
   const color = (lane) => m.lanes[lane]?.color || '#64748b';
   let svg = '';
   // lane lines
   for (const lane of m.lanes) {
     const rs = m.rows.filter((r) => r.lane === lane.x && !r.abandoned); if (!rs.length) continue;
-    const y0 = Y(lane.x === 0 ? rs[0] : (m.first.get(lane.id) || rs[0])); const y1 = Y(rs[rs.length - 1]);
-    svg += `<line x1="${GX + lane.x * LANE}" y1="${y0}" x2="${GX + lane.x * LANE}" y2="${y1}" stroke="${lane.color}" stroke-width="2.5" opacity=".75"/>`;
+    for (const branch of new Set(rs.map((r) => r.branch || 0))) {
+      const part = rs.filter((r) => (r.branch || 0) === branch);
+      svg += `<line x1="${X(part[0])}" y1="${Y(part[0])}" x2="${X(part[0])}" y2="${Y(part[part.length - 1])}" stroke="${lane.color}" stroke-width="2.5" opacity=".75"/>`;
+    }
   }
   // git-graph style: change lanes with a short curve inside ONE row, then run straight.
   // fork / after / undo branch: curve right below the parent, then vertical down to the child.
@@ -555,7 +573,7 @@ function renderGraph() {
     const x1 = X(e.from), y1 = Y(e.from), x2 = X(e.to), y2 = Y(e.to);
     if (x1 === x2) return `M${x1} ${y1} L${x2} ${y2}`;
     const k = ROW * 0.55;  // control-point reach: a smooth, symmetric S within one row
-    if (e.kind === 'merge') {
+    if (e.kind === 'merge' || e.kind === 'bend') {
       const yb = Math.max(y1, y2 - ROW);
       return `M${x1} ${y1} L${x1} ${yb} C ${x1} ${yb + k}, ${x2} ${y2 - k}, ${x2} ${y2}`;
     }
@@ -565,6 +583,8 @@ function renderGraph() {
   for (const e of m.edges) {
     const c = e.kind === 'merge' ? color(e.from.lane) : e.kind === 'abandoned' ? '#6b7280' : e.kind === 'after' ? '#e5e7eb' : color(e.to.lane);
     const dash = e.kind === 'after' ? ' stroke-dasharray="4 3"' : e.kind === 'abandoned' ? ' stroke-dasharray="2 3"' : '';
+    // the course the agent was on before the human redirected it
+    if (e.kind === 'bend' && e.from.lane === e.to.lane) svg += `<line x1="${X(e.from)}" y1="${Y(e.from)}" x2="${X(e.from)}" y2="${Y(e.to) + ROW * 0.6}" stroke="${c}" stroke-width="2" stroke-dasharray="2 3" opacity=".5"/>`;
     svg += `<path d="${edgePath(e)}" fill="none" stroke="${c}" stroke-width="2"${dash} stroke-linecap="round" opacity=".9"/>`;
   }
   for (const r of m.rows) {
@@ -688,9 +708,9 @@ async function onEvent(e) {
     case 'run.started': { const keep = e.agents.length === 1 && e.agents[0].agent_id === selected ? selected : null;
       agentAction.clear(); changedAgents.clear(); e.agents.forEach((a) => agentAction.set(a.agent_id, /^edit/.test(a.task) ? 'edit' : 'add'));
       refs.clear(); renderRefs(); setPickMode(false); runInfo = e; agents.clear(); thoughts.clear(); tools.clear(); code.clear(); selected = keep;
-      renderCode(); renderCards(); setStatus(`▶ running: ${e.agents.map((a) => `${a.agent_id}→${a.part}`).join(', ')}`); $('cancel').disabled = false;
+      renderCode(); renderCards(); setStatus(`▶ running: ${e.agents.map((a) => `${a.agent_id}→${a.part}`).join(', ')}`); $('go').disabled = e.mode === 'mock'; $('cancel').disabled = false;
       logLine(`▶ run ${e.run_id}: ${e.prompt}`); break; }
-    case 'agent.update': agents.set(e.agent_id, e); renderCards(); await setWork(e);
+    case 'agent.update': agents.set(e.agent_id, e); renderCards(); deliverWaiting(); await setWork(e);
       if (['merged', 'failed', 'cancelled'].includes(e.status)) { for (const o of diffs.get(e.agent_id) ?? []) workRoot.remove(o); diffs.delete(e.agent_id); } break;
     case 'agent.thought': thoughts.set(e.agent_id, { text: e.text, kind: e.kind }); renderCards(); break;
     case 'agent.tool': { const list = tools.get(e.agent_id) ?? []; const i = list.findIndex((c) => c.call_id === e.call_id);
@@ -710,7 +730,8 @@ async function onEvent(e) {
     case 'review.resolved': $(`review-${e.review_id}`)?.remove(); logLine(`⚖ decision: ${e.decision}`); break;
     case 'brief.updated': $('product').textContent = e.product; if (e.changes.length) toast('🎯 ' + e.changes.map(esc).join(' · ')); logLine(`📋 brief rev ${e.rev}: ${e.product}${e.changes.length ? ' — ' + e.changes.join('; ') : ''}`); break;
     case 'proposal.created': addProposal(e); logLine(`💡 ${e.title}`); break;
-    case 'run.finished': loadSessions(); loadHistory(); setStatus(`■ ${e.outcome}: ${e.summary}`); $('go').disabled = false; $('cancel').disabled = true; logLine(`■ ${e.outcome}: ${e.summary}`); break;
+    case 'run.finished': loadSessions(); loadHistory(); setStatus(`■ ${e.outcome}: ${e.summary}`); $('go').disabled = false; $('cancel').disabled = true; logLine(`■ ${e.outcome}: ${e.summary}`);
+      if (/cancelled by the user/i.test(e.summary)) dropWaiting(); else startWaiting(); break;
   }
 }
 let queue = Promise.resolve();
@@ -725,13 +746,19 @@ connect();
 // ---------------------------------------------------------------- run / cancel / checkpoints
 $('go').onclick = async () => {
   document.querySelectorAll('#attention .fyi').forEach((x) => x.remove());
-  $('go').disabled = true; setStatus('⚖ design review…');
+  $('go').disabled = true;
   const prompt = $('prompt').value;
   const r = await post('/api/runs', { prompt, mode: $('mode').value, references: [...refs.values()].filter((x) => prompt.includes(`[${x.ref_id}`)) });
   const body = await r.json();
   if (!r.ok) { logLine(`error ${r.status}: ${body.detail}`, 'error'); setStatus(`error: ${body.detail}`); $('go').disabled = false; if (r.status === 409 && /brief/i.test(body.detail)) openBrief(); }
-  else { shownRun = 'live'; $('run-sel').value = 'live'; }
+  else { shownRun = 'live'; $('run-sel').value = 'live'; announce(body.run_id, $('mode').value); }
 };
+// the server answers with the active run's id when it adds a request to that run
+function announce(runId, mode) {
+  const joined = runInfo && runInfo.run_id === runId;
+  $('go').disabled = !joined && mode === 'mock';
+  setStatus(joined ? '💬 added to the current run' : '⚖ design review…');
+}
 $('cancel').onclick = () => runInfo && post(`/api/runs/${runInfo.run_id}/cancel`);
 async function loadCheckpoints() {
   const r = await fetch('/api/checkpoints'); if (!r.ok) return;
@@ -745,7 +772,7 @@ $('reset').onclick = async () => {
   $('reset').disabled = true;
   const r = await post('/api/reset', { checkpoint: cp }); const body = await r.json(); $('reset').disabled = false;
   if (!r.ok) { alert(body.detail); return; }
-  agents.clear(); thoughts.clear(); tools.clear(); code.clear(); selected = null; renderCards(); renderCode(); endTimeTravel();
+  dropWaiting(); agents.clear(); thoughts.clear(); tools.clear(); code.clear(); selected = null; renderCards(); renderCode(); endTimeTravel();
   $('attention').innerHTML = ''; $('gate').innerHTML = 'gate: –'; setStatus(`⟲ reset to ${cp}`); logLine(`⟲ reset to ${cp}`); loadCheckpoints(); loadBrief();
 };
 
@@ -862,15 +889,58 @@ async function sendChat() {
   const sent = chat.items.map((it) => it.ref);
   const prompt = `${sent.map((r, i) => `${sent.length > 1 ? (i + 1) + '=' : ''}[${r.ref_id} ${r.title}]`).join(' ')} ${text}`;
   $('chat-text').value = ''; closeChat();
-  const owner = runInfo && [...agents.values()].find((a) => ACTIVE.includes(a.status) && sent.some((r) => r.part === a.part));
-  if (owner) {   // the part is being worked on right now: tell its agent
-    const r = await post(`/api/runs/${runInfo.run_id}/agents/${owner.agent_id}/message`, { text: prompt }); const body = await r.json();
-    if (!r.ok) { logLine(`message failed: ${body.detail}`, 'error'); alert(body.detail); } else { setStatus(`💬 sent to ${owner.agent_id} while it works`); selectAgent(owner.agent_id); }
-    return;
+  const item = { prompt, refs: sent, mode: $('mode').value };
+  $('prompt').value = prompt;   // keep a visible record of what was asked
+  // the server's planner decides who takes it; talk to the owner directly only if it cannot
+  if (await startRun(item) === 'busy' && !await tellOwner(item)) {
+    waiting.push(item); renderWaiting(); setStatus('⏳ queued: will be sent as soon as possible');
+    logLine(`⏳ queued: ${prompt}`);
   }
-  $('prompt').value = prompt;   // a new run: keep a visible record of what was asked
-  const r = await post('/api/runs', { prompt, mode: $('mode').value, references: sent }); const body = await r.json();
-  if (!r.ok) { logLine(`error ${r.status}: ${body.detail}`, 'error'); alert(body.detail); } else { $('go').disabled = true; setStatus('⚖ design review…'); }
+}
+
+// requests made while a run is busy wait here (in this tab only) until an agent or the next run can take them
+const waiting = [];
+let delivering = false;
+function renderWaiting() {
+  $('waiting').innerHTML = waiting.map((w, i) => `<div class="ref"><b>⏳</b><span>${esc(w.prompt)}</span><span class="x" data-i="${i}">×</span></div>`).join('');
+  $('waiting').querySelectorAll('.x').forEach((x) => (x.onclick = () => { waiting.splice(+x.dataset.i, 1); renderWaiting(); }));
+}
+function dropWaiting() {
+  for (const w of waiting) logLine(`⏳ dropped: ${w.prompt}`, 'warning');
+  waiting.length = 0; renderWaiting();
+}
+async function tellOwner(item) {
+  const owner = runInfo && [...agents.values()].find((a) => ACTIVE.includes(a.status) && item.refs.some((r) => r.part === a.part));
+  if (!owner) return false;
+  const r = await post(`/api/runs/${runInfo.run_id}/agents/${owner.agent_id}/message`, { text: item.prompt });
+  if (!r.ok) { logLine(`message to ${owner.agent_id} not accepted: ${(await r.json()).detail}`, 'warning'); return false; }
+  setStatus(`💬 sent to ${owner.agent_id} while it works`); selectAgent(owner.agent_id); return true;
+}
+async function startRun(item) {
+  const r = await post('/api/runs', { prompt: item.prompt, mode: item.mode, references: item.refs.filter((x) => x.bbox) });
+  if (r.ok) { announce((await r.json()).run_id, item.mode); return 'started'; }
+  const { detail } = await r.json();
+  if (r.status === 409 && /still active/.test(detail)) return 'busy';
+  logLine(`error ${r.status}: ${detail}`, 'error'); alert(detail); return 'error';
+}
+async function deliverWaiting() {
+  if (delivering) return; delivering = true;
+  try {
+    for (const item of [...waiting]) {
+      if (waiting.includes(item) && await tellOwner(item)) { waiting.splice(waiting.indexOf(item), 1); renderWaiting(); }
+    }
+  } finally { delivering = false; }
+}
+async function startWaiting() {
+  // run.finished arrives just before the server frees the run slot, hence the retries
+  for (let i = 0; i < 10 && waiting.length; i++) {
+    await new Promise((ok) => setTimeout(ok, 500));
+    const item = waiting[0]; if (!item) return;
+    const result = await startRun(item);
+    if (result === 'busy') continue;
+    if (waiting.includes(item)) { waiting.splice(waiting.indexOf(item), 1); renderWaiting(); }
+    if (result === 'started') return;
+  }
 }
 $('chat-send').onclick = sendChat;
 $('chat-text').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); } if (e.key === 'Escape') { e.preventDefault(); closeChat(); } e.stopPropagation(); });

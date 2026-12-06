@@ -221,6 +221,7 @@ async def run_openai_worker(orch: Orchestrator, st: WorkerState, task_prompt: st
         if text:
             orch.log(text, t.agent_id)
         if not calls:
+            await orch.review_messages(st)
             msgs = orch.take_inbox(st)
             if not msgs:  # done, unless the human said something in the meantime
                 break
@@ -245,6 +246,7 @@ async def run_openai_worker(orch: Orchestrator, st: WorkerState, task_prompt: st
                            _result_summary(result), (time.perf_counter() - t0) * 1000)
             outputs.append({"type": "function_call_output", "call_id": c.call_id,
                             "output": result})
+        await orch.review_messages(st)
         r = await _stream_turn(orch, st, turn, input=outputs + orch.take_inbox(st),
                                previous_response_id=r.id, **kwargs)
         st.response_id = r.id
