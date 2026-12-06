@@ -12,6 +12,7 @@ from app.models.events import EventAdapter
 
 from .conftest import make_workspace
 
+# explicit, so the tests do not depend on the shell environment (env vars beat defaults)
 NO_KEYS = {"_env_file": None, "openai_api_key": "", "anthropic_api_key": ""}
 
 
@@ -23,7 +24,8 @@ def ws_dir(tmp_path_factory):
 @pytest.fixture(scope="module")
 def client(ws_dir):
     """No LLM configured: the assembly, pick and history work; runs answer 501."""
-    app = create_app(Settings(**NO_KEYS, workspace_dir=str(ws_dir), mock_intent=True))
+    app = create_app(Settings(**NO_KEYS, workspace_dir=str(ws_dir), llm_provider="openai",
+                              mock_intent=True, runout_enabled=False))
     with TestClient(app) as c:
         yield c
 

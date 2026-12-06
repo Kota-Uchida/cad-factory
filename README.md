@@ -1,5 +1,7 @@
 # CadFactory
 
+[![CI](https://github.com/Kota-Uchida/cad-factory/actions/workflows/ci.yml/badge.svg)](https://github.com/Kota-Uchida/cad-factory/actions/workflows/ci.yml)
+
 Multi-agent "Software Factory" for 3D CAD: several AI agents design parts of a robot
 enclosure in parallel, a verification gate keeps them from breaking each other's work, and
 a web UI shows in 3D what every agent is doing.
@@ -53,8 +55,15 @@ the working UI is a single page, `backend/dev_ui/live.html`, served by the backe
 <http://localhost:8000/dev/live.html>; it is also the reference for those rules.
 
 ## Contributing
-Branch from `main` (`be/<topic>` or `fe/<topic>`), keep PRs small, and get the other side's
-review for anything under `contract/` or `docs/`. Details in PLAN.md, "Git and collaboration".
+Branch from `main`, keep PRs small, and open a PR; don't push to `main` directly.
+CI (`.github/workflows/ci.yml`) must pass. It runs without API keys:
+
+```bash
+cd backend
+uv run ruff check app tests scripts
+uv run pytest -q
+uv run python scripts/export_contract.py --check   # after changing app/models/ (needs Node 22)
+```
 
 ## Security
 CadFactory runs part scripts written by an LLM. Builds get no API keys, run with resource
