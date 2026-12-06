@@ -16,7 +16,6 @@ from ...models.events import (
     LogEvent,
     ProposalCreated,
     RunFinished,
-    RunMode,
     RunOutcome,
     RunStarted,
 )
@@ -61,7 +60,7 @@ class RunMixin:
             return
         for t in tasks:
             self.prepare_spec(t)
-        self.emit(RunStarted, prompt=prompt, mode=RunMode.real, base_commit=self.repo.head(),
+        self.emit(RunStarted, prompt=prompt, base_commit=self.repo.head(),
                   agents=[AgentInfo(agent_id=t.agent_id, part=t.part, color=t.color, after=t.after,
                                     task=f"{t.action}: {t.title}") for t in tasks])
         self.log(f"Plan: {summary} — " + "; ".join(f"{t.agent_id}→{t.part} ({t.action})"
@@ -284,7 +283,7 @@ class RunMixin:
         st.base_vid = sess.get("head_vid")
         self.references = []
         prompt = f"{agent_id}: {text}"
-        self.emit(RunStarted, prompt=prompt, mode=RunMode.real, base_commit=self.repo.head(),
+        self.emit(RunStarted, prompt=prompt, base_commit=self.repo.head(),
                   agents=[AgentInfo(agent_id=agent_id, part=task.part, color=task.color,
                                     task=f"continue: {text[:80]}")])
         contacts_before = self.contacts()

@@ -58,11 +58,6 @@ class GateScope(StrEnum):
     final = "final"  # before merging into the run's integration branch
 
 
-class RunMode(StrEnum):
-    mock = "mock"
-    real = "real"
-
-
 class RunOutcome(StrEnum):
     succeeded = "succeeded"
     failed = "failed"
@@ -141,7 +136,6 @@ class EventBase(Model):
 class RunStarted(EventBase):
     type: Literal["run.started"] = "run.started"
     prompt: str
-    mode: RunMode
     agents: list[AgentInfo]
     base_commit: str | None = Field(None, description="Design-repo commit the run forks from")
 

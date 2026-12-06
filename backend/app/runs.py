@@ -7,8 +7,6 @@ import secrets
 from collections.abc import Awaitable, Callable
 
 from .events import EventBus
-from .models.events import Event, RunMode
-from .replay import replay
 
 
 class RunBusyError(Exception):
@@ -19,33 +17,22 @@ class RunNotFoundError(Exception):
     pass
 
 
-class ModeNotAvailableError(Exception):
-    pass
+NO_PROVIDER = ("no LLM configured: set OPENAI_API_KEY (or ANTHROPIC_API_KEY with "
+               "LLM_PROVIDER=anthropic), or LLM_PROVIDER=mock for the scripted demo agents")
 
 
 class RunManager:
-    def __init__(self, bus: EventBus, fixture: list[Event], mock_speed: float,
-                 real_runner: Callable[..., Awaitable[None]] | None = None) -> None:
+    def __init__(self, bus: EventBus,
+                 runner: Callable[..., Awaitable[None]] | None = None) -> None:
         self.bus = bus
-        self.real_runner = real_runner
-        self.fixture = fixture
-        self.mock_speed = mock_speed
+        self.runner = runner
         self.active_run_id: str | None = None
         self._task: asyncio.Task[None] | None = None
 
-    def start(self, mode: RunMode, prompt: str = "", references: list | None = None) -> str:
-        if self._task is not None and not self._task.done():
-            raise RunBusyError(f"run {self.active_run_id} is still active")
-        if mode is RunMode.real and self.real_runner is None:
-            raise ModeNotAvailableError("real mode needs an LLM API key; use mode 'mock'")
-        run_id = f"r_{secrets.token_hex(3)}"
-        self.active_run_id = run_id
-        coro = self.real_runner(run_id, prompt, references or []) if mode is RunMode.real \
-            else \
-            replay(self.bus, self.fixture, run_id, self.mock_speed)
-        self._task = asyncio.create_task(coro)
-        self._task.add_done_callback(lambda _: self._clear(run_id))
-        return run_id
+    def start(self, prompt: str, references: list | None = None) -> str:
+        if self.runner is None:
+            raise RuntimeError(NO_PROVIDER)
+        return self.start_task(lambda run_id: self.runner(run_id, prompt, references or []))
 
     def start_task(self, make_coro: Callable[[str], Awaitable[None]]) -> str:
         """Start any run coroutine (e.g. a follow-up) under the one-run-at-a-time rule."""

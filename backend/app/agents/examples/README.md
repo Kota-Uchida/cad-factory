@@ -1,11 +1,10 @@
 # Example part scripts
 
-Well-made part scripts for the demo robot. They are used three ways:
+Well-made part scripts for the demo robot. They are used two ways:
 
-1. **Mock agents** (`MOCK_LLM=true`, M3): the scripted trajectories write these files into the
-   agents' worktrees stage by stage, so the mock run goes through the real runner and gate.
-2. **Fixtures** (`scripts/build_fixtures.py`): the contract storyline is built from them.
-3. **Few-shot examples** for real Claude workers (M3): they show the part contract
+1. **Mock agents** (`LLM_PROVIDER=mock`): the scripted trajectories write these files into
+   the workspace stage by stage, so the mock run goes through the real runner and gate.
+2. **Few-shot examples** for real Claude workers (M3): they show the part contract
    (DESIGN §4.2), reading interfaces from the spec, `lib/fasteners.py` screws with driver
    access, `lib/shapes.py` fillets, and ghosts.
 

@@ -1,25 +1,43 @@
-"""API + WebSocket behaviour of the M0.5 mock backend."""
+"""REST + WebSocket behaviour of the backend (DESIGN §7.4)."""
 
 import json
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import FIXTURES_DIR, Settings
+from app.config import Settings
 from app.main import create_app
+from app.models.common import CONTRACT_VERSION
 from app.models.events import EventAdapter
-from app.replay import load_fixture
+
+from .conftest import make_workspace
+
+NO_KEYS = {"_env_file": None, "openai_api_key": "", "anthropic_api_key": ""}
 
 
-@pytest.fixture
-def client():
-    app = create_app(Settings(mock_llm=True, mock_intent=True, mock_speed=1000.0,
-                              _env_file=None, openai_api_key="", anthropic_api_key=""))
+@pytest.fixture(scope="module")
+def ws_dir(tmp_path_factory):
+    return make_workspace(tmp_path_factory.mktemp("api") / "ws")
+
+
+@pytest.fixture(scope="module")
+def client(ws_dir):
+    """No LLM configured: the assembly, pick and history work; runs answer 501."""
+    app = create_app(Settings(**NO_KEYS, workspace_dir=str(ws_dir), mock_intent=True))
     with TestClient(app) as c:
         yield c
 
 
-def _receive_until(ws, event_type, limit=200):
+@pytest.fixture(scope="module")
+def mock_client(ws_dir):
+    """Scripted demo agents, slowed down so a run stays active during the test."""
+    app = create_app(Settings(**NO_KEYS, workspace_dir=str(ws_dir), llm_provider="mock",
+                              mock_speed=0.05))
+    with TestClient(app) as c:
+        yield c
+
+
+def _receive_until(ws, event_type, limit=500):
     seen = []
     for _ in range(limit):
         event = EventAdapter.validate_python(json.loads(ws.receive_text()))
@@ -30,17 +48,17 @@ def _receive_until(ws, event_type, limit=200):
 
 
 def test_health(client):
-    body = client.get("/api/health").json()
-    assert body == {"status": "ok", "contract_version": "0.7.0", "default_mode": "mock",
-                    "mock_intent": True, "runout_enabled": False,
-                    "llm_provider": "openai"}
+    assert client.get("/api/health").json() == {
+        "status": "ok", "contract_version": CONTRACT_VERSION, "agents_available": False,
+        "mock_intent": True, "runout_enabled": False, "llm_provider": "openai"}
 
 
-def test_initial_assembly_is_chassis(client):
+def test_initial_assembly_is_the_template(client):
     body = client.get("/api/assembly").json()
-    assert [p["part"] for p in body["parts"]] == ["chassis_base", "wheel_hubs", "wheels"]
+    assert {"chassis_base", "wheel_hubs", "wheels"} <= {p["part"] for p in body["parts"]}
     assert body["active_run_id"] is None
-    assert client.get(body["assembly_url"]).status_code == 200
+    for p in body["parts"]:
+        assert client.get(p["glb_url"]).status_code == 200
 
 
 def test_ws_connect_gets_current_state(client):
@@ -49,43 +67,26 @@ def test_ws_connect_gets_current_state(client):
     assert first.type == "assembly.updated"
 
 
-def test_mock_run_streams_full_storyline(client):
-    fixture = load_fixture(FIXTURES_DIR / "demo_run.jsonl")
-    expected = [e.type for e in fixture if e.run_id is not None]
-    with client.websocket_connect("/ws/events") as ws:
-        _receive_until(ws, "assembly.updated")
-        resp = client.post("/api/runs", json={"prompt": "demo"})
-        assert resp.status_code == 202
-        run_id = resp.json()["run_id"]
-        events = _receive_until(ws, "run.finished")
-    assert [e.type for e in events] == expected
-    assert {e.run_id for e in events} == {run_id}
-    seqs = [e.seq for e in events]
-    assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs)
-    assert events[-1].outcome == "succeeded"
-
-    state = client.get("/api/assembly").json()
-    assert len(state["parts"]) == 6 and state["last_report"]["passed"] is True
-
-
-def test_second_run_while_busy_is_409_and_cancel_works():
-    app = create_app(Settings(mock_speed=0.01, _env_file=None, openai_api_key="", anthropic_api_key=""))  # slow: stays active
-    with TestClient(app) as c, c.websocket_connect("/ws/events") as ws:
-        run_id = c.post("/api/runs", json={"prompt": "demo"}).json()["run_id"]
-        assert c.post("/api/runs", json={"prompt": "again"}).status_code == 409
-        assert c.post(f"/api/runs/{run_id}/cancel").status_code == 204
-        events = _receive_until(ws, "run.finished")
-        assert events[-1].outcome == "cancelled"
-        assert c.post("/api/runs/nope/cancel").status_code == 404
-
-
-def test_real_mode_not_available_yet(client):
-    resp = client.post("/api/runs", json={"prompt": "demo", "mode": "real"})
-    assert resp.status_code == 501
+def test_runs_need_an_llm(client):
+    resp = client.post("/api/runs", json={"prompt": "add a mount"})
+    assert resp.status_code == 501 and "LLM_PROVIDER=mock" in resp.json()["detail"]
 
 
 def test_unknown_request_fields_are_rejected(client):
-    assert client.post("/api/runs", json={"prompt": "x", "bogus": 1}).status_code == 422
+    assert client.post("/api/runs", json={"prompt": "x", "mode": "mock"}).status_code == 422
+
+
+def test_run_start_and_cancel(mock_client):
+    assert mock_client.get("/api/health").json()["agents_available"] is True
+    with mock_client.websocket_connect("/ws/events") as ws:
+        resp = mock_client.post("/api/runs", json={"prompt": "an RC car for outdoor use"})
+        assert resp.status_code == 202
+        run_id = resp.json()["run_id"]
+        assert mock_client.get("/api/assembly").json()["active_run_id"] == run_id
+        assert mock_client.post(f"/api/runs/{run_id}/cancel").status_code == 204
+        events = _receive_until(ws, "run.finished")
+    assert events[-1].outcome == "cancelled" and events[-1].run_id == run_id
+    assert mock_client.post("/api/runs/nope/cancel").status_code == 404
 
 
 def _annotation(hits):

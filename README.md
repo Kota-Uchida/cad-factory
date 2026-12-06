@@ -21,7 +21,7 @@ Keep the repo on the Linux filesystem (e.g. `~/cad-factory`), never under `/mnt/
    ```
 3. Configure:
    ```bash
-   cp ../.env.example ../.env   # fill in API keys, or keep MOCK_LLM=true / MOCK_INTENT=true
+   cp ../.env.example ../.env   # add OPENAI_API_KEY, or set LLM_PROVIDER=mock
    ```
 4. Check the toolchain:
    ```bash

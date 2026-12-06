@@ -1,5 +1,9 @@
 # CadFactory — Implementation Plan
 
+> **Historical:** this is the hackathon plan (2026-12-05). It is kept for the record; parts of
+> it describe things that have since changed or been removed (e.g. the M0.5 fixture replay
+> and `MOCK_LLM`). The current architecture is in [DESIGN.md](DESIGN.md).
+
 Companion to [DESIGN.md](DESIGN.md). Each milestone ends in a runnable, demoable state and
 has an explicit acceptance check. Priorities: **P0** = the demo does not work without it,
 **P1** = what makes the demo stand out, **P2** = if time allows.
