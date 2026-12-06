@@ -2,7 +2,17 @@
  *
  * Each A5 step adds the slices it needs (runs, agents, attention, graph, ...).
  */
-import type { Event, PartInfo } from '../contract'
+import type {
+  AgentCode,
+  AgentDiff,
+  AgentUpdate,
+  Conflict,
+  Event,
+  GateReport,
+  PartInfo,
+  RunStarted,
+  ToolStatus,
+} from '../contract'
 
 export type LogLevel = 'debug' | 'info' | 'warning' | 'error'
 
@@ -12,34 +22,251 @@ export interface LogLine {
   level: LogLevel
 }
 
+/** A new part is drawn green, a changed one blue (the legend in the viewer). */
+export type WorkColor = 'new' | 'changed'
+
+/** An agent's working copy in 3D: its ghost (where it aims) and its latest build. */
+export interface Work {
+  part: string
+  ghost: string | null
+  current: string | null
+  /** fixed when `current` loads, so an agent turns blue with its changed version */
+  color: WorkColor
+}
+
+export interface ToolChip {
+  call_id: string
+  tool: string
+  status: ToolStatus | 'human'
+  summary: string
+  duration_ms: number | null
+}
+
+export interface Thought {
+  text: string
+  kind: 'reasoning' | 'message'
+}
+
 export interface State {
   /** merged assembly: the base layer of the viewer */
   parts: PartInfo[]
   commit: string | null
   product: string
   log: LogLine[]
+  status: string
+
+  /** the run a request was accepted into, until it finishes (from POST /api/runs or run.started) */
+  activeRunId: string | null
+  lastFinishedRunId: string | null
+  /** the current (or last) run's plan */
+  run: RunStarted | null
+  agents: Record<string, AgentUpdate>
+  /** add | edit, from the planner's task */
+  agentAction: Record<string, 'add' | 'edit'>
+  /** agents the human changed with a message or undo: drawn blue */
+  changed: Record<string, true>
+  thoughts: Record<string, Thought>
+  tools: Record<string, ToolChip[]>
+  code: Record<string, AgentCode>
+  work: Record<string, Work>
+  /** latest geometry diff per agent, shown for a few seconds */
+  diffs: Record<string, AgentDiff & { color: WorkColor }>
+  gate: GateReport | null
+  clashes: Conflict[]
+  /** agent whose card is selected (code panel, later messages) */
+  selected: string | null
+
+  /** seq of the last event that should flash the colour legend / a toast */
+  legendSeq: number | null
+  toast: { seq: number; text: string } | null
+
+  /** when the page opened (ms): a replayed run that finished before that is not shown */
+  openedAt: number
 }
 
 export const MAX_LOG = 2000
+export const MAX_TOOLS = 50
+export const ACTIVE = ['planning', 'ghosting', 'modelling', 'building', 'verifying', 'repairing'] as const
 
-export const initialState: State = { parts: [], commit: null, product: '', log: [] }
+export const isActive = (status: string) => (ACTIVE as readonly string[]).includes(status)
+
+const runSlices = {
+  activeRunId: null,
+  run: null,
+  agents: {},
+  agentAction: {},
+  changed: {},
+  thoughts: {},
+  tools: {},
+  code: {},
+  work: {},
+  diffs: {},
+  gate: null,
+  clashes: [],
+  selected: null,
+  legendSeq: null,
+} satisfies Partial<State>
+
+export const initialState: State = {
+  parts: [],
+  commit: null,
+  product: '',
+  log: [],
+  status: 'idle',
+  lastFinishedRunId: null,
+  toast: null,
+  openedAt: 0,
+  ...runSlices,
+}
 
 function addLog(s: State, ts: string, text: string, level: LogLevel = 'info'): State {
   const log = [...s.log, { ts, text, level }]
   return { ...s, log: log.length > MAX_LOG ? log.slice(-MAX_LOG) : log }
 }
 
+const colorOf = (s: State, agentId: string): WorkColor =>
+  s.changed[agentId] || s.agentAction[agentId] === 'edit' ? 'changed' : 'new'
+
+const without = <T>(rec: Record<string, T>, key: string): Record<string, T> => {
+  if (!(key in rec)) return rec
+  const rest = { ...rec }
+  delete rest[key]
+  return rest
+}
+
+function addTool(s: State, agentId: string, chip: ToolChip): State {
+  const list = [...(s.tools[agentId] ?? [])]
+  const i = list.findIndex((c) => c.call_id === chip.call_id)
+  if (i >= 0) list[i] = chip
+  else list.push(chip)
+  return { ...s, tools: { ...s.tools, [agentId]: list.slice(-MAX_TOOLS) } }
+}
+
+function onAgentUpdate(s: State, e: AgentUpdate): State {
+  const prev = s.work[e.agent_id] ?? { part: e.part, ghost: null, current: null, color: colorOf(s, e.agent_id) }
+  const work: Work = { ...prev, part: e.part }
+  if (e.assets.ghost) work.ghost = e.assets.ghost
+  if (e.assets.current && e.assets.current !== prev.current) {
+    work.current = e.assets.current
+    work.color = colorOf(s, e.agent_id)
+  }
+  const ended = ['merged', 'failed', 'cancelled'].includes(e.status)
+  return {
+    ...s,
+    agents: { ...s.agents, [e.agent_id]: e },
+    work: { ...s.work, [e.agent_id]: work },
+    diffs: ended ? without(s.diffs, e.agent_id) : s.diffs,
+  }
+}
+
+const secs = (ms: number | null) => (ms ? ` ${(ms / 1000).toFixed(1)}s` : '')
+
 export function applyEvent(s: State, e: Event): State {
   switch (e.type) {
     case 'assembly.updated':
-      return addLog({ ...s, parts: e.parts, commit: e.commit }, e.ts,
+      // the merged parts replace every working copy and clash overlay
+      return addLog({ ...s, parts: e.parts, commit: e.commit, work: {}, clashes: [] }, e.ts,
         `◆ assembly: ${e.parts.map((p) => p.part).join(', ')}`)
+
     case 'brief.updated':
-      return addLog({ ...s, product: e.product }, e.ts,
-        `📋 brief rev ${e.rev}: ${e.product}${e.changes.length ? ' — ' + e.changes.join('; ') : ''}`)
+      return addLog({
+        ...s,
+        product: e.product,
+        toast: e.changes.length ? { seq: e.seq, text: '🎯 ' + e.changes.join(' · ') } : s.toast,
+      }, e.ts, `📋 brief rev ${e.rev}: ${e.product}${e.changes.length ? ' — ' + e.changes.join('; ') : ''}`)
+
+    case 'run.started': {
+      const keep = e.agents.length === 1 && e.agents[0].agent_id === s.selected ? s.selected : null
+      const agentAction = Object.fromEntries(
+        e.agents.map((a) => [a.agent_id, /^edit/.test(a.task) ? 'edit' : 'add'] as const))
+      return addLog({
+        ...s,
+        activeRunId: e.run_id,
+        run: e,
+        agentAction,
+        changed: {},
+        agents: {},
+        thoughts: {},
+        tools: {},
+        code: {},
+        selected: keep,
+        status: `▶ running: ${e.agents.map((a) => `${a.agent_id}→${a.part}`).join(', ')}`,
+      }, e.ts, `▶ run ${e.run_id}: ${e.prompt}`)
+    }
+
+    case 'run.finished': {
+      if (Date.parse(e.ts) < s.openedAt - 1000) {
+        // replayed history of a run that ended before this page opened: start clean
+        return { ...s, ...runSlices, status: 'idle', lastFinishedRunId: e.run_id }
+      }
+      return addLog({
+        ...s,
+        activeRunId: null,
+        lastFinishedRunId: e.run_id,
+        status: `■ ${e.outcome}: ${e.summary}`,
+      }, e.ts, `■ ${e.outcome}: ${e.summary}`)
+    }
+
+    case 'agent.update':
+      return onAgentUpdate(s, e)
+
+    case 'agent.thought':
+      return { ...s, thoughts: { ...s.thoughts, [e.agent_id]: { text: e.text, kind: e.kind } } }
+
+    case 'agent.tool': {
+      const next = addTool(s, e.agent_id, {
+        call_id: e.call_id, tool: e.tool, status: e.status, summary: e.summary, duration_ms: e.duration_ms,
+      })
+      if (e.status === 'started') return next
+      return addLog(next, e.ts, `[${e.agent_id}] ${e.tool} ${e.status}${secs(e.duration_ms)} — ${e.summary}`,
+        e.status === 'error' ? 'warning' : 'info')
+    }
+
+    case 'agent.message': {
+      const changed = ['message', 'undo'].includes(e.action) ? { ...s.changed, [e.agent_id]: true as const } : s.changed
+      const next = addTool({ ...s, changed }, e.agent_id, {
+        call_id: `h${e.seq}`, tool: `you: ${e.action}`, status: 'human', summary: e.text, duration_ms: null,
+      })
+      return addLog(next, e.ts, `✋ you → ${e.agent_id} (${e.action}): ${e.text}`)
+    }
+
+    case 'agent.code': {
+      const next = { ...s, code: { ...s.code, [e.agent_id]: e } }
+      return e.status === 'saved' ? addLog(next, e.ts, `[${e.agent_id}] saved parts/${e.part}.py v${e.version}`) : next
+    }
+
+    case 'agent.diff':
+      return {
+        ...s,
+        diffs: { ...s.diffs, [e.agent_id]: { ...e, color: colorOf(s, e.agent_id) } },
+        legendSeq: e.removed_url ? e.seq : s.legendSeq,
+      }
+
+    case 'gate.report':
+      return { ...s, gate: e, clashes: e.conflicts }
+
+    case 'checkpoint.created':
+      return addLog(s, e.ts, `⚑ ${e.checkpoint_id}: ${e.summary}`)
+    case 'review.required':
+      return addLog(s, e.ts, `⚖ review: ${e.summary}`, 'warning')
+    case 'review.noted':
+      return addLog(s, e.ts, `⚖ review note: ${e.summary}`)
+    case 'review.resolved':
+      return addLog(s, e.ts, `⚖ decision: ${e.decision}`)
+    case 'proposal.created':
+      return addLog(s, e.ts, `💡 ${e.title}`)
+
     case 'log':
       return e.level === 'debug' ? s : addLog(s, e.ts, `[${e.agent_id ?? 'orch'}] ${e.message}`, e.level)
+
     default:
       return s
   }
+}
+
+/** POST /api/runs answered: the request runs as `runId` (a new run, or added to the active one). */
+export function runAccepted(s: State, runId: string): State {
+  if (runId === s.lastFinishedRunId) return s // it already finished before the POST returned
+  const joined = s.run?.run_id === runId && s.activeRunId === runId
+  return { ...s, activeRunId: runId, status: joined ? '💬 added to the current run' : '⚖ design review…' }
 }

@@ -1,6 +1,9 @@
 import { useEffect } from 'react'
 import { bootstrap } from './bootstrap'
 import { BottomPanel } from './panels/BottomPanel'
+import { CodePanel } from './overlays/CodePanel'
+import { Legend, Toast } from './overlays/Flashes'
+import { GatePanel } from './overlays/GatePanel'
 import { Header } from './panels/Header'
 import { Sidebar } from './panels/Sidebar'
 import { Tooltip } from './viewer/Tooltip'
@@ -15,6 +18,10 @@ export function App() {
         <Sidebar />
         <main className="relative min-h-0 overflow-hidden">
           <Viewer />
+          <GatePanel />
+          <CodePanel />
+          <Legend />
+          <Toast />
         </main>
         <div className="col-start-2 bg-line" />
         <BottomPanel />

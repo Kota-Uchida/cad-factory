@@ -38,4 +38,34 @@
   .chip-part { display: inline-block; margin: 3px 4px 0 0; padding: 1px 7px; border-radius: 10px; background: #2a2f38;
                font: 12px var(--font-mono); cursor: pointer; }
   .chip-part:hover { background: #3b4250; }
+  .btn-danger { background: #7f1d1d; }
+
+  /* status pill of an agent */
+  .pill { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 10px; background: #2a2f38; }
+  .pill.merged, .pill.ok { background: var(--color-ok); color: #052e16; }
+  .pill.failed, .pill.cancelled, .pill.err { background: var(--color-err); color: #450a0a; }
+  .pill.repairing { background: var(--color-warn); color: #422006; }
+
+  /* agent card */
+  .card { border: 1px solid var(--color-line); border-left: 4px solid; border-radius: 8px; padding: 7px 9px;
+          margin-bottom: 7px; cursor: pointer; background: var(--color-panel2); }
+  .card.sel { outline: 1px solid #64748b; }
+  .card .thought { margin-top: 4px; color: #c7cdd8; font-style: italic; font-size: 12px; overflow: hidden;
+                   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .card .plan { margin-top: 4px; font-size: 12px; color: var(--color-muted); }
+  .card .plan .active { color: var(--color-fg); font-weight: 600; }
+  .chip { font: 11px var(--font-mono); padding: 0 5px; border-radius: 4px; background: #2a2f38; color: #cbd5e1; }
+  .chip.started { background: #1e3a8a; } .chip.error { background: #7f1d1d; }
+  .chip.ok { background: #14532d; } .chip.human { background: #5b21b6; }
+
+  /* floating panels over the viewer */
+  .float { background: rgba(24, 27, 33, .92); border: 1px solid var(--color-line); border-radius: 8px; }
+  pre.code { margin: 0; padding: 8px 10px; overflow: auto; flex: 1; font: 11.5px/1.45 var(--font-mono); }
+  pre.code .add { background: rgba(34, 197, 94, .15); color: #bbf7d0; }
+  pre.code .del { background: rgba(239, 68, 68, .15); color: #fecaca; }
+  pre.code .hunk { color: #93c5fd; }
+  .cursor { display: inline-block; width: 7px; background: #e5e7eb; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 3px;
+                         margin-right: 5px; vertical-align: -1px; background: var(--c); }
 }

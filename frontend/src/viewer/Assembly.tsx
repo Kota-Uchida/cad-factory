@@ -1,48 +1,23 @@
-/** The merged assembly (base layer), with hover → part name tooltip. */
-import type { ThreeEvent } from '@react-three/fiber'
-import { Suspense, useRef } from 'react'
-import type { Mesh, MeshStandardMaterial } from 'three'
+/** The merged assembly (base layer). A part an agent is rebuilding is replaced by its working
+ * copy (unmounted, not just hidden: raycasting would still hit an invisible mesh). */
+import { useMemo } from 'react'
 import { useStore } from '../store/store'
-import { partOf } from './DesignFrame'
-import { PartModel } from './PartModel'
+import { Model } from './Model'
 
-const HOVER_EMISSIVE = 0x334155
+const BASE = { kind: 'base' } as const
 
 export function Assembly() {
   const parts = useStore((s) => s.parts)
-  const setStore = useStore((s) => s.set)
-  const hovered = useRef<Mesh | null>(null)
-
-  const highlight = (mesh: Mesh | null) => {
-    if (hovered.current === mesh) return
-    const prev = hovered.current?.material as MeshStandardMaterial | undefined
-    if (prev?.emissive) prev.emissive.setHex(hovered.current!.userData.emis ?? 0)
-    hovered.current = mesh
-    const mat = mesh?.material as MeshStandardMaterial | undefined
-    if (mesh && mat?.emissive) {
-      mesh.userData.emis = mat.emissive.getHex()
-      mat.emissive.setHex(HOVER_EMISSIVE)
-    }
-  }
-
-  const onMove = (e: ThreeEvent<PointerEvent>) => {
-    e.stopPropagation()
-    const part = partOf(e.object)
-    highlight(part ? (e.object as Mesh) : null)
-    setStore({ hover: part ? { part, x: e.nativeEvent.clientX, y: e.nativeEvent.clientY } : null })
-  }
-  const onOut = () => {
-    highlight(null)
-    setStore({ hover: null })
-  }
-
+  const work = useStore((s) => s.work)
+  const hidden = useMemo(
+    () => new Set(Object.values(work).filter((w) => w.current).map((w) => w.part)),
+    [work],
+  )
   return (
-    <group onPointerMove={onMove} onPointerOut={onOut}>
-      {parts.map((p) => (
-        <Suspense key={p.glb_url} fallback={null}>
-          <PartModel url={p.glb_url} />
-        </Suspense>
+    <>
+      {parts.filter((p) => !hidden.has(p.part)).map((p) => (
+        <Model key={p.part} url={p.glb_url} style={BASE} />
       ))}
-    </group>
+    </>
   )
 }

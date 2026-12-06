@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Event } from '../contract'
-import { applyEvent, initialState, MAX_LOG } from './reducer'
+import type { AgentStatus, Event } from '../contract'
+import { applyEvent, initialState, MAX_LOG, runAccepted, type State } from './reducer'
 
 const base = { seq: 1, ts: '2026-12-06T12:00:00Z', run_id: null }
 const part = (p: string) => ({ part: p, owner: 'template', glb_url: `/assets/ws/${p}.glb`,
@@ -34,7 +34,99 @@ describe('applyEvent', () => {
   })
 
   it('ignores events it does not handle yet', () => {
-    const e = { ...base, type: 'run.finished', outcome: 'succeeded', summary: '' } as Event
+    const e = { ...base, type: 'spec.changed', note: 'x', changes: [] } as unknown as Event
     expect(applyEvent(initialState, e)).toBe(initialState)
+  })
+})
+
+
+// ------------------------------------------------------------------ runs
+const RUN = 'run_1'
+let seq = 10
+const ev = (e: Record<string, unknown>) => ({ seq: ++seq, ts: '2026-12-06T12:00:01Z', run_id: RUN, ...e }) as Event
+const started = ev({ type: 'run.started', prompt: 'Add a mount', base_commit: 'abc', agents: [
+  { agent_id: 'A1', part: 'lidar_mount', color: '#f00', task: 'add: LiDAR mount', after: null },
+  { agent_id: 'A2', part: 'chassis_base', color: '#0f0', task: 'edit: holes', after: null },
+] })
+const update = (agent_id: string, part: string, status: AgentStatus, current: string | null = null) => ev({
+  type: 'agent.update', agent_id, part, color: '#f00', status, step: 'step', plan: [],
+  focus: null, assets: { ghost: `/g/${agent_id}.glb`, current }, commit: null, attempt: 1 })
+const run = (...events: Event[]) => events.reduce(applyEvent, { ...initialState, openedAt: Date.parse('2026-12-06T11:00:00Z') } as State)
+
+describe('runs', () => {
+  it('tracks the run from acceptance to the end', () => {
+    let s = runAccepted(run(), RUN)
+    expect(s.activeRunId).toBe(RUN)
+    expect(s.status).toBe('⚖ design review…')
+    s = applyEvent(s, started)
+    expect(s.status).toBe('▶ running: A1→lidar_mount, A2→chassis_base')
+    expect(s.agentAction).toEqual({ A1: 'add', A2: 'edit' })
+    expect(runAccepted(s, RUN).status).toBe('💬 added to the current run')
+    s = applyEvent(s, ev({ type: 'run.finished', outcome: 'succeeded', summary: 'done' }))
+    expect(s.activeRunId).toBeNull()
+    expect(s.status).toBe('■ succeeded: done')
+    expect(runAccepted(s, RUN)).toBe(s) // a late POST answer does not revive it
+  })
+
+  it('draws new parts green and edited parts blue, hiding the base part', () => {
+    const s = run(started, update('A1', 'lidar_mount', 'building', '/c/A1v1.glb'),
+      update('A2', 'chassis_base', 'building', '/c/A2v1.glb'))
+    expect(s.work.A1).toMatchObject({ part: 'lidar_mount', ghost: '/g/A1.glb', current: '/c/A1v1.glb', color: 'new' })
+    expect(s.work.A2.color).toBe('changed')
+  })
+
+  it('turns an agent blue when its version after a human message loads', () => {
+    let s = run(started, update('A1', 'lidar_mount', 'building', '/c/v1.glb'))
+    s = applyEvent(s, ev({ type: 'agent.message', agent_id: 'A1', part: 'lidar_mount', action: 'message',
+      text: 'make it taller', version_id: null }))
+    expect(s.work.A1.color).toBe('new')
+    expect(s.tools.A1.at(-1)).toMatchObject({ tool: 'you: message', status: 'human' })
+    s = applyEvent(s, update('A1', 'lidar_mount', 'building', '/c/v2.glb'))
+    expect(s.work.A1.color).toBe('changed')
+  })
+
+  it('updates a tool chip in place when the call finishes', () => {
+    const tool = (status: string, duration_ms: number | null) => ev({ type: 'agent.tool', agent_id: 'A1',
+      part: 'lidar_mount', call_id: 'c1', tool: 'build_part', status, version_id: null, summary: 's', duration_ms })
+    const s = run(started, tool('started', null), tool('ok', 1500))
+    expect(s.tools.A1).toEqual([{ call_id: 'c1', tool: 'build_part', status: 'ok', summary: 's', duration_ms: 1500 }])
+    expect(s.log.at(-1)?.text).toBe('[A1] build_part ok 1.5s — s')
+  })
+
+  it('a merge replaces working copies and clashes; a finished agent drops its diff', () => {
+    const conflict = { id: 'k1', type: 'interference', severity: 'error', part_a: 'a', part_b: 'b', message: 'clash',
+      volume_mm3: 1, centroid: [1, 2, 3], bbox: null, clash_mesh_url: '/k.glb', auto_resolvable: false, suggested_yielder: null }
+    let s = run(started, update('A1', 'lidar_mount', 'building', '/c/v1.glb'),
+      ev({ type: 'gate.report', agent_id: 'A1', version_id: null, report_id: 'r', scope: 'integration', passed: false,
+        engine: 'occt', parts: [], conflicts: [conflict], duration_ms: 5 }),
+      ev({ type: 'agent.diff', agent_id: 'A1', part: 'lidar_mount', added_url: '/a.glb', removed_url: '/r.glb',
+        added_mm3: 1, removed_mm3: 1, bbox: null, version_id: null }))
+    expect(s.clashes).toHaveLength(1)
+    expect(s.diffs.A1.color).toBe('new')
+    expect(s.legendSeq).toBe(s.diffs.A1.seq)
+    s = applyEvent(s, update('A1', 'lidar_mount', 'merged', '/c/v1.glb'))
+    expect(s.diffs.A1).toBeUndefined()
+    s = applyEvent(s, ev({ type: 'assembly.updated', commit: 'def', assembly_url: null, parts: [] }))
+    expect(s.work).toEqual({})
+    expect(s.clashes).toEqual([])
+    expect(s.gate?.passed).toBe(false) // the verdict stays readable
+  })
+
+  it('starts clean when the replayed run finished before the page opened', () => {
+    const old = (e: Event) => ({ ...e, ts: '2026-12-06T10:00:00Z' }) as Event
+    const s = run(old(started), old(update('A1', 'lidar_mount', 'merged', '/c/v1.glb')),
+      old(ev({ type: 'run.finished', outcome: 'succeeded', summary: 'done' })))
+    expect(s.agents).toEqual({})
+    expect(s.work).toEqual({})
+    expect(s.run).toBeNull()
+    expect(s.status).toBe('idle')
+  })
+
+  it('keeps the selected agent when a follow-up run has only that agent', () => {
+    let s: State = { ...run(started), selected: 'A1' }
+    s = applyEvent(s, ev({ ...started, run_id: 'run_2', agents: [started.type === 'run.started' ? started.agents[0] : null] }))
+    expect(s.selected).toBe('A1')
+    s = applyEvent(s, started)
+    expect(s.selected).toBeNull()
   })
 })
