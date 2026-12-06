@@ -13,10 +13,13 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from .agents.llm import REAL_PROVIDERS
-from .config import BACKEND_DIR, REPO_DIR, Settings, get_settings
+from .config import REPO_DIR, Settings, get_settings
+
+FRONTEND_DIST = REPO_DIR / "frontend" / "dist"
 from .events import EventBus
 from .local_only import LocalOnlyMiddleware
 from .models import (
@@ -351,8 +354,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             bus.unsubscribe(queue)
 
     app.mount("/assets/ws", StaticFiles(directory=WORKSPACE_BUILD), name="ws_assets")
-    # backend dev pages (live.html, m1_viewer.html); the product UI is frontend/
-    app.mount("/dev", StaticFiles(directory=BACKEND_DIR / "dev_ui"), name="dev")
+    # the React app (frontend/), once built with `npm run build`; mounted last
+    if (FRONTEND_DIST / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="ui")
+    else:
+        @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+        def no_ui() -> str:
+            return ("<p>The web UI is not built yet: run <code>npm ci && npm run build</code> in "
+                    "<code>frontend/</code> (Node 22), or use the development server "
+                    "(<code>npm run dev</code>, http://localhost:5173).</p>")
     return app
 
 

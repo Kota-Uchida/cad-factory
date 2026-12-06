@@ -117,3 +117,22 @@ def test_mock_intent_asks_when_stroke_misses(client):
     body = client.post("/api/intent", json={"prompt": "something here",
                                             "annotation": _annotation([])}).json()
     assert body["needs_clarification"] is True and body["intent"]["open_questions"]
+
+
+def test_root_serves_the_built_ui_or_explains_how_to_build_it(ws_dir, tmp_path, monkeypatch):
+    import app.main as main_mod
+
+    settings = Settings(**NO_KEYS, workspace_dir=str(ws_dir))
+    monkeypatch.setattr(main_mod, "FRONTEND_DIST", tmp_path / "missing")
+    body = TestClient(create_app(settings)).get("/").text  # no lifespan: nothing is built
+    assert "npm run build" in body
+
+    dist = tmp_path / "dist"
+    (dist / "static").mkdir(parents=True)
+    (dist / "index.html").write_text("<div id=root></div>")
+    (dist / "static" / "app.js").write_text("console.log(1)")
+    monkeypatch.setattr(main_mod, "FRONTEND_DIST", dist)
+    c = TestClient(create_app(settings))
+    assert c.get("/").text == "<div id=root></div>"
+    assert c.get("/static/app.js").status_code == 200
+    assert c.get("/api/health").json()["status"] == "ok"  # the API still wins
