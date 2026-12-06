@@ -14,8 +14,8 @@ Flow of one run:
 Everything the human sees is emitted on the event bus as contract events (DESIGN §7.1).
 
 The class is assembled from mixins, one per concern (see the modules in this package).
-LLM providers live outside: ``openai_agent`` (default), ``claude_sdk`` (fallback) and
-``demo.mock`` (scripted, no API calls).
+LLM providers live outside, behind ``llm.py``: ``openai_agent`` (default), ``anthropic_agent``
+and ``demo.mock`` (scripted, no API calls). All share the worker tools in ``tools.py``.
 """
 
 from __future__ import annotations

@@ -156,36 +156,28 @@ def brief_prompt_text(brief: dict | None) -> str:
 
 async def interview(orch: Orchestrator, message: str, restart: bool) -> dict:
     """One turn of the brief chat. Keeps the conversation server-side."""
-    from .openai_agent import client
+    from . import llm
 
     current = orch.brief()
     if restart or orch.brief_session is None:
         intro = ("Current confirmed brief (the user wants to edit it):\n"
                  + json.dumps(current, ensure_ascii=False) if current else
                  "There is no brief yet: this is onboarding before modelling starts.")
-        first = f"{intro}\n\nCurrent assembly:\n{orch.assembly_summary()}\n\nUser: {message}"
-        r = await client(orch).responses.create(
-            model=orch.settings.openai_planner_model, instructions=INTERVIEW_SYSTEM,
-            input=first, text={"format": {"type": "json_schema", "name": "brief_chat",
-                                          "strict": True, "schema": CHAT_SCHEMA}})
+        user, session = (f"{intro}\n\nCurrent assembly:\n{orch.assembly_summary()}\n\n"
+                         f"User: {message}"), None
     else:
-        r = await client(orch).responses.create(
-            model=orch.settings.openai_planner_model, instructions=INTERVIEW_SYSTEM,
-            input=[{"role": "user", "content": message}],
-            previous_response_id=orch.brief_session,
-            text={"format": {"type": "json_schema", "name": "brief_chat", "strict": True,
-                             "schema": CHAT_SCHEMA}})
-    orch.brief_session = r.id
-    return json.loads(r.output_text)
+        user, session = message, orch.brief_session
+    data, orch.brief_session = await llm.structured(
+        orch, system=INTERVIEW_SYSTEM, user=user, schema=CHAT_SCHEMA, name="brief_chat",
+        session=session)
+    return data
 
 
 async def review(orch: Orchestrator, request: str, refs_text: str) -> dict:
-    from .openai_agent import client
+    from . import llm
 
     user = (f"{brief_prompt_text(orch.brief())}\n\nCurrent assembly:\n{orch.assembly_summary()}"
             f"\n\nRequested change:\n{request}" + (f"\n\n{refs_text}" if refs_text else ""))
-    r = await client(orch).responses.create(
-        model=orch.settings.openai_planner_model, instructions=REVIEW_SYSTEM, input=user,
-        text={"format": {"type": "json_schema", "name": "review", "strict": True,
-                         "schema": REVIEW_SCHEMA}})
-    return json.loads(r.output_text)
+    data, _ = await llm.structured(orch, system=REVIEW_SYSTEM, user=user, schema=REVIEW_SCHEMA,
+                                   name="review")
+    return data

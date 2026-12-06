@@ -15,6 +15,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from .agents.llm import REAL_PROVIDERS
 from .config import BACKEND_DIR, REPO_DIR, Settings, get_settings
 from .events import EventBus
 from .local_only import LocalOnlyMiddleware
@@ -231,8 +232,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/brief/chat", response_model=BriefChatResponse, responses=errors)
     async def brief_chat(req: BriefChatRequest) -> BriefChatResponse:
         """Onboarding / editing chat: the AI asks questions and drafts the brief."""
-        if settings.llm_provider != "openai":
-            raise HTTPException(501, "the brief chat needs LLM_PROVIDER=openai")
+        if settings.llm_provider not in REAL_PROVIDERS:
+            raise HTTPException(501, "the brief chat needs a real LLM (openai or anthropic)")
         from .agents.brief import interview
 
         return BriefChatResponse(**await interview(orch, req.message, req.restart))
@@ -282,8 +283,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def agent_continue(agent_id: str, req: ContinueRequest) -> AgentControlResponse:
         """Send a finished agent a follow-up; it continues its own conversation in a new run
         (queued until the current run ends, if one is active)."""
-        if settings.llm_provider != "openai":
-            raise HTTPException(501, "follow-ups need real agents with LLM_PROVIDER=openai")
+        if settings.llm_provider not in REAL_PROVIDERS:
+            raise HTTPException(501, "follow-ups need a real LLM (openai or anthropic)")
         if agent_id not in orch.sessions:
             raise HTTPException(404, f"no finished conversation for agent {agent_id}")
         if runs.active_run_id is not None:

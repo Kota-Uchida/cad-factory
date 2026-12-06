@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Any
 
 from ...cad.runner import PartBuild
 from ...models.common import BBox
@@ -62,5 +63,5 @@ class WorkerState:
     base_vid: str | None = None  # parent of the first version (follow-up: previous head)
     stop_requested: bool = False
     handle: asyncio.Task | None = None
-    response_id: str | None = None  # last model turn (OpenAI), to continue later
+    conversation: Any = None  # provider handle to continue later (OpenAI: response id, Anthropic: messages)
 

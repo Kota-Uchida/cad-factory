@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import logging
 
+from .. import llm
 from ..brief import brief_prompt_text
+from ..prompts import PLANNER_SCHEMA, PLANNER_SYSTEM
 from .state import PALETTE, Task, WorkerState
 
 log = logging.getLogger(__name__)
@@ -25,19 +27,12 @@ class PlanningMixin:
                               for p, s in running.items())
         if self.references_text():
             user += "\n\n" + self.references_text()
-        data = None
         if self.provider == "mock":
             from ..demo import mock
 
             return await mock.plan(self, prompt)
-        if self.provider == "openai":
-            from ..openai_agent import plan_openai
-
-            data = await plan_openai(self, user)
-        else:
-            from ..claude_sdk import plan_claude
-
-            data = await plan_claude(self, user)
+        data, _ = await llm.structured(self, system=PLANNER_SYSTEM, user=user,
+                                       schema=PLANNER_SCHEMA, name="plan")
         if not data:
             raise RuntimeError("planner returned no plan")
         existing = set(self.last_good)

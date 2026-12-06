@@ -34,7 +34,7 @@ Two developers working in parallel: **BE** owns `backend/` and `workspace_templa
 - Live demo runs real LLM workers; the scripted mock provider (`LLM_PROVIDER=mock`) is the backup.
 - Models (changed 2026-12-05): **OpenAI GPT is the default** (`LLM_PROVIDER=openai`, default
   model `gpt-6.2-sol`) for the planner, the CAD workers and sketch vision (replaces Gemini).
-  The Claude Agent SDK path stays as a fallback (`LLM_PROVIDER=anthropic`). Model IDs live in
+  `LLM_PROVIDER=anthropic` runs the same loop on the Anthropic Messages API. Model IDs live in
   `.env` (see `.env.example`). Shell env vars override `.env`: unset a stale exported
   `OPENAI_API_KEY` when starting the backend.
 - Geometry gate: OCCT is the baseline and the only engine tests depend on. runout is an
