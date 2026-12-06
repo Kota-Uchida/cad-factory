@@ -62,9 +62,9 @@ async def _stream_turn(orch: Orchestrator, st: WorkerState, n: int, **kwargs):
             fn_args[ev.output_index] = ""
         elif et == "response.function_call_arguments.delta":
             fn_args[ev.output_index] = fn_args.get(ev.output_index, "") + ev.delta
-            if fn_names.get(ev.output_index) == "write_part" and thr_code.ready():
+            if fn_names.get(ev.output_index) == "write_part":  # decode first: an empty chunk must not use the slot
                 partial = partial_content(fn_args[ev.output_index])
-                if partial:
+                if partial and thr_code.ready():
                     orch.emit_code_typing(st, partial)
         elif et in ("response.output_text.delta", "response.reasoning_summary_text.delta"):
             kind = "message" if et == "response.output_text.delta" else "reasoning"

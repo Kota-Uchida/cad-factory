@@ -44,17 +44,27 @@ TOOL_SPECS: dict[str, tuple[str, dict]] = {
 }
 
 
-def schema(props: dict) -> dict:
-    return {"type": "object", "properties": props, "required": list(props),
+# keys a model may leave out (OpenAI strict mode still requires every key, so it sends them)
+OPTIONAL = {"report_progress": {"plan"}}
+
+
+def schema(props: dict, name: str = "", strict: bool = True) -> dict:
+    required = list(props) if strict else [k for k in props if k not in OPTIONAL.get(name, ())]
+    return {"type": "object", "properties": props, "required": required,
             "additionalProperties": False}
 
 
 def valid_args(name: str, args) -> bool:
-    """Arguments match the tool's schema (top level): every key present with the right type."""
+    """Arguments match the tool's schema (top level): required keys present, types right."""
     if not isinstance(args, dict) or name not in TOOL_SPECS:
         return False
     py = {"string": str, "array": list, "object": dict}
-    return all(isinstance(args.get(k), py[p["type"]]) for k, p in TOOL_SPECS[name][1].items())
+    for k, p in TOOL_SPECS[name][1].items():
+        if k not in args and k in OPTIONAL.get(name, ()):
+            continue
+        if not isinstance(args.get(k), py[p["type"]]):
+            return False
+    return True
 
 
 def _read_file(orch: Orchestrator, path: str) -> str:

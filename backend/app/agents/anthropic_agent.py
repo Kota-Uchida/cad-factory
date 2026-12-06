@@ -38,7 +38,7 @@ def client(orch: Orchestrator) -> AsyncAnthropic:
     return _client
 
 
-TOOLS = [{"name": n, "description": d, "input_schema": schema(props),
+TOOLS = [{"name": n, "description": d, "input_schema": schema(props, n, strict=False),
           "eager_input_streaming": True} for n, (d, props) in TOOL_SPECS.items()]
 
 
@@ -97,9 +97,9 @@ async def _stream_turn(orch: Orchestrator, st: WorkerState, n: int, messages: li
                 d = ev.delta
                 if d.type == "input_json_delta":
                     tool_json[ev.index] = tool_json.get(ev.index, "") + d.partial_json
-                    if tool_names.get(ev.index) == "write_part" and thr_code.ready():
+                    if tool_names.get(ev.index) == "write_part":  # decode first: an empty chunk must not use the slot
                         partial = partial_content(tool_json[ev.index])
-                        if partial:
+                        if partial and thr_code.ready():
                             orch.emit_code_typing(st, partial)
                 elif d.type in ("text_delta", "thinking_delta"):
                     kind = "message" if d.type == "text_delta" else "reasoning"
