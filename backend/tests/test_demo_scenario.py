@@ -54,3 +54,31 @@ def test_prompts_match_the_right_step(prompt, kind):
         assert step["review"]["verdict"] == "conflict"
     else:
         assert [t.part for t in step["tasks"]] == ["top_cover"]
+
+
+def test_scripted_run_merges_all_parts(tmp_path):
+    """The whole mock run through the API: review, plan, three workers, gate, merge.
+    (The demo is the no-key backup and the e2e target, so a broken worker path must fail CI.)"""
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from app.config import Settings
+    from app.main import create_app
+    from app.models.events import EventAdapter
+
+    ws_dir = make_workspace(tmp_path / "ws")
+    app = create_app(Settings(_env_file=None, openai_api_key="", anthropic_api_key="",
+                              workspace_dir=str(ws_dir), llm_provider="mock", mock_speed=20))
+    with TestClient(app) as c, c.websocket_connect("/ws/events") as ws:
+        run_id = c.post("/api/runs", json={"prompt": "a small outdoor rover"}).json()["run_id"]
+        events = []
+        while not events or events[-1].type != "run.finished":
+            events.append(EventAdapter.validate_python(json.loads(ws.receive_text())))
+    crashes = [e.message for e in events if e.type == "log" and "crashed" in e.message]
+    assert crashes == []
+    finished = events[-1]
+    assert (finished.run_id, finished.outcome) == (run_id, "succeeded"), finished.summary
+    merged = {e.part for e in events if e.type == "agent.update" and e.status == "merged"}
+    assert merged == {"battery_holder", "pi5_mount", "camera_bracket"}
+    assert any(e.type == "agent.tool" and e.tool == "write_part" and e.status == "ok" for e in events)

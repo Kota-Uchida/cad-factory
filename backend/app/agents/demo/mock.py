@@ -246,15 +246,9 @@ async def _think(orch: Orchestrator, st: WorkerState, text: str, n: int) -> None
 
 
 async def _tool(orch: Orchestrator, st: WorkerState, name: str, args: dict) -> str:
-    from ..openai_agent import _args_summary, _call, _result_summary
+    from ..tools import run_tool  # the same tool path (and UI events) as the real workers
 
-    call_id = f"mock-{time.monotonic_ns()}"
-    orch.emit_tool(st, call_id, name, "started", _args_summary(name, args))
-    t0 = time.perf_counter()
-    result = await _call(orch, st, name, args)
-    bad = result.startswith(("ERROR", "DENIED", "BUILD FAILED", "GATE FAILED"))
-    orch.emit_tool(st, call_id, name, "error" if bad else "ok", _result_summary(result),
-                   (time.perf_counter() - t0) * 1000)
+    result, _ = await run_tool(orch, st, f"mock-{time.monotonic_ns()}", name, args)
     return result
 
 
