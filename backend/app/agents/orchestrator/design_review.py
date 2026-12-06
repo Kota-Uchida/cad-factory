@@ -51,7 +51,7 @@ class DesignReviewMixin:
 
             self.log("Design review: checking the request against the product brief…")
             res = await mock.review(self, request)
-        elif self.provider != "openai" or not self.brief():
+        elif not self.brief():
             return request
         else:
             self.log("Design review: checking the request against the product brief…")

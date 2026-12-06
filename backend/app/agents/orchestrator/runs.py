@@ -76,8 +76,7 @@ class RunMixin:
 
     def submit(self, run_id: str, prompt: str, references: list) -> bool:
         """Take a request made while run ``run_id`` is active; False if it cannot be taken."""
-        if self.accepting is None or self.run_id != run_id \
-                or self.provider not in ("openai", "mock"):
+        if self.accepting is None or self.run_id != run_id:
             return False
         if self.accepting == "open":
             self.requests.append((prompt, list(references)))
@@ -178,7 +177,7 @@ class RunMixin:
                 source = (self.ws / "parts" / f"{t.part}.py").read_text(encoding="utf-8")
                 previous = (source, self.last_good[t.part])
             follow_up = None
-            if s.response_id:
+            if s.conversation:
                 follow_up = (f"Follow-up from the human supervisor: {text}\nOther agents may have "
                              f"changed the design since. Re-read parts/{t.part}.py, make the "
                              "change and run build_and_check.")
@@ -279,7 +278,7 @@ class RunMixin:
                     title=text[:80], instructions=text, interface=prev.interface,
                     material=prev.material, color=prev.color)
         st = WorkerState(task)
-        st.response_id = sess["response_id"]
+        st.conversation = sess["conversation"]
         st.base_vid = sess.get("head_vid")
         self.references = []
         prompt = f"{agent_id}: {text}"

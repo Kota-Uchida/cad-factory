@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from pathlib import Path
+from typing import Any
 
 from ...cad.runner import PartBuild, build_all, load_geometry
 from ...cad.verifier import contact_pairs
@@ -40,10 +41,10 @@ class OrchestratorBase:
         self.follow_ups: list[dict] = []
         self.references: list = []
         self.workers: dict[str, WorkerState] = {}
-        # finished agents' conversations: agent_id -> {"task": Task, "response_id": str}
+        # finished agents' conversations: agent_id -> {"task": Task, "conversation": handle}
         self.sessions: dict[str, dict] = {}
         self.pending: list[tuple[str, str]] = []  # follow-ups queued during a run
-        self.brief_session: str | None = None  # brief chat conversation (OpenAI)
+        self.brief_session: Any = None  # brief chat conversation (provider handle)
         self.pending_review: dict | None = None
         self.review_lock = asyncio.Lock()  # one review (and one human decision) at a time
         self._review_n = 0

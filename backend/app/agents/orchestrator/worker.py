@@ -24,6 +24,7 @@ from ...models.events import (
     Severity,
     ToolStatus,
 )
+from .. import llm
 from .state import Task, WorkerState, _bbox
 
 log = logging.getLogger(__name__)
@@ -39,19 +40,13 @@ class WorkerMixin:
                 from ..demo.mock import run_mock_worker
 
                 await run_mock_worker(self, st)
-            elif self.provider == "openai":
-                from ..openai_agent import run_openai_worker
-
-                await run_openai_worker(self, st, follow_up or self.task_prompt(t, others),
-                                        resume_id=st.response_id if follow_up else None)
             else:
-                from ..claude_sdk import run_claude_worker
-
-                await run_claude_worker(self, st, self.task_prompt(t, others))
+                await llm.run_worker(self, st, follow_up or self.task_prompt(t, others),
+                                     resume=st.conversation if follow_up else None)
         except Exception as e:  # noqa: BLE001 — one failing worker must not kill the run
             self.log(f"worker crashed: {type(e).__name__}: {e}", t.agent_id, "error")
-        if st.response_id:
-            self.sessions[t.agent_id] = {"task": t, "response_id": st.response_id,
+        if st.conversation:
+            self.sessions[t.agent_id] = {"task": t, "conversation": st.conversation,
                                          "head_vid": st.head_vid if st.passed else st.base_vid}
         f = f"parts/{t.part}.py"
         unchanged = (self.ws / f).exists() and \

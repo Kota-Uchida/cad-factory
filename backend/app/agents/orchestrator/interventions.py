@@ -36,8 +36,6 @@ class InterventionMixin:
     def human_message(self, agent_id: str, text: str, review: bool = False) -> str:
         """Hand a message to a working agent; ``review`` = not yet checked against the brief."""
         st = self._active_worker(agent_id)
-        if self.provider not in ("openai", "mock"):
-            raise NotImplementedError("messages to running agents need LLM_PROVIDER=openai")
         if review:
             st.unreviewed.append(text)
             st.step = f"Checking your message against the brief: {text[:60]}"

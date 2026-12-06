@@ -28,7 +28,7 @@ def _setup(o, monkeypatch, gates):
         path = o.ws / "parts" / f"{st.task.part}.py"
         path.write_text(f"# {len(seen)}")
         o.last_good[st.task.part] = object()
-        st.passed, st.status, st.response_id = True, AgentStatus.merged, "resp"
+        st.passed, st.status, st.conversation = True, AgentStatus.merged, "resp"
 
     async def review_gate(text):
         return text

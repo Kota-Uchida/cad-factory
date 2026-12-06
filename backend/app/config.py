@@ -15,14 +15,15 @@ CONTRACT_DIR = REPO_DIR / "contract"
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=REPO_DIR / ".env", extra="ignore")
 
-    llm_provider: str = "openai"  # "openai" (default) or "anthropic"
+    llm_provider: str = "openai"  # "openai" (default), "anthropic", or "mock" (scripted demo)
     openai_api_key: str = ""
     openai_planner_model: str = "gpt-6.2-sol"
     openai_worker_model: str = "gpt-6.2-sol"
     openai_vision_model: str = "gpt-6.2-sol"
     anthropic_api_key: str = ""
-    claude_orchestrator_model: str = "claude-opus-5-5"
-    claude_worker_model: str = "claude-sonnet-5-5"
+    claude_orchestrator_model: str = "claude-opus-5-5"  # planner, brief chat, design review
+    claude_worker_model: str = "claude-sonnet-5-5"  # CAD workers
+    claude_effort: str = "medium"  # low | medium | high | xhigh | max
 
     workspace_dir: str = ""  # design repo location; default <repo>/workspace (demo: workspace_demo)
     allow_remote: bool = False  # serve clients other than this machine (no auth: SECURITY.md)

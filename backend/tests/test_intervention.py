@@ -51,7 +51,7 @@ async def test_undo_restores_previous_version_and_tells_the_agent(orch):
     await asyncio.sleep(0)  # let scheduled preview tasks start; they are harmless here
 
 
-async def test_message_requires_openai_provider_and_active_agent(orch):
+async def test_message_requires_an_active_agent(orch):
     st = _worker(orch)
     orch.settings.llm_provider = "openai"
     orch.human_message("a", "keep it simple")

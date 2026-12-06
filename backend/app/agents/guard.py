@@ -1,9 +1,9 @@
-"""Per-worker write guard (DESIGN §5.1), used as a Claude Agent SDK PreToolUse hook.
+"""Per-worker write guard (DESIGN §5.1), checked by every file write a worker makes.
 
 A worker may write only its own ``parts/<part>.py`` and its scratch dir ``.scratch/<agent>/``.
-Everything else — ``spec/`` (use propose_spec_change), ``lib/``, other parts, anything
-outside the workspace — is denied with a message the agent can act on. The shell is not
-given to workers at all (only Read/Write/Edit/Glob/Grep + our MCP tools).
+Everything else — ``spec/``, ``lib/``, other parts, anything outside the workspace — is denied
+with a message the agent can act on. Workers get no shell and no generic file-write tool, only
+the tools in ``tools.py``; this guard is a second line of defence behind them.
 """
 
 from __future__ import annotations
@@ -42,18 +42,3 @@ def check(tool_name: str, tool_input: dict, policy: GuardPolicy) -> str | None:
     return (f"You ({policy.agent_id}) may only write parts/{policy.part}.py; "
             f"{rel} belongs to someone else.")
 
-
-def make_hook(policy: GuardPolicy, on_deny=None):
-    """PreToolUse hook callback for ClaudeAgentOptions(hooks=...)."""
-
-    async def hook(inp, tool_use_id, ctx):
-        reason = check(inp.get("tool_name", ""), inp.get("tool_input") or {}, policy)
-        if reason is None:
-            return {}
-        if on_deny:
-            on_deny(reason)
-        return {"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                       "permissionDecision": "deny",
-                                       "permissionDecisionReason": reason}}
-
-    return hook
