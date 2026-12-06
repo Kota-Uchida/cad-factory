@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import BACKEND_DIR, FIXTURES_DIR, REPO_DIR, Settings, get_settings
 from .events import EventBus
+from .local_only import LocalOnlyMiddleware
 from .models import (
     CONTRACT_VERSION,
     AgentControlResponse,
@@ -102,6 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="CadFactory", version=CONTRACT_VERSION, lifespan=lifespan)
     app.state.bus = bus
     app.state.runs = runs
+    app.add_middleware(LocalOnlyMiddleware, allow_remote=settings.allow_remote)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     gemini_model: str = ""
 
     workspace_dir: str = ""  # design repo location; default <repo>/workspace (demo: workspace_demo)
+    allow_remote: bool = False  # serve clients other than this machine (no auth: SECURITY.md)
+    cadfactory_build_memory_mb: int = 4096  # per part build (agent-written code)
+    cadfactory_build_file_mb: int = 512
     mock_llm: bool = True
     mock_intent: bool = True
     runout_enabled: bool = False
