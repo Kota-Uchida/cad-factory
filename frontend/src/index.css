@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+/* Colours of the original live page (backend/dev_ui/live.html). */
+@theme {
+  --color-bg: #111318;
+  --color-panel: #181b21;
+  --color-panel2: #1f232b;
+  --color-line: #2a2f38;
+  --color-fg: #e8eaef;
+  --color-muted: #959cab;
+  --color-ok: #4ade80;
+  --color-err: #f87171;
+  --color-warn: #fbbf24;
+  --color-accent: #3b82f6;
+  --color-human: #8b5cf6;
+  --color-pick: #ea580c;
+  --font-mono: ui-monospace, Menlo, Consolas, monospace;
+}
+
+@layer base {
+  html, body, #root { height: 100%; margin: 0; }
+  body { background: var(--color-bg); color: var(--color-fg); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button { background: var(--color-accent); color: #fff; border-radius: 6px; padding: 6px 11px; cursor: pointer; white-space: nowrap; }
+  button:hover { filter: brightness(1.12); }
+  button:disabled { opacity: .45; cursor: default; filter: none; }
+  select, textarea, input { background: #0e1014; color: var(--color-fg); border: 1px solid var(--color-line); border-radius: 6px; }
+  select { padding: 5px 6px; }
+  textarea { width: 100%; padding: 8px; resize: vertical; }
+  canvas { display: block; }
+}
+
+@layer components {
+  .btn-ghost { background: #2a2f38; }
+  .btn-sm { padding: 3px 8px; font-size: 12px; }
+  .sec { padding: 10px 12px; border-bottom: 1px solid var(--color-line); }
+  .sec-hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-size: 11px;
+            font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--color-muted); }
+  .chip-part { display: inline-block; margin: 3px 4px 0 0; padding: 1px 7px; border-radius: 10px; background: #2a2f38;
+               font: 12px var(--font-mono); cursor: pointer; }
+  .chip-part:hover { background: #3b4250; }
+}

@@ -49,10 +49,21 @@ pytest is already configured to ignore ROS's plugins.
 Node 22 is required (Ubuntu's packaged Node 18 is too old for Vite). With
 [nvm](https://github.com/nvm-sh/nvm): `nvm install 22`.
 
-The frontend must follow the coordinate rules in DESIGN §7.5 (design frame is mm Z-up;
-GLBs are standard glTF; one root group maps between them). Until the React frontend lands,
-the working UI is a single page, `backend/dev_ui/live.html`, served by the backend at
-<http://localhost:8000/dev/live.html>; it is also the reference for those rules.
+React + TypeScript + Vite in `frontend/`.
+
+```bash
+cd frontend
+npm ci
+npm run build        # writes frontend/dist; the backend then serves the UI at http://localhost:8000/
+npm run dev          # or: hot-reload dev server at http://localhost:5173, proxying to the backend on :8000
+npm run typecheck && npm run lint && npm test
+```
+
+Set `CADFACTORY_BACKEND` to point the dev server at a backend on another address.
+The React UI is being ported from `backend/dev_ui/live.html` step by step; until the port is
+complete, that page is still served at <http://localhost:8000/dev/live.html> with every feature.
+The viewer follows the coordinate rules in DESIGN §7.5 (design frame is mm Z-up; GLBs are
+standard glTF; one root group maps between them).
 
 ## Contributing
 Branch from `main`, keep PRs small, and open a PR; don't push to `main` directly.
