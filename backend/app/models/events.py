@@ -301,6 +301,33 @@ class AgentDiff(EventBase):
     version_id: str | None = None
 
 
+class VisualVerdict(StrEnum):
+    looks_good = "looks_good"
+    needs_changes = "needs_changes"
+
+
+class ReviewFinding(Model):
+    severity: Literal["major", "minor"]
+    view: int = Field(description="Which view of the sheet (1 = assembly, 2-4 = close-ups)")
+    issue: str
+    suggestion: str
+
+
+class AgentReview(EventBase):
+    """A vision model looked at the agent's part in its assembly (DESIGN §6.2); the agent got
+    the same critique as text."""
+
+    type: Literal["agent.review"] = "agent.review"
+    agent_id: AgentId
+    part: PartId
+    version_id: str | None = None
+    image_url: AssetUrl = Field(description="PNG: 4 views, the part in the agent's colour")
+    verdict: VisualVerdict
+    summary: str
+    findings: list[ReviewFinding]
+    round: int = Field(description="1 for the agent's first review in this run, then 2, ...")
+
+
 class AgentMessage(EventBase):
     """The human intervened in a running agent: a message, an undo of its last edit, or a stop."""
 
@@ -412,6 +439,7 @@ Event = Annotated[
     | AgentCode
     | AgentDiff
     | AgentBuild
+    | AgentReview
     | ProposalCreated
     | AgentMessage
     | ReviewRequired

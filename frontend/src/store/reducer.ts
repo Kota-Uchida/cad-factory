@@ -5,6 +5,7 @@
 import type {
   AgentCode,
   AgentDiff,
+  AgentReview,
   AgentUpdate,
   ChecksResult,
   Conflict,
@@ -84,6 +85,8 @@ export interface State {
   work: Record<string, Work>
   /** latest geometry diff per agent, shown for a few seconds */
   diffs: Record<string, AgentDiff & { color: WorkColor }>
+  /** the latest visual review of each agent's part (DESIGN §6.2) */
+  reviews: Record<string, AgentReview>
   gate: GateReport | null
   clashes: Conflict[]
   /** agent whose card is selected (code panel, later messages) */
@@ -125,6 +128,7 @@ const runSlices = {
   code: {},
   work: {},
   diffs: {},
+  reviews: {},
   gate: null,
   clashes: [],
   selected: null,
@@ -237,6 +241,7 @@ function reduce(s: State, e: Event): State {
         thoughts: {},
         tools: {},
         code: {},
+        reviews: {},
         selected: keep,
         status: `▶ running: ${e.agents.map((a) => `${a.agent_id}→${a.part}`).join(', ')}`,
       }, e.ts, `▶ run ${e.run_id}: ${e.prompt}`)
@@ -295,6 +300,11 @@ function reduce(s: State, e: Event): State {
         diffs: { ...s.diffs, [e.agent_id]: { ...e, color: colorOf(s, e.agent_id) } },
         legendSeq: e.removed_url ? e.seq : s.legendSeq,
       }
+
+    case 'agent.review':
+      return addLog({ ...s, reviews: { ...s.reviews, [e.agent_id]: e } }, e.ts,
+        `[${e.agent_id}] 👁 visual review ${e.round}: ${e.verdict.replace('_', ' ')} — ${e.summary}`
+        + e.findings.map((f) => `\n    [${f.severity}] view ${f.view}: ${f.issue}`).join(''))
 
     case 'gate.report':
       return { ...s, gate: e, clashes: e.conflicts }

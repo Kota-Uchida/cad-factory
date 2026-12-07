@@ -48,6 +48,7 @@ class WorkerState:
     attempt: int = 1
     checks: int = 0
     check_reports: int = 0  # times build_and_check returned engineering findings
+    reviews: int = 0  # visual reviews of this agent's part in this run
     passed: bool = False
     last_failed: bool = False
     # realtime view (contract v0.2): code versions, previews, geometry diffs

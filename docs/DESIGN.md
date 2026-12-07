@@ -333,6 +333,37 @@ loop. Checks run one at a time (a lock): OCCT stores tessellations on the shared
 parallel agents meshing the same part crash. In the scripted demo the Pi 5 agent is told
 its standoffs are 1.9 mm and thickens them (`pi5_mount_v3`).
 
+### 6.2 Visual review: does it make sense and look natural? (decided 2026-12-07)
+
+Numbers cannot tell whether a camera faces the right way or a bracket looks like an
+afterthought. Agents therefore get a **visual review** of their own part: the worker tool
+`visual_review()` (one per agent, at most two per run; the prompt asks for it once the part
+is complete and passes).
+
+1. **Render** (`app/cad/render.py`): a numpy rasteriser over the meshes the engineering
+   checks already make. It uses orthographic views, a depth buffer, Lambert shading and outlines
+   at silhouettes, part borders and creases, with 1.5× supersampling. No GPU, X server or
+   new dependency, so it is identical locally, in CI and in Docker (VTK needs a display).
+   `review_sheet` is one 1024 × 768 PNG with four numbered views: (1) the whole assembly,
+   (2-4) front-right, back-left and top close-ups of the part. The part is in its agent's
+   colour and everything else is grey. About 3.5 s for the demo rover.
+2. **Judge** (`app/vision/review.py`): the vision model gets the sheet, the task, the brief,
+   the assembly summary and the part's engineering findings. It answers `looks_good |
+   needs_changes`, a one-line summary and at most four issues, each `major | minor` with
+   the view number and a build123d-level suggestion. It is told to judge only what it sees
+   and not to invent problems.
+3. **Feed back**: the agent gets the critique as text, so it works with any provider. It is
+   told to fix real issues and build again, and that it may ignore a point that contradicts
+   its task or the interfaces if it says why: the review sees only pixels, and a hidden
+   feature can look missing. The UI gets `agent.review` (sheet URL, verdict, findings,
+   round). The agent card shows the verdict and a thumbnail, and clicking it opens the sheet
+   with the critique.
+
+Advisory like §6.1: the gate decides merging. With Claude Opus a review takes about 30 s.
+In a trial it called a backwards-facing camera a major issue. The scripted demo reviews
+the Pi 5 mount and the camera bracket (a minor note on the gussets, which the agent leaves
+and explains). Setting: `VISUAL_REVIEW` (off in the tests).
+
 ---
 
 ## 7. Observability model
@@ -368,7 +399,7 @@ process; `run_id` is null outside a run). Event types (contract v0.1, `app/model
 `run.started`, `run.finished`, `agent.update`, `agent.interrupted`, `gate.report`,
 `assembly.updated` (the merged assembly changed: initial load, merge, revert — replaces the
 viewer's base layer), `spec.changed`, `checkpoint.created`, `intent.parsed` (§8),
-`brief.updated` (§5.4), `plan.updated` (§5.5), `checks.report` (§6.1), `log` (raw
+`brief.updated` (§5.4), `plan.updated` (§5.5), `checks.report` (§6.1), `agent.review` (§6.2), `log` (raw
 trajectory line, for the expandable log). `proposal.created` / `proposal.resolved` belong to
 M7 and are not in the contract yet. The backend always sends every field (nulls included).
 
@@ -537,10 +568,8 @@ notes** to those drawings. Annotations can **add new parts and edit existing one
 
 What the deterministic gate can and cannot judge here: it enforces geometry rules (no
 clash, keep-outs, contracts, tool access), but not whether the result matches the user's
-intent. That is the vision QA below, which only produces warnings.
-
-The vision model is also used for **vision QA** after merge: render 6 views, compare against the
-original annotated image + IntentSpec, report mismatches as warnings.
+intent. The visual review (§6.2) covers part of that: the agent's rendered part is judged
+against its task and the brief. Comparing the result with the original sketch is not done yet.
 
 ---
 
@@ -631,7 +660,7 @@ removed in contract 0.8.0.)
 | Slow builds stall the UI | Per-part build cache keyed by file hash + spec rev; build parts in subprocesses in parallel. |
 | runout on machines without CUDA | runout is opt-in and runs on CPU; OCCT is the default gate (§12.2). |
 | Frontend and backend drift apart | Shared contract with generated types (§7.4); a test fails when the generated files are stale. |
-| Headless rendering in WSL (PNG thumbnails, vision QA) | Prefer agentcad / offscreen rendering; fall back to rendering in the browser and uploading the PNG. |
+| Headless rendering in WSL (PNG thumbnails, vision QA) | Resolved (2026-12-07): our own numpy rasteriser (`app/cad/render.py`, §6.2). VTK needs an X server; agentcad renders one STEP without per-part colours. |
 | Vision model returns wrong 3D placement | Placement comes from raycast hits; the model only labels intent. |
 | LLM latency in a live demo | Mock mode as a fallback; pre-warmed demo run recorded as a checkpoint. |
 | Repo accidentally placed on `/mnt/c` | Backend refuses to start if the workspace path is under `/mnt/`. |

@@ -12,6 +12,7 @@ import { TitleCard } from './overlays/TitleCard'
 import { Header } from './panels/Header'
 import { Sidebar } from './panels/Sidebar'
 import { Tooltip } from './viewer/Tooltip'
+import { ReviewLightbox } from './overlays/ReviewLightbox'
 import { ChecksBadges } from './viewer/ChecksOverlay'
 import { Viewer } from './viewer/Viewer'
 
@@ -38,6 +39,7 @@ export function App() {
   return (
     <div className="flex h-full flex-col">
       <Header />
+      <ReviewLightbox />
       <div className="grid min-h-0 flex-1 grid-cols-[360px_1fr]" style={{ gridTemplateRows: `1fr 6px ${bottomH}px` }}>
         <Sidebar />
         <main className="relative min-h-0 overflow-hidden">

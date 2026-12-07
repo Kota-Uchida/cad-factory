@@ -1,5 +1,5 @@
 /* Generated from contract/schema.json by backend/scripts/export_contract.py.
- * Contract version 0.11.0. Do not edit by hand. */
+ * Contract version 0.12.0. Do not edit by hand. */
 
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -20,6 +20,7 @@ export type Event =
   | AgentCode
   | AgentDiff
   | AgentBuild
+  | AgentReview
   | ProposalCreated
   | AgentMessage
   | ReviewRequired
@@ -96,6 +97,11 @@ export type ToolStatus = "started" | "ok" | "error";
  * via the `definition` "CodeStatus".
  */
 export type CodeStatus = "typing" | "saved";
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "VisualVerdict".
+ */
+export type VisualVerdict = "looks_good" | "needs_changes";
 export type StageStatus = "todo" | "done" | "failed";
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -683,6 +689,52 @@ export interface AgentBuild {
   build_s: number | null;
   glb_url: string | null;
   ghost_url: string | null;
+}
+/**
+ * A vision model looked at the agent's part in its assembly (DESIGN §6.2); the agent got
+ * the same critique as text.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentReview".
+ */
+export interface AgentReview {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "agent.review";
+  agent_id: string;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  version_id: string | null;
+  /**
+   * PNG: 4 views, the part in the agent's colour
+   */
+  image_url: string;
+  verdict: VisualVerdict;
+  summary: string;
+  findings: ReviewFinding[];
+  /**
+   * 1 for the agent's first review in this run, then 2, ...
+   */
+  round: number;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ReviewFinding".
+ */
+export interface ReviewFinding {
+  severity: "major" | "minor";
+  /**
+   * Which view of the sheet (1 = assembly, 2-4 = close-ups)
+   */
+  view: number;
+  issue: string;
+  suggestion: string;
 }
 /**
  * A suggested follow-up change the human can apply (runs ``prompt``) or dismiss.

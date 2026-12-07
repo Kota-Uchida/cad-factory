@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     mock_intent: bool = False  # keyword rules instead of the vision model (always with mock)
     runout_enabled: bool = False
     max_parallel_agents: int = 4
+    visual_review: bool = True  # agents can ask a vision model to look at their part (§6.2)
     auto_checks: bool = True  # engineering checks after merges and for agents (DESIGN §6.1)
 
     # LLM_PROVIDER=mock pacing: 1.0 = the scripted demo's own timing, 2.0 = twice as fast.

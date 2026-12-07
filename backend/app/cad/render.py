@@ -1,0 +1,197 @@
+"""Headless rendering of the assembly for visual review (DESIGN §6.2).
+
+A small numpy rasteriser over the meshes the engineering checks already make (`checks.mesh_of`):
+orthographic views, a depth buffer, Lambert shading and outlines at silhouettes, part borders
+and creases. No GPU, no X server, no extra dependency, so it renders the same on a laptop, in
+CI and in Docker (VTK needs a display; DESIGN §13).
+
+`review_sheet` makes one PNG with four views of a part in its assembly: an overview of the
+whole assembly and three close-ups of the part, the part in its colour and the rest grey.
+"""
+
+from __future__ import annotations
+
+import io
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+from .checks import _LOCK, Mesh, mesh_of
+from .runner import PartGeometry
+
+CHUNK = 4_000_000  # candidate pixels per vectorised pass (memory)
+BACKGROUND = np.array([0.95, 0.955, 0.965])
+LIGHT = np.array([-0.35, 0.45, 0.82])  # in camera space (x right, y up, z towards the viewer)
+LIGHT = LIGHT / np.linalg.norm(LIGHT)
+
+# direction from the target towards the eye (X forward, Y left, Z up), and the image's up
+VIEWS: dict[str, tuple[tuple[float, float, float], tuple[float, float, float]]] = {
+    "front-right": ((1.0, -1.25, 0.9), (0, 0, 1)),
+    "back-left": ((-1.0, 1.25, 0.9), (0, 0, 1)),
+    "front": ((1.0, 0.0, 0.0), (0, 0, 1)),
+    "right": ((0.0, -1.0, 0.0), (0, 0, 1)),
+    "top": ((0.0, 0.0, 1.0), (1, 0, 0)),
+}
+
+
+def _rgb(hex_color: str) -> np.ndarray:
+    h = hex_color.lstrip("#")
+    return np.array([int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)])
+
+
+def _camera(view: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    eye, up = (np.array(v, dtype=float) for v in VIEWS[view])
+    back = eye / np.linalg.norm(eye)  # camera z: towards the viewer
+    right = np.cross(up, back)
+    right /= np.linalg.norm(right)
+    return right, np.cross(back, right), back
+
+
+def render(items: list[tuple[Mesh, np.ndarray]], view: str, size: tuple[int, int],
+           focus: tuple[np.ndarray, np.ndarray], margin: float = 0.08) -> np.ndarray:
+    """RGB float image (h, w, 3) of the meshes, each in its colour, framing ``focus`` (lo, hi)."""
+    w, h = size
+    right, up, back = _camera(view)
+    rot = np.stack([right, up, back])  # world -> camera
+    lo, hi = focus
+    corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1])
+                        for z in (lo[2], hi[2])]) @ rot.T
+    cmin, cmax = corners.min(0), corners.max(0)
+    span = np.maximum(cmax - cmin, 1e-6)
+    scale = min(w / span[0], h / span[1]) * (1 - 2 * margin)
+    centre = (cmin + cmax) / 2
+
+    tris, normals, colours, ids = [], [], [], []
+    for k, (m, colour) in enumerate(items):
+        n = m.normals @ rot.T
+        keep = n[:, 2] > 1e-6  # facing the camera (meshes are closed)
+        v = m.vertices @ rot.T
+        t = v[m.tris[keep]]  # (n, 3, 3) camera space
+        t[..., 0] = (t[..., 0] - centre[0]) * scale + w / 2
+        t[..., 1] = h / 2 - (t[..., 1] - centre[1]) * scale
+        tris.append(t)
+        normals.append(n[keep])
+        colours.append(np.broadcast_to(colour, (len(t), 3)))
+        ids.append(np.full(len(t), k))
+    if not tris:
+        return np.broadcast_to(BACKGROUND, (h, w, 3)).copy()
+    t = np.concatenate(tris)
+    src = np.arange(len(t))  # index of the original triangle (normal, colour, id)
+    normal, colour, part = np.concatenate(normals), np.concatenate(colours), np.concatenate(ids)
+    # clip each triangle's pixel box to the image; drop those off screen or edge-on
+    x0 = np.clip(np.floor(t[..., 0].min(1)), 0, w)
+    x1 = np.clip(np.ceil(t[..., 0].max(1)), 0, w)
+    y0 = np.clip(np.floor(t[..., 1].min(1)), 0, h)
+    y1 = np.clip(np.ceil(t[..., 1].max(1)), 0, h)
+    vis = (x1 > x0) & (y1 > y0) & (normal[src][:, 2] > 0.02)
+    t, src = t[vis], src[vis]
+    x0, y0 = x0[vis].astype(np.int64), y0[vis].astype(np.int64)
+    bw = x1[vis].astype(np.int64) - x0
+    count = bw * (y1[vis].astype(np.int64) - y0)
+
+    # rasterise: test the pixel centres in each triangle's (clipped) box, in chunks of about
+    # CHUNK candidates; the nearest hit per pixel wins (depth buffer)
+    zbuf = np.full(h * w, -np.inf)  # camera z: larger is nearer
+    tbuf = np.full(h * w, -1)
+    ax, ay, az = t[:, 0].T
+    bx, by, bz = t[:, 1].T
+    cx, cy, cz = t[:, 2].T
+    den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+    good = np.abs(den) > 1e-9
+    den = np.where(good, den, 1.0)
+    ends = np.cumsum(count)
+    start = 0
+    while start < len(t):
+        stop = int(np.searchsorted(ends, (ends[start - 1] if start else 0) + CHUNK)) + 1
+        stop = min(max(stop, start + 1), len(t))
+        ti = np.repeat(np.arange(start, stop), count[start:stop])
+        first = np.repeat(ends[start:stop] - count[start:stop], count[start:stop])
+        local = np.arange(len(ti)) + (ends[start - 1] if start else 0) - first
+        px = x0[ti] + local % bw[ti]
+        py = y0[ti] + local // bw[ti]
+        fx, fy = px + 0.5, py + 0.5
+        l1 = ((by[ti] - cy[ti]) * (fx - cx[ti]) + (cx[ti] - bx[ti]) * (fy - cy[ti])) / den[ti]
+        l2 = ((cy[ti] - ay[ti]) * (fx - cx[ti]) + (ax[ti] - cx[ti]) * (fy - cy[ti])) / den[ti]
+        l3 = 1 - l1 - l2
+        inside = good[ti] & (l1 >= -1e-4) & (l2 >= -1e-4) & (l3 >= -1e-4)
+        start = stop
+        if not inside.any():
+            continue
+        ti, l1, l2, l3 = ti[inside], l1[inside], l2[inside], l3[inside]
+        zz = l1 * az[ti] + l2 * bz[ti] + l3 * cz[ti]
+        pix = py[inside] * w + px[inside]
+        order = np.lexsort((-zz, pix))
+        pix, zz, ti = pix[order], zz[order], ti[order]
+        keep = np.ones(len(pix), dtype=bool)
+        keep[1:] = pix[1:] != pix[:-1]
+        pix, zz, ti = pix[keep], zz[keep], ti[keep]
+        better = zz > zbuf[pix]
+        zbuf[pix[better]] = zz[better]
+        tbuf[pix[better]] = src[ti[better]]
+
+    hit = tbuf >= 0
+    img = np.broadcast_to(BACKGROUND, (h * w, 3)).copy()
+    tri = tbuf[hit]
+    n = normal[tri]
+    shade = 0.42 + 0.58 * np.clip(n @ LIGHT, 0, 1) + 0.08 * n[:, 2]
+    img[hit] = np.clip(colour[tri] * shade[:, None], 0, 1)
+
+    # outlines: silhouettes, part borders, depth jumps and creases
+    pid = np.where(hit, part[np.maximum(tbuf, 0)], -1).reshape(h, w)
+    zz = np.where(hit, zbuf, -1e9).reshape(h, w)
+    nn = np.zeros((h * w, 3))
+    nn[hit] = n
+    nn = nn.reshape(h, w, 3)
+    edge = np.zeros((h, w), dtype=bool)
+    jump = 1.5  # mm (camera z is not scaled)
+    for dy, dx in ((0, 1), (1, 0)):
+        a = (slice(0, h - dy), slice(0, w - dx))
+        b = (slice(dy, h), slice(dx, w))
+        both = (pid[a] >= 0) & (pid[b] >= 0)
+        e = (pid[a] != pid[b]) | (both & ((np.abs(zz[a] - zz[b]) > jump)
+                                          | (np.einsum("ijk,ijk->ij", nn[a], nn[b]) < 0.8)))
+        edge[a] |= e
+        edge[b] |= e
+    img = img.reshape(h, w, 3)
+    img[edge] = img[edge] * 0.35
+    return img
+
+
+def _png(img: np.ndarray) -> Image.Image:
+    return Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8))
+
+
+def _bbox(geoms: list[PartGeometry]) -> tuple[np.ndarray, np.ndarray]:
+    """From the meshes (cached), not OCCT's optimal box (slow on large parts)."""
+    v = [mesh_of(g).vertices for g in geoms]
+    return np.min([x.min(0) for x in v], axis=0), np.max([x.max(0) for x in v], axis=0)
+
+
+def review_sheet(geoms: dict[str, PartGeometry], part: str, colour: str,
+                 tile: tuple[int, int] = (512, 384), supersample: float = 1.5) -> bytes:
+    """PNG: the assembly overview and three close-ups of ``part`` (in ``colour``)."""
+    with _LOCK:
+        items, base = [], []
+        greys = [0.80, 0.72, 0.86, 0.76]
+        for i, (p, g) in enumerate(sorted(geoms.items())):
+            rgb = _rgb(colour) if p == part else np.full(3, greys[i % len(greys)])
+            (items if p == part else base).append((mesh_of(g), rgb))
+        everything = base + items
+        lo, hi = _bbox(list(geoms.values()))
+        plo, phi = _bbox([geoms[part]])
+        pad = np.maximum((phi - plo) * 0.35, 15.0)
+        close = (plo - pad, phi + pad)
+        shots = [("assembly", "front-right", (lo, hi)), (part, "front-right", close),
+                 (part, "back-left", close), (part, "top", close)]
+        big = (round(tile[0] * supersample), round(tile[1] * supersample))
+        sheet = Image.new("RGB", (tile[0] * 2, tile[1] * 2), "white")
+        draw = ImageDraw.Draw(sheet)
+        for k, (what, view, focus) in enumerate(shots):
+            img = _png(render(everything, view, big, focus)).resize(tile, Image.LANCZOS)
+            x, y = (k % 2) * tile[0], (k // 2) * tile[1]
+            sheet.paste(img, (x, y))
+            draw.rectangle((x, y, x + tile[0] - 1, y + tile[1] - 1), outline=(200, 200, 205))
+            draw.text((x + 8, y + 6), f"{k + 1}. {what} - {view} view", fill=(40, 40, 50))
+    buf = io.BytesIO()
+    sheet.save(buf, "PNG", optimize=True)
+    return buf.getvalue()

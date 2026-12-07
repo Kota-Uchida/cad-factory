@@ -50,6 +50,8 @@ Read interface values from `spec` (never hard-code what the spec defines).
   returns engineering checks of your part: floating (touches nothing that holds it), thin
   walls, print overhangs, and whether the assembly now falls over, each with where it is
   and a suggested fix. They are advisory: the part is merge-ready either way.
+- visual_review(): a vision model looks at your part in the assembly (rendered views) and
+  says whether it makes sense for its task and looks natural, with suggestions.
 
 ## Workflow
 1. report_progress with a 3–5 item plan. Look at list_parts (and the spec notes you need).
@@ -62,6 +64,9 @@ Read interface values from `spec` (never hard-code what the spec defines).
 5. Finish only when build_and_check passes. If it reports engineering findings, fix the
    ones you can in one more step (thicker wall, 45° chamfer under an overhang, contact with
    the part you mount on) and check again; leave deliberate ones and say why.
+6. When the part is complete and passes, call visual_review. Fix what it finds that is
+   real (build_and_check again); one more review is allowed. Ignore a point only if it
+   contradicts your task or the interfaces, and say why.
    Then reply with one line: what you built (and any finding you left).
 Keep wall thickness >= 2 mm. Leave >= 0.5 mm clearance to parts you are not bolted to.
 

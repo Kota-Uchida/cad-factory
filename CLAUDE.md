@@ -67,6 +67,9 @@ Two developers working in parallel: **BE** owns `backend/` and `workspace_templa
   wall thickness and print overhangs run after every merge; they are advisory and never
   block a merge. Agents get their part's findings from `build_and_check` and fix what they
   can. Bought parts (boards, batteries) go in a part's `components`, not its solid.
+- Visual review (DESIGN §6.2, 2026-12-07): agents call `visual_review` when their part is
+  done; `app/cad/render.py` renders it headlessly (numpy, no GPU/X) and a vision model
+  critiques it against the task and brief. Advisory; at most two per agent per run.
 - Node 22 is required for the frontend (Ubuntu's Node 18 is too old for Vite); use nvm.
 
 ## Reference projects (READMEs checked 2026-12-05)

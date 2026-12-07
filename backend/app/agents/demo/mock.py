@@ -57,7 +57,8 @@ COVER_PROMPT = ("Add a removable top cover over the battery holder with a finger
 
 @dataclass
 class Act:
-    """One scripted worker step: think | progress | write | check | linger | say | fix_checks.
+    """One scripted worker step: think | progress | write | check | linger | say | fix_checks |
+    review (visual_review).
 
     ``fix_checks`` runs its ``stage`` (write + check) only if the last build_and_check
     returned engineering findings: the scripted version of an agent fixing them by itself."""
@@ -116,6 +117,7 @@ PI5 = ScriptedTask(
      Act("write", stage="pi5_mount_v2"), Act("check"),
      Act("fix_checks", "The checks say the standoff walls are 1.9 mm, under the 2 mm minimum: "
                        "thickening the standoffs to 6.4 mm.", stage="pi5_mount_v3"),
+     Act("review"),
      Act("say", "Raspberry Pi 5 mount with standoffs; screws stay reachable beside the board.")])
 
 CAMERA = ScriptedTask(
@@ -147,7 +149,11 @@ CAMERA = ScriptedTask(
         Act("write", stage="camera_bracket_moved"), Act("check"),
         Act("think", "Re-checking the field of view from the new position…"),
         Act("linger", seconds=4.0),  # keep the moved (blue) bracket on screen for a moment
-        Act("say", "Moved the camera bracket 25 mm back; it still bolts to the deck grid.")])])
+        Act("review"),
+        Act("think", "The review suggests triangular ribs instead of plate gussets: a minor "
+                     "styling point; leaving it so the bracket stays as checked."),
+        Act("say", "Moved the camera bracket 25 mm back; it still bolts to the deck grid. "
+                   "Left: the review's minor note on the gussets.")])])
 
 COVER = ScriptedTask(
     "cover", "top_cover", "Removable top cover",
@@ -358,6 +364,9 @@ async def run_mock_worker(orch: Orchestrator, st: WorkerState) -> None:
                 await asyncio.sleep(_pace(orch, 0.4))
             elif act.kind == "check":
                 last = await _tool(orch, st, "build_and_check", {})
+                await asyncio.sleep(_pace(orch, 0.4))
+            elif act.kind == "review":
+                await _tool(orch, st, "visual_review", {})
                 await asyncio.sleep(_pace(orch, 0.4))
             elif act.kind == "fix_checks":
                 if "Engineering checks (advisory" not in last:

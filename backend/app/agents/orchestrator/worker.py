@@ -13,6 +13,7 @@ from ...models.events import (
     AgentBuild,
     AgentCode,
     AgentDiff,
+    AgentReview,
     AgentStatus,
     AgentThought,
     AgentTool,
@@ -143,6 +144,52 @@ class WorkerMixin:
         return text + await self.checks_for_agent(st)
 
     MAX_CHECK_REPORTS = 3
+    MAX_REVIEWS = 2
+
+    async def visual_review(self, st: WorkerState) -> str:
+        """Render the agent's last passing build in its assembly and have a vision model judge
+        whether it makes sense and looks natural (DESIGN §6.2). The agent gets the critique;
+        the UI gets the image and the critique (agent.review)."""
+        from ...cad.render import review_sheet
+        from ...vision.review import review_part, review_text
+
+        t = st.task
+        if not self.settings.visual_review:
+            return "Visual review is turned off on this server (VISUAL_REVIEW=false)."
+        if not st.passed or st.last_failed or t.part not in self.last_good:
+            return ("ERROR: no passing build to look at: run build_and_check until it passes, "
+                    "then ask for the visual review.")
+        if st.reviews >= self.MAX_REVIEWS:
+            return (f"You had {self.MAX_REVIEWS} visual reviews in this run: finish now, and "
+                    "mention any issue you left in your final message.")
+        st.reviews += 1
+        st.step = "Looking at the part in the assembly (visual review)"
+        self.agent_update(st)
+        builds, spec = dict(self.last_good), self.store.build_spec()
+
+        def sheet() -> tuple[bytes, str]:
+            geoms = {p: load_geometry(b) for p, b in builds.items()}
+            png = review_sheet(geoms, t.part, t.color)
+            return png, findings_text(part_checks(t.part, geoms, spec))
+
+        png, checks = await asyncio.to_thread(sheet)
+        out = self.build_root / "_review" / (self.run_id or "x") / f"{t.agent_id}_{st.reviews}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(png)
+        verdict, summary, findings = await review_part(self, t, png, checks)
+        self.emit(AgentReview, agent_id=t.agent_id, part=t.part, version_id=st.head_vid,
+                  image_url=self.url(out) or "", verdict=verdict, summary=summary,
+                  findings=findings, round=st.reviews)
+        self.log(f"visual review of {t.part}: {verdict.value} — {summary}", t.agent_id)
+        text = review_text(verdict, summary, findings)
+        if not findings:
+            return text + "\nNothing to change: finish."
+        if st.reviews >= self.MAX_REVIEWS:
+            return text + ("\nThis was your last review: fix major issues if you can (then "
+                           "build_and_check), and mention what you left in your final message.")
+        return text + ("\nFix the major issues (and minor ones that are cheap), build_and_check, "
+                       "then you may ask for one more review. Ignore a point only if it "
+                       "contradicts your task or the interfaces, and say why.")
 
     async def checks_for_agent(self, st: WorkerState) -> str:
         """Engineering checks of the agent's part after it passed the gate (DESIGN §6.1).

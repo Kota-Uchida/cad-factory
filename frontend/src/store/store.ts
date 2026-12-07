@@ -118,6 +118,8 @@ interface UiState {
   checksShow: boolean
   checksSel: string | null
   checksRunning: boolean
+  /** the visual review shown full size (agent id) */
+  reviewOpen: string | null
 }
 
 export interface Store extends State, UiState {
@@ -161,6 +163,7 @@ export const useStore = create<Store>((set) => ({
   checksShow: true,
   checksSel: null,
   checksRunning: false,
+  reviewOpen: null,
   apply: (e) => set((s) => applyEvent(s, e)),
   set: (patch) => set(patch),
   update: (fn) => set(fn),
