@@ -14,6 +14,7 @@ export default defineConfig({
   timeout: 10 * 60_000, // the scripted demo builds real CAD parts
   expect: { timeout: 30_000 },
   retries: 0,
+  workers: 1, // the specs share one backend and run in file order
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,

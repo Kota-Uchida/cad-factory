@@ -60,6 +60,9 @@ Two developers working in parallel: **BE** owns `backend/` and `workspace_templa
 - Design intent (DESIGN §5.4): a confirmed product brief (`spec/brief.md`) is required
   before real agents run; every request passes a design review against it, and conflicts
   pause the run for the human. Planner and workers get the brief in their prompts.
+- Development plan (DESIGN §5.5, 2026-12-07): a plan agent turns the confirmed brief into
+  stages (`spec/plan.md`); each stage runs as a normal run, and its progress is committed
+  with the run's checkpoint.
 - Node 22 is required for the frontend (Ubuntu's Node 18 is too old for Vite); use nvm.
 
 ## Reference projects (READMEs checked 2026-12-05)
