@@ -4,6 +4,7 @@ import { loadBrief, openBrief } from './actions/brief'
 import { loadCheckpoints } from './actions/checkpoints'
 import { loadHistory } from './actions/history'
 import { onKey, setPickMode } from './actions/pick'
+import { closeSketch, editSketch, onIntentParsed } from './actions/sketch'
 import { deliverWaiting, dropWaiting, startWaiting } from './actions/waiting'
 import { getJSON } from './api/client'
 import { connectEvents } from './api/events'
@@ -17,14 +18,19 @@ function afterEvent(e: Event) {
       void loadCheckpoints()
       break
     case 'run.started':
-      // the references went with the request
+      // the references (and a sent sketch) went with the request
       useStore.getState().set({ refs: {} })
       setPickMode(false)
+      if (useStore.getState().sketch?.sent) closeSketch()
+      break
+    case 'intent.parsed':
+      onIntentParsed(e)
       break
     case 'agent.update':
       void deliverWaiting()
       break
     case 'run.finished':
+      if (useStore.getState().sketch?.sent) editSketch() // stopped before modelling: fix and resend
       void loadSessions()
       void loadHistory()
       if (Date.parse(e.ts) < useStore.getState().openedAt - 1000) break // replayed, not live

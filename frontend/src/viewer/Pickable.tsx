@@ -9,6 +9,7 @@ import { addRefAt, type Hit, hoverPick, openChatAt, setLastHit } from '../action
 import { insertText } from '../actions/runs'
 import { useStore, type Vec3 } from '../store/store'
 import { partOf } from './DesignFrame'
+import { setPickRoot } from './SketchBridge'
 
 const HOVER_EMISSIVE = 0x334155
 
@@ -72,7 +73,7 @@ export function Pickable({ children }: { children: ReactNode }) {
   }
 
   return (
-    <group onPointerMove={onMove} onPointerOut={onOut} onClick={onClick}>
+    <group ref={setPickRoot} onPointerMove={onMove} onPointerOut={onOut} onClick={onClick}>
       {children}
     </group>
   )

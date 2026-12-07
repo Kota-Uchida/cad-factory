@@ -1,7 +1,9 @@
 /** See-through overlays: geometry diffs and clash volumes (GLBs, inside the design frame),
  * clash centroids and agent focus boxes (event coordinates, mm). */
+import { Html } from '@react-three/drei'
 import { useEffect, useMemo } from 'react'
 import { Box3, Box3Helper, Color, Vector3 } from 'three'
+import { calloutColor } from '../actions/sketch'
 import type { BBox } from '../contract'
 import { isActive, type State } from '../store/reducer'
 import { useStore } from '../store/store'
@@ -66,6 +68,26 @@ export function WorldOverlays() {
           <sphereGeometry args={[2.5, 16, 10]} />
           <meshBasicMaterial color={CLASH_COLOR} depthTest={false} />
         </mesh>
+      ))}
+    </>
+  )
+}
+
+const pad = (b: BBox, mm = 1.5): BBox => ({ min: b.min.map((v) => v - mm) as BBox['min'], max: b.max.map((v) => v + mm) as BBox['max'] })
+
+/** World frame: where each sketch callout landed (from the hits), numbered, while its run is on. */
+export function IntentRegions() {
+  const intent = useStore((s) => (s.intent && s.activeRunId === s.intent.run_id ? s.intent : null))
+  if (!intent) return null
+  return (
+    <>
+      {intent.intent.callouts.map((c) => c.region && (
+        <group key={c.callout}>
+          <FocusBox bbox={pad(c.region)} color={calloutColor(c.callout)} />
+          <Html position={c.region.max} zIndexRange={[13, 13]} style={{ pointerEvents: 'none' }}>
+            <span className="pinnum" style={{ background: calloutColor(c.callout) }}>{c.callout}</span>
+          </Html>
+        </group>
       ))}
     </>
   )

@@ -9,6 +9,7 @@ import type {
   Conflict,
   Event,
   GateReport,
+  IntentParsed,
   PartInfo,
   ProposalCreated,
   ReviewNoted,
@@ -69,6 +70,8 @@ export interface State {
   lastFinishedRunId: string | null
   /** the current (or last) run's plan */
   run: RunStarted | null
+  /** how the server read the sketch of the current (or last) run (DESIGN §8) */
+  intent: IntentParsed | null
   agents: Record<string, AgentUpdate>
   /** add | edit, from the planner's task */
   agentAction: Record<string, 'add' | 'edit'>
@@ -109,6 +112,7 @@ export const isActive = (status: string) => (ACTIVE as readonly string[]).includ
 const runSlices = {
   activeRunId: null,
   run: null,
+  intent: null,
   agents: {},
   agentAction: {},
   changed: {},
@@ -221,6 +225,7 @@ function reduce(s: State, e: Event): State {
         ...s,
         activeRunId: e.run_id,
         run: e,
+        intent: s.intent?.run_id === e.run_id ? s.intent : null,
         agentAction,
         changed: {},
         agents: {},
@@ -242,6 +247,13 @@ function reduce(s: State, e: Event): State {
         lastFinishedRunId: e.run_id,
         status: `■ ${e.outcome}: ${e.summary}`,
       }, e.ts, `■ ${e.outcome}: ${e.summary}`)
+    }
+
+    case 'intent.parsed': {
+      const q = e.intent.open_questions
+      return addLog({ ...s, intent: e }, e.ts, q.length
+        ? `✏️ sketch unclear: ${q.join(' ')}`
+        : `✏️ sketch read: ${e.intent.summary}`, q.length ? 'warning' : 'info')
     }
 
     case 'agent.update':

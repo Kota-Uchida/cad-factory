@@ -8,9 +8,10 @@ import { Assembly } from './Assembly'
 import { DemoBridge } from './DemoBridge'
 import { DesignFrame } from './DesignFrame'
 import { StudioEnvironment } from './Environment'
-import { GlbOverlays, WorldOverlays } from './Overlays'
+import { GlbOverlays, IntentRegions, WorldOverlays } from './Overlays'
 import { Pickable } from './Pickable'
 import { ChatAnchors, PickHighlights } from './PickLayer'
+import { SketchBridge } from './SketchBridge'
 import { WorkLayer } from './WorkLayer'
 
 export function Viewer() {
@@ -38,8 +39,10 @@ export function Viewer() {
         <PickHighlights />
       </DesignFrame>
       <WorldOverlays />
+      <IntentRegions />
       <ChatAnchors />
       <DemoBridge />
+      <SketchBridge />
     </Canvas>
   )
 }

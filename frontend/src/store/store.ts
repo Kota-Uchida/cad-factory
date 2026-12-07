@@ -1,6 +1,6 @@
 /** The app's single store: server state (from applyEvent) plus local UI state. */
 import { create } from 'zustand'
-import type { AgentSessionInfo, BriefState, CheckpointInfo, Event, FeatureRef, Health, RunSummary } from '../contract'
+import type { AgentSessionInfo, BriefState, CameraPose, CheckpointInfo, Event, FeatureRef, Health, RunSummary, StrokeHit, StrokeKind } from '../contract'
 import { applyEvent, initialState, type State } from './reducer'
 
 export interface Hover {
@@ -38,6 +38,37 @@ export interface TimeTravel {
   url: string
   color: string
   abandoned: boolean
+}
+
+/** Sketch on the view (DESIGN §8): captured views, numbered callouts, strokes with their hits. */
+export interface SketchStroke {
+  callout: number
+  view_id: string
+  kind: StrokeKind
+  pixels: [number, number][]
+  hits: StrokeHit[]
+  /** pixels whose ray hit a part: drawn as hit markers (not sent) */
+  hitPx: [number, number][]
+}
+
+export interface SketchViewShot {
+  view_id: string
+  camera: CameraPose
+  /** frozen frame, data URL */
+  base_png: string
+}
+
+export interface Sketch {
+  views: SketchViewShot[]
+  /** the frozen view being drawn on; null = live 3D (orbit to the next view) */
+  active: string | null
+  callouts: { id: number; note: string }[]
+  /** the callout new strokes belong to */
+  current: number
+  tool: StrokeKind
+  strokes: SketchStroke[]
+  /** sent and waiting for the server's reading; back to editing if it has questions */
+  sent: boolean
 }
 
 interface UiState {
@@ -78,6 +109,7 @@ interface UiState {
   timeTravel: TimeTravel | null
   /** full-screen title over the viewer (demo autopilot) */
   titleCard: { text: string; sub: string } | null
+  sketch: Sketch | null
 }
 
 export interface Store extends State, UiState {
@@ -115,6 +147,7 @@ export const useStore = create<Store>((set) => ({
   showTools: false,
   timeTravel: null,
   titleCard: null,
+  sketch: null,
   apply: (e) => set((s) => applyEvent(s, e)),
   set: (patch) => set(patch),
   update: (fn) => set(fn),

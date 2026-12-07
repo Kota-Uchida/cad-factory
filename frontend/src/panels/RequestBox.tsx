@@ -1,6 +1,7 @@
 /** Request box: describe a change (with picked feature references), run the agents, cancel the run. */
 import { removeRef, setPickMode } from '../actions/pick'
 import { cancelRun, registerPrompt, startRun } from '../actions/runs'
+import { closeSketch, openSketch } from '../actions/sketch'
 import { useStore } from '../store/store'
 
 function Refs() {
@@ -41,6 +42,7 @@ export function RequestBox() {
   const posting = useStore((s) => s.posting)
   const activeRunId = useStore((s) => s.activeRunId)
   const pickMode = useStore((s) => s.pickMode)
+  const sketching = useStore((s) => s.sketch !== null)
   const canRun = useStore((s) => s.health?.agents_available ?? false)
   const set = useStore((s) => s.set)
   return (
@@ -72,6 +74,14 @@ export function RequestBox() {
           onClick={() => setPickMode(!pickMode)}
         >
           🎯 Pick
+        </button>
+        <button
+          data-testid="sketch"
+          className={sketching ? 'btn-on' : 'btn-ghost'}
+          title="Sketch on the view: capture views, circle places, number them and say what should happen"
+          onClick={() => (sketching ? closeSketch() : openSketch())}
+        >
+          ✏️ Sketch
         </button>
         <button
           data-testid="cancel"
