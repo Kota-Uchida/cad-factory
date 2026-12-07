@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     mock_intent: bool = False  # keyword rules instead of the vision model (always with mock)
     runout_enabled: bool = False
     max_parallel_agents: int = 4
-    auto_checks: bool = True  # engineering checks after every checkpoint (DESIGN §6.4)
+    auto_checks: bool = True  # engineering checks after every checkpoint (DESIGN §6.1)
 
     # LLM_PROVIDER=mock pacing: 1.0 = the scripted demo's own timing, 2.0 = twice as fast.
     mock_speed: float = 1.0

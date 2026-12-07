@@ -68,3 +68,12 @@ export function insertText(text: string) {
     promptEl.selectionStart = promptEl.selectionEnd = head.length
   })
 }
+
+/** Focus the request box with the caret at the end (after the prompt was replaced). */
+export function focusPrompt() {
+  requestAnimationFrame(() => {
+    if (!promptEl) return
+    promptEl.focus()
+    promptEl.selectionStart = promptEl.selectionEnd = promptEl.value.length
+  })
+}

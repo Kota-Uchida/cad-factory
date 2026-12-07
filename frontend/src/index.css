@@ -37,6 +37,9 @@
             font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--color-muted); }
   .chip-part { display: inline-block; margin: 3px 4px 0 0; padding: 1px 7px; border-radius: 10px; background: #2a2f38;
                font: 12px var(--font-mono); cursor: pointer; }
+  .check-badge { display: inline-block; padding: 1px 5px; border-radius: 9px; background: #1f2430e6; border: 1px solid var(--color-line);
+    font-size: 11px; white-space: nowrap; cursor: pointer; }
+  .check-badge.sel { border-color: var(--color-accent); background: #1e3a8ae6; }
   .chip-part:hover { background: #3b4250; }
   .btn-danger { background: #7f1d1d; }
 

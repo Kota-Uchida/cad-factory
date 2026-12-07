@@ -70,7 +70,10 @@ face in the request. ✏️ Sketch lets you capture several views, circle or dra
 numbered callouts (①②③) with a note each, and send that as the request; the run shows how
 it read the sketch and stops to ask if a callout is unclear. A request that breaks a *critical* principle of the product brief
 (📋 Brief) pauses for your decision. Once the brief is agreed, the plan agent drafts a development plan
-(🗺 Plan): stages from the brief to the product, which you revise, confirm and run one by one. The graph below the viewer shows every code version per
+(🗺 Plan): stages from the brief to the product, which you revise, confirm and run one by one.
+After every merge, engineering checks (sidebar, and badges in 3D) look for floating parts,
+the centre of gravity and tip-over angle, thin walls and print overhangs; they never block a
+merge, and **Fix** turns a finding into a request. The graph below the viewer shows every code version per
 agent; any version can be viewed in 3D, and past runs are in its menu. ⟲ Reset restores a
 checkpoint. Without API keys, `LLM_PROVIDER=mock` plays a scripted demo.
 

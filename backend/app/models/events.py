@@ -384,7 +384,7 @@ class PlanUpdated(EventBase):
 
 
 class ChecksReport(EventBase):
-    """Engineering checks on the merged assembly (advisory; DESIGN §6.4)."""
+    """Engineering checks on the merged assembly (advisory; DESIGN §6.1)."""
 
     type: Literal["checks.report"] = "checks.report"
     result: ChecksResult

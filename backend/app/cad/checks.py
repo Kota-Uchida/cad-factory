@@ -1,4 +1,4 @@
-"""Engineering checks on the merged assembly (DESIGN §6.4): advisory, never block a merge.
+"""Engineering checks on the merged assembly (DESIGN §6.1): advisory, never block a merge.
 
 - floating: a part that is not connected to the ground through touching parts.
 - stability: mass and centre of gravity from each part's material density, the support

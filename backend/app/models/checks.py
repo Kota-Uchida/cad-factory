@@ -1,4 +1,4 @@
-"""Engineering check results (DESIGN §6.4). Part of the frontend contract.
+"""Engineering check results (DESIGN §6.1). Part of the frontend contract.
 
 Checks are advisory: they never block a merge. They run after every successful run and on
 demand (``POST /api/checks``), and arrive as a ``checks.report`` event.

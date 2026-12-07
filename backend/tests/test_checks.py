@@ -1,4 +1,4 @@
-"""Engineering checks (DESIGN §6.4): floating parts, tip-over, wall thickness, overhangs."""
+"""Engineering checks (DESIGN §6.1): floating parts, tip-over, wall thickness, overhangs."""
 
 from __future__ import annotations
 

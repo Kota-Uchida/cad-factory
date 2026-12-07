@@ -85,6 +85,18 @@ test('the scripted demo, end to end', async ({ page }) => {
     await expect(byId(page, 'plan-btn')).toHaveText(/1\/3/)
   })
 
+  await test.step('engineering checks flag the thin standoffs; Fix turns it into a request', async () => {
+    const wall = byId(page, 'finding-wall:pi5_mount')
+    await expect(wall).toContainText('walls down to 1.9 mm', { timeout: 180_000 })
+    await expect(byId(page, 'checks-mass')).toContainText(/Tips forward on a \d+(\.\d)?° slope/)
+    await expect(byId(page, 'cog-marker')).toBeAttached()
+    await wall.click()
+    await expect(wall).toContainText('2.0 mm minimum')
+    await wall.getByTestId('finding-fix').click()
+    await expect(byId(page, 'prompt')).toHaveValue(/^Thicken the thin walls of pi5_mount/)
+    await byId(page, 'prompt').fill('')
+  })
+
   await test.step('the graph shows every version; time travel shows an old one in 3D', async () => {
     await expect(page.getByTestId('grow-version').first()).toBeVisible()
     expect(await page.getByTestId('grow-version').count()).toBeGreaterThanOrEqual(6)

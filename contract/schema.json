@@ -1655,7 +1655,7 @@
     },
     "ChecksReport": {
       "additionalProperties": false,
-      "description": "Engineering checks on the merged assembly (advisory; DESIGN §6.4).",
+      "description": "Engineering checks on the merged assembly (advisory; DESIGN §6.1).",
       "properties": {
         "seq": {
           "description": "Monotonic per server process; replayed events keep theirs",

@@ -12,6 +12,7 @@ import { TitleCard } from './overlays/TitleCard'
 import { Header } from './panels/Header'
 import { Sidebar } from './panels/Sidebar'
 import { Tooltip } from './viewer/Tooltip'
+import { ChecksBadges } from './viewer/ChecksOverlay'
 import { Viewer } from './viewer/Viewer'
 
 /** Drag the bar above the bottom panel to resize it. */
@@ -41,6 +42,7 @@ export function App() {
         <Sidebar />
         <main className="relative min-h-0 overflow-hidden">
           <Viewer />
+          <ChecksBadges />
           <GatePanel />
           <CodePanel />
           <Legend />

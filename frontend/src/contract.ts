@@ -945,7 +945,7 @@ export interface OffPlanRun {
   request: string;
 }
 /**
- * Engineering checks on the merged assembly (advisory; DESIGN §6.4).
+ * Engineering checks on the merged assembly (advisory; DESIGN §6.1).
  *
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
  * via the `definition` "ChecksReport".

@@ -265,7 +265,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/checks", response_model=ChecksResult, responses=errors)
     async def checks() -> ChecksResult:
-        """Run the engineering checks on the current assembly now (DESIGN §6.4). Advisory:
+        """Run the engineering checks on the current assembly now (DESIGN §6.1). Advisory:
         the result is also broadcast as ``checks.report``."""
         orch.repo.ensure(REPO_DIR / "workspace_template")
         if not orch.last_good:

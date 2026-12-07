@@ -1,4 +1,4 @@
-"""Engineering checks (DESIGN §6.4): advisory reports on the merged assembly.
+"""Engineering checks (DESIGN §6.1): advisory reports on the merged assembly.
 
 They run in the background after every checkpoint (and at startup and after a reset) so they
 never delay ``run.finished``, and on demand from ``POST /api/checks``. Results arrive as a

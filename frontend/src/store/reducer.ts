@@ -6,6 +6,7 @@ import type {
   AgentCode,
   AgentDiff,
   AgentUpdate,
+  ChecksResult,
   Conflict,
   Event,
   GateReport,
@@ -99,6 +100,9 @@ export interface State {
   legendSeq: number | null
   toast: { seq: number; text: string } | null
 
+  /** the last engineering checks (DESIGN §6.1): advisory findings and mass properties */
+  checks: ChecksResult | null
+
   /** when the page opened (ms): a replayed run that finished before that is not shown */
   openedAt: number
 }
@@ -139,6 +143,7 @@ export const initialState: State = {
   status: 'idle',
   lastFinishedRunId: null,
   toast: null,
+  checks: null,
   openedAt: 0,
   ...runSlices,
 }
@@ -314,6 +319,15 @@ function reduce(s: State, e: Event): State {
         attention: [...s.attention, { kind: 'proposal', key: `proposal-${e.proposal_id}`, e }],
         glow: { seq: e.seq, parts: e.parts },
       }, e.ts, `💡 ${e.title}`)
+
+    case 'checks.report': {
+      const r = e.result
+      const issues = r.findings.filter((f) => f.severity !== 'info')
+      return addLog({ ...s, checks: r }, e.ts,
+        `🩺 checks: ${issues.length ? issues.map((f) => f.title).join('; ') : 'no issues'}`
+        + (r.mass ? ` — ${Math.round(r.mass.total_mass_g)} g` : ''),
+        issues.some((f) => f.severity === 'error') ? 'warning' : 'info')
+    }
 
     case 'log':
       return e.level === 'debug' ? s : addLog(s, e.ts, `[${e.agent_id ?? 'orch'}] ${e.message}`, e.level)

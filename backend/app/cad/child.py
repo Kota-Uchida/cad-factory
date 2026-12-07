@@ -73,7 +73,7 @@ def main(workspace: Path, part: str, out_dir: Path) -> int:
     try:
         solid = shape(result["solid"], "solid")
         # bought components (boards, batteries, motors) are part of the physical solid for the
-        # gate and the viewer; the manufacturing checks skip them (DESIGN §6.4)
+        # gate and the viewer; the manufacturing checks skip them (DESIGN §6.1)
         components = [shape(c, f"components[{i}]")
                       for i, c in enumerate(result.get("components") or [])]
         if components:
