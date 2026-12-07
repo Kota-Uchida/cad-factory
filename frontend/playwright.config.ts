@@ -14,7 +14,7 @@ export default defineConfig({
   timeout: 10 * 60_000, // the scripted demo builds real CAD parts
   expect: { timeout: 30_000 },
   retries: 0,
-  workers: 1, // the specs share one backend and run in file order
+  workers: 1, // specs would share one backend
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
@@ -32,7 +32,7 @@ export default defineConfig({
     reuseExistingServer: false,
     env: {
       LLM_PROVIDER: 'mock',
-      MOCK_SPEED: '1',
+      MOCK_SPEED: '2', // the scripted agents' pacing (thinking, typing), not the CAD builds
       WORKSPACE_DIR: workspace,
       OPENAI_API_KEY: '',
       ANTHROPIC_API_KEY: '',

@@ -24,7 +24,13 @@ dependencies = [
 runout = ["runout[boolean,step]"]
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-asyncio>=0.23", "httpx>=0.27", "ruff>=0.6"]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.23",
+    "httpx>=0.27",
+    "ruff>=0.6",
+    "pytest-xdist>=3.6",
+]
 demo = ["playwright>=1.48"]  # hackathon demo autopilot (demo/run_demo.py)
 
 [tool.uv]
