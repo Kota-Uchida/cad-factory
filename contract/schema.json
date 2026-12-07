@@ -1531,6 +1531,16 @@
       "title": "CameraPose",
       "type": "object"
     },
+    "CheckKind": {
+      "enum": [
+        "floating",
+        "stability",
+        "wall_thickness",
+        "overhang"
+      ],
+      "title": "CheckKind",
+      "type": "string"
+    },
     "CheckpointCreated": {
       "additionalProperties": false,
       "properties": {
@@ -1641,6 +1651,105 @@
         "head"
       ],
       "title": "CheckpointList",
+      "type": "object"
+    },
+    "ChecksReport": {
+      "additionalProperties": false,
+      "description": "Engineering checks on the merged assembly (advisory; DESIGN §6.4).",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "checks.report",
+          "default": "checks.report",
+          "type": "string"
+        },
+        "result": {
+          "$ref": "#/$defs/ChecksResult"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "result"
+      ],
+      "title": "ChecksReport",
+      "type": "object"
+    },
+    "ChecksResult": {
+      "additionalProperties": false,
+      "properties": {
+        "report_id": {
+          "type": "string"
+        },
+        "commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Design repo commit that was checked"
+        },
+        "parts": {
+          "items": {
+            "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+            "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/Finding"
+          },
+          "type": "array"
+        },
+        "mass": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MassProperties"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "duration_ms": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "report_id",
+        "commit",
+        "parts",
+        "findings",
+        "mass",
+        "duration_ms"
+      ],
+      "title": "ChecksResult",
       "type": "object"
     },
     "CodeStatus": {
@@ -2008,6 +2117,116 @@
       ],
       "title": "FeatureRef",
       "type": "object"
+    },
+    "Finding": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Stable per check and part, e.g. 'wall:top_cover'",
+          "type": "string"
+        },
+        "check": {
+          "$ref": "#/$defs/CheckKind"
+        },
+        "severity": {
+          "$ref": "#/$defs/FindingSeverity"
+        },
+        "part": {
+          "anyOf": [
+            {
+              "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+              "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "title": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "location": {
+          "anyOf": [
+            {
+              "description": "[x, y, z] in mm",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where to put the marker"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Measured value (mm, °, mm²)"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "fix_prompt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Request the human can send to fix it"
+        }
+      },
+      "required": [
+        "id",
+        "check",
+        "severity",
+        "part",
+        "title",
+        "detail",
+        "location",
+        "value",
+        "limit",
+        "fix_prompt"
+      ],
+      "title": "Finding",
+      "type": "object"
+    },
+    "FindingSeverity": {
+      "enum": [
+        "error",
+        "warning",
+        "info"
+      ],
+      "title": "FindingSeverity",
+      "type": "string"
     },
     "Focus": {
       "additionalProperties": false,
@@ -2390,6 +2609,79 @@
       "title": "LogEvent",
       "type": "object"
     },
+    "MassProperties": {
+      "additionalProperties": false,
+      "properties": {
+        "total_mass_g": {
+          "type": "number"
+        },
+        "cog": {
+          "description": "Centre of gravity of the whole assembly",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "parts": {
+          "items": {
+            "$ref": "#/$defs/PartMass"
+          },
+          "type": "array"
+        },
+        "support_polygon": {
+          "description": "Convex hull of where the assembly touches the ground, counter-clockwise",
+          "items": {
+            "description": "[x, y, z] in mm",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "ground_z": {
+          "type": "number"
+        },
+        "tip_angle_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Slope at which the assembly starts to tip; <= 0 means it falls over"
+        },
+        "tip_direction": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "total_mass_g",
+        "cog",
+        "parts",
+        "support_polygon",
+        "ground_z",
+        "tip_angle_deg",
+        "tip_direction"
+      ],
+      "title": "MassProperties",
+      "type": "object"
+    },
     "MergedVersion": {
       "additionalProperties": false,
       "properties": {
@@ -2493,6 +2785,43 @@
         "mass_g"
       ],
       "title": "PartInfo",
+      "type": "object"
+    },
+    "PartMass": {
+      "additionalProperties": false,
+      "properties": {
+        "part": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "material": {
+          "type": "string"
+        },
+        "volume_cm3": {
+          "type": "number"
+        },
+        "mass_g": {
+          "type": "number"
+        },
+        "cog": {
+          "description": "[x, y, z] in mm",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "part",
+        "material",
+        "volume_cm3",
+        "mass_g",
+        "cog"
+      ],
+      "title": "PartMass",
       "type": "object"
     },
     "PickRequest": {
@@ -3637,6 +3966,7 @@
           "assembly.updated": "#/$defs/AssemblyUpdated",
           "brief.updated": "#/$defs/BriefUpdated",
           "checkpoint.created": "#/$defs/CheckpointCreated",
+          "checks.report": "#/$defs/ChecksReport",
           "gate.report": "#/$defs/GateReport",
           "intent.parsed": "#/$defs/IntentParsed",
           "log": "#/$defs/LogEvent",
@@ -3714,6 +4044,9 @@
         },
         {
           "$ref": "#/$defs/PlanUpdated"
+        },
+        {
+          "$ref": "#/$defs/ChecksReport"
         },
         {
           "$ref": "#/$defs/LogEvent"
@@ -3807,6 +4140,9 @@
     "plan_confirm_request": {
       "$ref": "#/$defs/PlanConfirmRequest"
     },
+    "checks_result": {
+      "$ref": "#/$defs/ChecksResult"
+    },
     "error_response": {
       "$ref": "#/$defs/ErrorResponse"
     }
@@ -3840,10 +4176,11 @@
     "plan_chat_request",
     "plan_chat_response",
     "plan_confirm_request",
+    "checks_result",
     "error_response"
   ],
   "title": "CadFactoryContract",
   "type": "object",
   "$comment": "Generated by backend/scripts/export_contract.py. Do not edit.",
-  "x-contract-version": "0.10.0"
+  "x-contract-version": "0.11.0"
 }

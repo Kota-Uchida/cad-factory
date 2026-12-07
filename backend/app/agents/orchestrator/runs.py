@@ -372,6 +372,7 @@ class RunMixin:
                       merged=[{"agent_id": s.task.agent_id, "part": s.task.part,
                                "version_id": s.head_vid} for s in states if s.passed],
                       summary=", ".join(t.title for t in done), thumbnail_url=None)
+            self.schedule_checks(self.run_id)
         if done:
             await asyncio.to_thread(self.propose_follow_ups, contacts_before, final,
                                     {t.part for t in done}, {s.task.part for s in states})

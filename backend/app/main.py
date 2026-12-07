@@ -37,6 +37,7 @@ from .models import (
     BriefState,
     CheckpointInfo,
     CheckpointList,
+    ChecksResult,
     ContinueRequest,
     CreateRunRequest,
     CreateRunResponse,
@@ -91,6 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         orch.repo.ensure(REPO_DIR / "workspace_template")
         await orch.build_baseline()
         orch.publish_assembly()
+        orch.schedule_checks()
         yield
         await runs.shutdown()
 
@@ -261,6 +263,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(409, "No product brief yet: describe the product first "
                                      "(📋 Brief), then plan the development.")
 
+    @app.post("/api/checks", response_model=ChecksResult, responses=errors)
+    async def checks() -> ChecksResult:
+        """Run the engineering checks on the current assembly now (DESIGN §6.4). Advisory:
+        the result is also broadcast as ``checks.report``."""
+        orch.repo.ensure(REPO_DIR / "workspace_template")
+        if not orch.last_good:
+            await orch.build_baseline()
+        return await orch.check_assembly(runs.active_run_id)
+
     @app.get("/api/plan", response_model=PlanState)
     def get_plan() -> PlanState:
         return orch.plan_state()
@@ -385,6 +396,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         orch.run_id = None
         orch.log(f"reset to {req.checkpoint}")
         orch.publish_assembly()
+        orch.schedule_checks()
         return checkpoints()
 
     @app.websocket("/ws/events")

@@ -11,6 +11,7 @@ Flow of one run:
    never breaks another agent's checks. The human can message, undo or stop any agent, and
    send new requests while the run is active.
 6. Final gate on all last good parts → git checkpoint → assembly.updated → run.finished.
+7. Engineering checks on the new assembly in the background → checks.report (advisory).
 Everything the human sees is emitted on the event bus as contract events (DESIGN §7.1).
 
 The class is assembled from mixins, one per concern (see the modules in this package).
@@ -21,6 +22,7 @@ and ``demo.mock`` (scripted, no API calls). All share the worker tools in ``tool
 from __future__ import annotations
 
 from .base import OrchestratorBase
+from .checks import ChecksMixin
 from .design_review import DesignReviewMixin
 from .dev_plan import DevPlanMixin, StageError
 from .interventions import InterventionMixin
@@ -30,8 +32,8 @@ from .state import PALETTE, Task, WorkerState
 from .worker import WorkerMixin
 
 
-class Orchestrator(RunMixin, DesignReviewMixin, DevPlanMixin, InterventionMixin, WorkerMixin,
-                   PlanningMixin, OrchestratorBase):
+class Orchestrator(RunMixin, DesignReviewMixin, DevPlanMixin, ChecksMixin, InterventionMixin,
+                   WorkerMixin, PlanningMixin, OrchestratorBase):
     """One design workspace's agents, gate and history. See the module docstring."""
 
 

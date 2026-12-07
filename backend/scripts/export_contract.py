@@ -33,6 +33,7 @@ from app.models import (
     BriefConfirmRequest,
     BriefState,
     CheckpointList,
+    ChecksResult,
     ContinueRequest,
     CreateRunRequest,
     CreateRunResponse,
@@ -91,6 +92,7 @@ class CadFactoryContract(BaseModel):
     plan_chat_request: PlanChatRequest
     plan_chat_response: PlanChatResponse
     plan_confirm_request: PlanConfirmRequest
+    checks_result: ChecksResult
     error_response: ErrorResponse
 
 

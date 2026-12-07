@@ -18,6 +18,9 @@ parts/{part}.py defines `build(spec: dict) -> dict` returning
 - "ghost": a coarse box envelope of the goal shape (always return it).
 - "tool_clearances": screwdriver access cylinders of every screw you place (lib.fasteners).
 - "keepouts": volumes others must not enter (e.g. a sensor's field of view). Optional.
+- "components": bought parts your part carries (a board, a battery, a motor), modelled as
+  simple solids in place. They count for clashes and mass, but not for wall thickness or
+  print checks. Optional.
 Model in ASSEMBLY coordinates: millimetres, Z-up, X-forward, Y-left, origin = chassis bottom
 centre. Never add a placement transform at the end; place geometry where it belongs.
 Read interface values from `spec` (never hard-code what the spec defines).

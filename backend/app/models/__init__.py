@@ -28,6 +28,7 @@ from .api import (
     RunHistory,
     RunSummary,
 )
+from .checks import ChecksResult, Finding, MassProperties
 from .common import CONTRACT_VERSION, BBox
 from .events import Event, EventAdapter
 from .intent import Annotation, IntentSpec
@@ -50,6 +51,7 @@ __all__ = [
     "BriefState",
     "CheckpointInfo",
     "CheckpointList",
+    "ChecksResult",
     "ContinueRequest",
     "CreateRunRequest",
     "CreateRunResponse",
@@ -58,10 +60,12 @@ __all__ = [
     "Event",
     "EventAdapter",
     "FeatureRef",
+    "Finding",
     "Health",
     "IntentRequest",
     "IntentResponse",
     "IntentSpec",
+    "MassProperties",
     "PickRequest",
     "PlanChatRequest",
     "PlanChatResponse",

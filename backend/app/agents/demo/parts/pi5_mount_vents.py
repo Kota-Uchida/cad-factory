@@ -35,4 +35,4 @@ def build(spec):
     board += box_minmax((bx + 30, -24, bz + BOARD[2]), (bx + 52.5, 24, bz + 15))  # USB / LAN
     board += box_minmax((bx - 25, -8, bz + BOARD[2]), (bx - 5, 8, bz + 4))         # SoC
     ghost = box_minmax((CX - 48, -56, z), (CX + 48, 56, z + 28))
-    return {"solid": plate + board, "ghost": ghost, "tool_clearances": clearances}
+    return {"solid": plate, "components": [board], "ghost": ghost, "tool_clearances": clearances}

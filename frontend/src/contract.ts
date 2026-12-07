@@ -1,5 +1,5 @@
 /* Generated from contract/schema.json by backend/scripts/export_contract.py.
- * Contract version 0.10.0. Do not edit by hand. */
+ * Contract version 0.11.0. Do not edit by hand. */
 
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -27,6 +27,7 @@ export type Event =
   | ReviewResolved
   | BriefUpdated
   | PlanUpdated
+  | ChecksReport
   | LogEvent;
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -98,6 +99,16 @@ export type CodeStatus = "typing" | "saved";
 export type StageStatus = "todo" | "done" | "failed";
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "CheckKind".
+ */
+export type CheckKind = "floating" | "stability" | "wall_thickness" | "overhang";
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "FindingSeverity".
+ */
+export type FindingSeverity = "error" | "warning" | "info";
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
  * via the `definition` "StrokeKind".
  */
 export type StrokeKind = "circle" | "line" | "freeform";
@@ -139,6 +150,7 @@ export interface CadFactoryContract {
   plan_chat_request: PlanChatRequest;
   plan_chat_response: PlanChatResponse;
   plan_confirm_request: PlanConfirmRequest;
+  checks_result: ChecksResult;
   error_response: ErrorResponse;
 }
 /**
@@ -931,6 +943,110 @@ export interface PlanPart {
 export interface OffPlanRun {
   run_id: string;
   request: string;
+}
+/**
+ * Engineering checks on the merged assembly (advisory; DESIGN §6.4).
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ChecksReport".
+ */
+export interface ChecksReport {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "checks.report";
+  result: ChecksResult;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ChecksResult".
+ */
+export interface ChecksResult {
+  report_id: string;
+  /**
+   * Design repo commit that was checked
+   */
+  commit: string | null;
+  parts: string[];
+  findings: Finding[];
+  mass: MassProperties | null;
+  duration_ms: number;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "Finding".
+ */
+export interface Finding {
+  /**
+   * Stable per check and part, e.g. 'wall:top_cover'
+   */
+  id: string;
+  check: CheckKind;
+  severity: FindingSeverity;
+  part: string | null;
+  title: string;
+  detail: string;
+  /**
+   * Where to put the marker
+   */
+  location: [number, number, number] | null;
+  /**
+   * Measured value (mm, °, mm²)
+   */
+  value: number | null;
+  limit: number | null;
+  /**
+   * Request the human can send to fix it
+   */
+  fix_prompt: string | null;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "MassProperties".
+ */
+export interface MassProperties {
+  total_mass_g: number;
+  /**
+   * Centre of gravity of the whole assembly
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  cog: [number, number, number];
+  parts: PartMass[];
+  /**
+   * Convex hull of where the assembly touches the ground, counter-clockwise
+   */
+  support_polygon: [number, number, number][];
+  ground_z: number;
+  /**
+   * Slope at which the assembly starts to tip; <= 0 means it falls over
+   */
+  tip_angle_deg: number | null;
+  tip_direction: string | null;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "PartMass".
+ */
+export interface PartMass {
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  material: string;
+  volume_cm3: number;
+  mass_g: number;
+  /**
+   * [x, y, z] in mm
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  cog: [number, number, number];
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema

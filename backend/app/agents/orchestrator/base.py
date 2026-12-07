@@ -50,6 +50,8 @@ class OrchestratorBase:
         self.plan_session: Any = None
         self.plan_lock = asyncio.Lock()
         self.background: set[asyncio.Task] = set()
+        self.checks_lock = asyncio.Lock()
+        self._checks_n = 0
         self.workers: dict[str, WorkerState] = {}
         # finished agents' conversations: agent_id -> {"task": Task, "conversation": handle}
         self.sessions: dict[str, dict] = {}

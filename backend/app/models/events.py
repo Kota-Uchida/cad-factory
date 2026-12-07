@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, TypeAdapter
 
+from .checks import ChecksResult
 from .common import AgentId, AssetUrl, BBox, HexColor, Model, PartId, Vec3
 from .intent import IntentSpec
 from .plan import PlanState
@@ -382,6 +383,13 @@ class PlanUpdated(EventBase):
     changes: list[str] = Field(default_factory=list)
 
 
+class ChecksReport(EventBase):
+    """Engineering checks on the merged assembly (advisory; DESIGN §6.4)."""
+
+    type: Literal["checks.report"] = "checks.report"
+    result: ChecksResult
+
+
 class LogEvent(EventBase):
     type: Literal["log"] = "log"
     agent_id: AgentId | None = None
@@ -411,6 +419,7 @@ Event = Annotated[
     | ReviewResolved
     | BriefUpdated
     | PlanUpdated
+    | ChecksReport
     | LogEvent,
     Field(discriminator="type"),
 ]
