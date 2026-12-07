@@ -1,6 +1,6 @@
 /** The app's single store: server state (from applyEvent) plus local UI state. */
 import { create } from 'zustand'
-import type { AgentSessionInfo, BriefState, CameraPose, CheckpointInfo, Event, FeatureRef, Health, RunSummary, StrokeHit, StrokeKind } from '../contract'
+import type { AgentSessionInfo, BriefState, CameraPose, PlanState, CheckpointInfo, Event, FeatureRef, Health, RunSummary, StrokeHit, StrokeKind } from '../contract'
 import { applyEvent, initialState, type State } from './reducer'
 
 export interface Hover {
@@ -90,6 +90,10 @@ interface UiState {
   brief: BriefState | null
   /** the brief window: closed, or open with a prefilled message */
   briefWindow: { prefill: string } | null
+  /** the development plan (GET /api/plan, plan.updated) */
+  plan: PlanState | null
+  /** the plan window: closed, or open with a message (sent at once when `auto`) */
+  planWindow: { prefill: string; auto: boolean } | null
   /** pick mode: hover shows features, click references them (also while Alt is held) */
   pickMode: boolean
   /** the feature under the pointer in pick mode */
@@ -134,6 +138,8 @@ export const useStore = create<Store>((set) => ({
   checkpoint: 'cp/0',
   brief: null,
   briefWindow: null,
+  plan: null,
+  planWindow: null,
   pickMode: false,
   pickHover: null,
   refs: {},

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from .base import OrchestratorBase
 from .design_review import DesignReviewMixin
+from .dev_plan import DevPlanMixin, StageError
 from .interventions import InterventionMixin
 from .planning import PlanningMixin
 from .runs import RunMixin
@@ -29,9 +30,9 @@ from .state import PALETTE, Task, WorkerState
 from .worker import WorkerMixin
 
 
-class Orchestrator(RunMixin, DesignReviewMixin, InterventionMixin, WorkerMixin, PlanningMixin,
-                   OrchestratorBase):
+class Orchestrator(RunMixin, DesignReviewMixin, DevPlanMixin, InterventionMixin, WorkerMixin,
+                   PlanningMixin, OrchestratorBase):
     """One design workspace's agents, gate and history. See the module docstring."""
 
 
-__all__ = ["PALETTE", "Orchestrator", "Task", "WorkerState"]
+__all__ = ["PALETTE", "Orchestrator", "StageError", "Task", "WorkerState"]

@@ -233,6 +233,32 @@ environment, users, manufacturing, priorities and numbered, checkable **design p
     downgraded to a note by the orchestrator.
 - Planner and workers receive the brief in their prompts and follow its principles.
 
+### 5.5 Development plan: from the brief to stages (decided 2026-12-07)
+The brief says what the product must be; it should also drive *how* it is built. A **plan
+agent** (`app/agents/dev_plan.py`) turns the confirmed brief and the current assembly into a
+**development plan**, `spec/plan.md`: ordered **stages**, each one run of the CAD agents
+(at most `MAX_PARALLEL_AGENTS` parts). A stage has a goal, the parts it adds or edits and
+what to do to each, the stages it depends on, the brief principles it serves, and 2–4
+acceptance criteria. What other parts depend on comes first (mounts, power, electronics),
+enclosures after what they enclose, refinements last.
+
+- **Drafting:** a chat like the brief's (`POST /api/plan/chat`, `/api/plan/confirm`). The UI
+  asks for a draft as soon as the first brief is confirmed; the user revises and confirms.
+  Each confirmation is a commit (`plan rev N`). Done stages never change in a revision.
+- **Running:** `POST /api/plan/stages/{id}/run` (409 while it waits for another stage, is
+  done, or a run is active). The stage becomes the request of a **normal run**: design
+  review, run planner, agents, gate. Stages get no special path.
+- **Progress:** written into `spec/plan.md` just before the run's checkpoint commit, so a
+  checkpoint and the plan progress always match (reset restores both). A cancelled stage
+  goes back to `todo`; a run that does not merge everything marks it `failed` with its
+  result. Which stage is running is kept in memory (`PlanState.running_stage`).
+- **Keeping the plan current:** after a stage, the plan agent revises the remaining stages
+  in the background when the result calls for it (`plan.updated` with `changes`). Requests
+  and sketches outside the plan are recorded as off-plan changes and seen by the agent. A
+  brief revision newer than the plan marks it `stale`; the UI offers to update it.
+- The plan has no geometry, so it never invalidates the build cache. `LLM_PROVIDER=mock`
+  has a scripted three-stage plan whose stages run the demo's scripted steps.
+
 ## 6. Verification gate
 
 `verifier.verify(builds, spec, out_dir) -> GateResult` (`app/cad/verifier.py`). Input is the
@@ -300,7 +326,8 @@ Every event carries the envelope `type, seq, ts, run_id` (`seq` is monotonic per
 process; `run_id` is null outside a run). Event types (contract v0.1, `app/models/events.py`):
 `run.started`, `run.finished`, `agent.update`, `agent.interrupted`, `gate.report`,
 `assembly.updated` (the merged assembly changed: initial load, merge, revert — replaces the
-viewer's base layer), `spec.changed`, `checkpoint.created`, `intent.parsed` (§8), `log` (raw
+viewer's base layer), `spec.changed`, `checkpoint.created`, `intent.parsed` (§8),
+`brief.updated` (§5.4), `plan.updated` (§5.5), `log` (raw
 trajectory line, for the expandable log). `proposal.created` / `proposal.resolved` belong to
 M7 and are not in the contract yet. The backend always sends every field (nulls included).
 
@@ -343,6 +370,9 @@ fixed early (milestone M0.5) and changed only by a PR that updates both sides.
 | `POST` | `/api/runs` | Start a run: `{prompt, annotation?: Annotation, references?}`; the prompt may be empty when a sketch is sent |
 | `POST` | `/api/runs/{id}/cancel` | Cancel a run |
 | `POST` | `/api/intent` | Annotation (§8) → IntentSpec, without starting a run |
+| `GET` | `/api/plan` | The development plan with progress, `stale`, `running_stage`, `next_stage` (§5.5) |
+| `POST` | `/api/plan/chat`, `/api/plan/confirm` | Talk to the plan agent; confirm its draft |
+| `POST` | `/api/plan/stages/{id}/run` | Run one stage as a normal run |
 | `GET` | `/assets/...` | GLB / STL / PNG files produced by the runner |
 
 Status codes: `POST /api/runs` → 202 `{run_id}`; a request without a sketch sent while a

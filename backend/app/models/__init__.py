@@ -31,6 +31,7 @@ from .api import (
 from .common import CONTRACT_VERSION, BBox
 from .events import Event, EventAdapter
 from .intent import Annotation, IntentSpec
+from .plan import DevPlan, PlanChatRequest, PlanChatResponse, PlanConfirmRequest, PlanState
 
 __all__ = [
     "CONTRACT_VERSION",
@@ -52,6 +53,7 @@ __all__ = [
     "ContinueRequest",
     "CreateRunRequest",
     "CreateRunResponse",
+    "DevPlan",
     "ErrorResponse",
     "Event",
     "EventAdapter",
@@ -61,6 +63,10 @@ __all__ = [
     "IntentResponse",
     "IntentSpec",
     "PickRequest",
+    "PlanChatRequest",
+    "PlanChatResponse",
+    "PlanConfirmRequest",
+    "PlanState",
     "ResetRequest",
     "ReviewDecisionRequest",
     "RunHistory",

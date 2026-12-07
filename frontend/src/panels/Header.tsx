@@ -1,5 +1,6 @@
 import { openBrief } from '../actions/brief'
 import { resetTo } from '../actions/checkpoints'
+import { openPlan, progress } from '../actions/plan'
 import { useStore } from '../store/store'
 
 export function Header() {
@@ -9,6 +10,7 @@ export function Header() {
   const checkpoint = useStore((s) => s.checkpoint)
   const running = useStore((s) => s.activeRunId !== null)
   const set = useStore((s) => s.set)
+  const plan = useStore((s) => s.plan?.plan)
   return (
     <header className="flex h-11 items-center gap-2.5 border-b border-line bg-panel px-3">
       <span
@@ -22,6 +24,8 @@ export function Header() {
       <span className="flex-1" />
       <button className="btn-ghost btn-sm" data-testid="brief-btn" onClick={() => openBrief()}
         title="Product brief: the design intent every change is checked against">📋 Brief</button>
+      <button className="btn-ghost btn-sm" data-testid="plan-btn" onClick={() => openPlan()}
+        title="Development plan: stages from the brief to the product">🗺 Plan{plan ? ` ${progress(plan)}` : ''}</button>
       <select data-testid="checkpoints" className="max-w-75" title="checkpoints (newest first)" value={checkpoint}
         onChange={(e) => set({ checkpoint: e.target.value })}>
         {checkpoints.map((c) => (

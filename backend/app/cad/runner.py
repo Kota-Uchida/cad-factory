@@ -84,7 +84,7 @@ def spec_fingerprint(workspace: Path, part: str) -> str:
         rel = path.relative_to(spec_dir)
         if rel.parts[0] == "parts" and path.stem != part:
             continue
-        if str(rel) == "brief.md":  # design intent, no geometry: never triggers a rebuild
+        if str(rel) in ("brief.md", "plan.md"):  # intent and plan, no geometry: no rebuild
             continue
         fm = _frontmatter(path)
         relevant[str(rel)] = {k: v for k, v in fm.items() if k not in SPEC_METADATA_FIELDS}

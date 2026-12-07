@@ -1,5 +1,5 @@
 /* Generated from contract/schema.json by backend/scripts/export_contract.py.
- * Contract version 0.9.0. Do not edit by hand. */
+ * Contract version 0.10.0. Do not edit by hand. */
 
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -26,6 +26,7 @@ export type Event =
   | ReviewNoted
   | ReviewResolved
   | BriefUpdated
+  | PlanUpdated
   | LogEvent;
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -94,11 +95,17 @@ export type ToolStatus = "started" | "ok" | "error";
  * via the `definition` "CodeStatus".
  */
 export type CodeStatus = "typing" | "saved";
+export type StageStatus = "todo" | "done" | "failed";
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
  * via the `definition` "StrokeKind".
  */
 export type StrokeKind = "circle" | "line" | "freeform";
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "StageStatus".
+ */
+export type StageStatus1 = "todo" | "done" | "failed";
 
 /**
  * Root that pulls every contract type into one schema; not sent over the wire.
@@ -128,6 +135,10 @@ export interface CadFactoryContract {
   intent_response: IntentResponse;
   intent_spec: IntentSpec;
   annotation: Annotation;
+  plan_state: PlanState;
+  plan_chat_request: PlanChatRequest;
+  plan_chat_response: PlanChatResponse;
+  plan_confirm_request: PlanConfirmRequest;
   error_response: ErrorResponse;
 }
 /**
@@ -808,6 +819,120 @@ export interface BriefUpdated {
   changes: string[];
 }
 /**
+ * The development plan changed: confirmed, revised, or a stage started or finished.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "PlanUpdated".
+ */
+export interface PlanUpdated {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "plan.updated";
+  state: PlanState;
+  changes: string[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "PlanState".
+ */
+export interface PlanState {
+  exists: boolean;
+  rev: number;
+  /**
+   * Brief revision the plan was made for
+   */
+  brief_rev: number;
+  /**
+   * The brief changed since: the plan should be revised
+   */
+  stale: boolean;
+  /**
+   * Stage the active run works on
+   */
+  running_stage: string | null;
+  /**
+   * First stage that can run now
+   */
+  next_stage: string | null;
+  plan: DevPlan | null;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "DevPlan".
+ */
+export interface DevPlan {
+  summary: string;
+  stages: PlanStage[];
+  off_plan: OffPlanRun[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "PlanStage".
+ */
+export interface PlanStage {
+  /**
+   * S1, S2, ...
+   */
+  id: string;
+  title: string;
+  /**
+   * What the product can do after this stage
+   */
+  goal: string;
+  parts: PlanPart[];
+  /**
+   * Stage ids that must be done first
+   */
+  depends_on: string[];
+  /**
+   * Brief principle ids this stage serves (P1, ...)
+   */
+  principles: string[];
+  /**
+   * How to tell the stage is done
+   */
+  acceptance: string[];
+  status: StageStatus;
+  /**
+   * The run that last worked on this stage
+   */
+  run_id: string | null;
+  /**
+   * Outcome of that run
+   */
+  result: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "PlanPart".
+ */
+export interface PlanPart {
+  /**
+   * Part id (snake_case); existing parts are edited
+   */
+  part: string;
+  action: "add" | "edit";
+  /**
+   * What this stage does to the part
+   */
+  what: string;
+}
+/**
+ * A change made outside the plan (a request or sketch); the plan agent takes it into
+ * account when the plan is next revised.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "OffPlanRun".
+ */
+export interface OffPlanRun {
+  run_id: string;
+  request: string;
+}
+/**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
  * via the `definition` "LogEvent".
  */
@@ -1335,6 +1460,42 @@ export interface IntentRequest {
 export interface IntentResponse {
   intent: IntentSpec;
   needs_clarification: boolean;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "PlanChatRequest".
+ */
+export interface PlanChatRequest {
+  message: string;
+  /**
+   * Start a new conversation with the plan agent
+   */
+  restart?: boolean;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "PlanChatResponse".
+ */
+export interface PlanChatResponse {
+  reply: string;
+  questions: string[];
+  draft: DevPlan | null;
+  /**
+   * The draft is complete enough to confirm
+   */
+  ready: boolean;
+  /**
+   * When revising: what the draft changes
+   */
+  changes: string[];
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "PlanConfirmRequest".
+ */
+export interface PlanConfirmRequest {
+  plan: DevPlan;
+  changes?: string[];
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema

@@ -2,6 +2,7 @@
 import { getJSON, postJSON } from '../api/client'
 import type { BriefChatResponse, BriefConfirmRequest, BriefDoc, BriefState } from '../contract'
 import { useStore } from '../store/store'
+import { DRAFT_REQUEST, openPlan } from './plan'
 
 export async function loadBrief(): Promise<BriefState | null> {
   try {
@@ -25,6 +26,9 @@ export const briefChat = (message: string, restart: boolean) =>
 
 export async function confirmBrief(brief: BriefDoc, changes: string[]) {
   const body: BriefConfirmRequest = { brief, changes }
+  const first = !useStore.getState().brief?.exists
   const state = await postJSON<BriefState>('/api/brief/confirm', body)
   useStore.getState().set({ brief: state, product: state.brief?.product ?? '', briefWindow: null })
+  // the brief is agreed: the plan agent turns it into stages next
+  if (first && !useStore.getState().plan?.exists) openPlan(DRAFT_REQUEST, true)
 }

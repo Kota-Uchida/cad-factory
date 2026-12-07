@@ -5,6 +5,7 @@ import { afterReset } from '../store/reducer'
 import { useStore } from '../store/store'
 import { loadBrief } from './brief'
 import { errorText, logUi } from './log'
+import { loadPlan } from './plan'
 import { dropWaiting } from './waiting'
 
 export async function loadCheckpoints() {
@@ -28,4 +29,5 @@ export async function resetTo(checkpoint: string) {
   useStore.getState().update((s) => ({ ...afterReset(s, checkpoint), codeOpen: false, timeTravel: null, graphSel: null }))
   void loadCheckpoints()
   void loadBrief()
+  void loadPlan() // the plan's progress belongs to the checkpoint
 }
