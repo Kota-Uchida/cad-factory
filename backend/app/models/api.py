@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from .common import AssetUrl, BBox, Model, RequestModel, Vec3
 from .events import GateReport, PartInfo
-from .intent import AnnotationPayload, IntentSpec
+from .intent import Annotation, IntentSpec
 
 
 class Health(Model):
@@ -16,7 +16,7 @@ class Health(Model):
     contract_version: str
     agents_available: bool = Field(
         description="False when no LLM is configured: POST /api/runs answers 501")
-    mock_intent: bool
+    mock_intent: bool = Field(description="Sketches are parsed by keyword rules, not a vision model")
     runout_enabled: bool
     llm_provider: str = Field("openai", description="openai | anthropic | mock (scripted demo)")
 
@@ -54,10 +54,17 @@ class PickRequest(RequestModel):
 
 
 class CreateRunRequest(RequestModel):
-    prompt: str = Field(min_length=1)
-    annotation: AnnotationPayload | None = None
+    prompt: str = Field("", max_length=8000, description="May be empty when a sketch is sent")
+    annotation: Annotation | None = Field(
+        None, description="Sketch on the view: the run parses it first (intent.parsed)")
     references: list[FeatureRef] = Field(
         default_factory=list, description="Features picked in pick mode, cited in the prompt")
+
+    @model_validator(mode="after")
+    def _something_to_do(self) -> CreateRunRequest:
+        if not self.prompt.strip() and self.annotation is None:
+            raise ValueError("prompt is empty and there is no sketch")
+        return self
 
 
 class CreateRunResponse(Model):
@@ -65,8 +72,8 @@ class CreateRunResponse(Model):
 
 
 class IntentRequest(RequestModel):
-    prompt: str = Field(min_length=1)
-    annotation: AnnotationPayload
+    prompt: str = Field("", max_length=8000, description="Overall request; callouts have notes")
+    annotation: Annotation
 
 
 class IntentResponse(Model):

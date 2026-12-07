@@ -925,102 +925,32 @@
       "title": "AgentUpdate",
       "type": "object"
     },
-    "AnnotationIntent": {
+    "Annotation": {
       "additionalProperties": false,
+      "description": "A sketch request: several captured views and numbered callouts (DESIGN §8).",
       "properties": {
-        "stroke_indices": {
-          "description": "Indices into AnnotationPayload.strokes",
+        "views": {
           "items": {
-            "type": "integer"
+            "$ref": "#/$defs/SketchView"
           },
+          "maxItems": 6,
+          "minItems": 1,
           "type": "array"
         },
-        "target_parts": {
-          "description": "Existing parts this refers to",
+        "callouts": {
           "items": {
-            "description": "snake_case part ID without double underscores (DESIGN §7.5)",
-            "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
-            "type": "string"
+            "$ref": "#/$defs/Callout"
           },
-          "type": "array"
-        },
-        "region": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/BBox"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "From raycast hits, not guessed by the model"
-        },
-        "feature": {
-          "$ref": "#/$defs/FeatureKind"
-        },
-        "shape_description": {
-          "description": "e.g. '4 parallel slots, ~3 mm x 25 mm'",
-          "type": "string"
-        },
-        "new_part": {
-          "description": "True if this needs a new part rather than an edit",
-          "type": "boolean"
-        },
-        "suggested_part_id": {
-          "anyOf": [
-            {
-              "description": "snake_case part ID without double underscores (DESIGN §7.5)",
-              "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
-      },
-      "required": [
-        "stroke_indices",
-        "target_parts",
-        "region",
-        "feature",
-        "shape_description",
-        "new_part",
-        "suggested_part_id"
-      ],
-      "title": "AnnotationIntent",
-      "type": "object"
-    },
-    "AnnotationPayload": {
-      "additionalProperties": false,
-      "properties": {
-        "base_png": {
-          "description": "Frozen frame without strokes, data URL (image/png)",
-          "type": "string"
-        },
-        "annotated_png": {
-          "description": "Same frame with strokes drawn, data URL",
-          "type": "string"
-        },
-        "camera": {
-          "$ref": "#/$defs/CameraPose"
-        },
-        "strokes": {
-          "items": {
-            "$ref": "#/$defs/Stroke"
-          },
+          "maxItems": 9,
+          "minItems": 1,
           "type": "array"
         }
       },
       "required": [
-        "base_png",
-        "annotated_png",
-        "camera",
-        "strokes"
+        "views",
+        "callouts"
       ],
-      "title": "AnnotationPayload",
+      "title": "Annotation",
       "type": "object"
     },
     "AssemblyState": {
@@ -1441,6 +1371,117 @@
       "title": "BriefUpdated",
       "type": "object"
     },
+    "Callout": {
+      "additionalProperties": false,
+      "description": "A numbered mark (①②③) with its own note; strokes on any view can belong to it.",
+      "properties": {
+        "id": {
+          "maximum": 9,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "note": {
+          "description": "What should happen here, in the user's words",
+          "maxLength": 2000,
+          "type": "string"
+        },
+        "strokes": {
+          "items": {
+            "$ref": "#/$defs/Stroke"
+          },
+          "maxItems": 50,
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "note",
+        "strokes"
+      ],
+      "title": "Callout",
+      "type": "object"
+    },
+    "CalloutIntent": {
+      "additionalProperties": false,
+      "description": "What one callout asks for. ``region`` and the hit parts come from the raycast hits,\nnever from the model.",
+      "properties": {
+        "callout": {
+          "description": "Callout number",
+          "type": "integer"
+        },
+        "note": {
+          "description": "The user's note, unchanged",
+          "type": "string"
+        },
+        "action": {
+          "$ref": "#/$defs/IntentAction"
+        },
+        "feature": {
+          "$ref": "#/$defs/FeatureKind"
+        },
+        "shape_description": {
+          "description": "e.g. '4 parallel slots, ~3 mm x 25 mm'",
+          "type": "string"
+        },
+        "target_parts": {
+          "description": "Existing parts it refers to",
+          "items": {
+            "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+            "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "new_part_id": {
+          "anyOf": [
+            {
+              "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+              "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Suggested id when action is add_part"
+        },
+        "region": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BBox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Bounding box of the callout's hits, all views"
+        },
+        "hit_parts": {
+          "description": "Parts the strokes touched",
+          "items": {
+            "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+            "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "callout",
+        "note",
+        "action",
+        "feature",
+        "shape_description",
+        "target_parts",
+        "new_part_id",
+        "region",
+        "hit_parts"
+      ],
+      "title": "CalloutIntent",
+      "type": "object"
+    },
     "CameraPose": {
       "additionalProperties": false,
       "description": "three.js camera in world (design-frame) coordinates.",
@@ -1762,19 +1803,22 @@
       "additionalProperties": false,
       "properties": {
         "prompt": {
-          "minLength": 1,
+          "default": "",
+          "description": "May be empty when a sketch is sent",
+          "maxLength": 8000,
           "type": "string"
         },
         "annotation": {
           "anyOf": [
             {
-              "$ref": "#/$defs/AnnotationPayload"
+              "$ref": "#/$defs/Annotation"
             },
             {
               "type": "null"
             }
           ],
-          "default": null
+          "default": null,
+          "description": "Sketch on the view: the run parses it first (intent.parsed)"
         },
         "references": {
           "description": "Features picked in pick mode, cited in the prompt",
@@ -1784,9 +1828,6 @@
           "type": "array"
         }
       },
-      "required": [
-        "prompt"
-      ],
       "title": "CreateRunRequest",
       "type": "object"
     },
@@ -2118,6 +2159,7 @@
           "type": "boolean"
         },
         "mock_intent": {
+          "description": "Sketches are parsed by keyword rules, not a vision model",
           "type": "boolean"
         },
         "runout_enabled": {
@@ -2139,6 +2181,17 @@
       ],
       "title": "Health",
       "type": "object"
+    },
+    "IntentAction": {
+      "enum": [
+        "add_part",
+        "edit_part",
+        "move",
+        "resize",
+        "remove_feature"
+      ],
+      "title": "IntentAction",
+      "type": "string"
     },
     "IntentParsed": {
       "additionalProperties": false,
@@ -2185,15 +2238,16 @@
       "additionalProperties": false,
       "properties": {
         "prompt": {
-          "minLength": 1,
+          "default": "",
+          "description": "Overall request; callouts have notes",
+          "maxLength": 8000,
           "type": "string"
         },
         "annotation": {
-          "$ref": "#/$defs/AnnotationPayload"
+          "$ref": "#/$defs/Annotation"
         }
       },
       "required": [
-        "prompt",
         "annotation"
       ],
       "title": "IntentRequest",
@@ -2222,14 +2276,14 @@
         "summary": {
           "type": "string"
         },
-        "annotations": {
+        "callouts": {
           "items": {
-            "$ref": "#/$defs/AnnotationIntent"
+            "$ref": "#/$defs/CalloutIntent"
           },
           "type": "array"
         },
         "open_questions": {
-          "description": "Non-empty means a clarification is needed",
+          "description": "Non-empty: the run stops and asks instead of guessing",
           "items": {
             "type": "string"
           },
@@ -2238,7 +2292,7 @@
       },
       "required": [
         "summary",
-        "annotations",
+        "callouts",
         "open_questions"
       ],
       "title": "IntentSpec",
@@ -2992,6 +3046,34 @@
       "title": "Severity",
       "type": "string"
     },
+    "SketchView": {
+      "additionalProperties": false,
+      "description": "One captured viewpoint: the frozen frame and the same frame with the strokes drawn.",
+      "properties": {
+        "view_id": {
+          "type": "string"
+        },
+        "camera": {
+          "$ref": "#/$defs/CameraPose"
+        },
+        "base_png": {
+          "description": "Frozen frame without strokes, data URL (png or jpeg)",
+          "type": "string"
+        },
+        "annotated_png": {
+          "description": "Same frame with strokes and callout numbers, data URL",
+          "type": "string"
+        }
+      },
+      "required": [
+        "view_id",
+        "camera",
+        "base_png",
+        "annotated_png"
+      ],
+      "title": "SketchView",
+      "type": "object"
+    },
     "SpecChanged": {
       "additionalProperties": false,
       "properties": {
@@ -3074,6 +3156,10 @@
     "Stroke": {
       "additionalProperties": false,
       "properties": {
+        "view_id": {
+          "description": "The captured view it was drawn on",
+          "type": "string"
+        },
         "kind": {
           "$ref": "#/$defs/StrokeKind"
         },
@@ -3088,6 +3174,7 @@
             "minItems": 2,
             "type": "array"
           },
+          "maxItems": 2000,
           "type": "array"
         },
         "hits": {
@@ -3095,10 +3182,12 @@
           "items": {
             "$ref": "#/$defs/StrokeHit"
           },
+          "maxItems": 2000,
           "type": "array"
         }
       },
       "required": [
+        "view_id",
         "kind",
         "pixels",
         "hits"
@@ -3342,8 +3431,8 @@
     "intent_spec": {
       "$ref": "#/$defs/IntentSpec"
     },
-    "annotation_payload": {
-      "$ref": "#/$defs/AnnotationPayload"
+    "annotation": {
+      "$ref": "#/$defs/Annotation"
     },
     "error_response": {
       "$ref": "#/$defs/ErrorResponse"
@@ -3373,11 +3462,11 @@
     "intent_request",
     "intent_response",
     "intent_spec",
-    "annotation_payload",
+    "annotation",
     "error_response"
   ],
   "title": "CadFactoryContract",
   "type": "object",
   "$comment": "Generated by backend/scripts/export_contract.py. Do not edit.",
-  "x-contract-version": "0.8.0"
+  "x-contract-version": "0.9.0"
 }

@@ -30,7 +30,7 @@ from .api import (
 )
 from .common import CONTRACT_VERSION, BBox
 from .events import Event, EventAdapter
-from .intent import AnnotationPayload, IntentSpec
+from .intent import Annotation, IntentSpec
 
 __all__ = [
     "CONTRACT_VERSION",
@@ -39,7 +39,7 @@ __all__ = [
     "AgentSessionInfo",
     "AgentSessionList",
     "AgentUndoRequest",
-    "AnnotationPayload",
+    "Annotation",
     "AssemblyState",
     "BBox",
     "BriefChatRequest",

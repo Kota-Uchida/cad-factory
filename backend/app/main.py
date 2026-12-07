@@ -53,7 +53,7 @@ from .models import (
 )
 from .models.events import AgentMessage
 from .runs import NO_PROVIDER, RunBusyError, RunManager, RunNotFoundError
-from .vision.mock_intent import mock_intent
+from .vision.intent import parse_intent, uses_mock
 
 DEFAULT_WORKSPACE = REPO_DIR / "workspace"
 
@@ -108,7 +108,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return Health(
             contract_version=CONTRACT_VERSION,
             agents_available=runs.runner is not None,
-            mock_intent=settings.mock_intent,
+            mock_intent=uses_mock(orch),
             llm_provider=settings.llm_provider,
             runout_enabled=settings.runout_enabled,
         )
@@ -148,10 +148,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, f"no active run {run_id}") from e
 
     @app.post("/api/intent", response_model=IntentResponse, responses=errors)
-    def intent(req: IntentRequest) -> IntentResponse:
-        if not settings.mock_intent:
-            raise HTTPException(501, "vision intent parsing is not implemented yet; set MOCK_INTENT=true")
-        spec = mock_intent(req.prompt, req.annotation)
+    async def intent(req: IntentRequest) -> IntentResponse:
+        """Parse a sketch without starting a run (a run parses its own sketch first)."""
+        if not uses_mock(orch) and runs.runner is None:
+            raise HTTPException(501, NO_PROVIDER)
+        spec = await parse_intent(orch, req.prompt, req.annotation)
         return IntentResponse(intent=spec, needs_clarification=bool(spec.open_questions))
 
     def _control(run_id: str, agent_id: str, action: str, fn) -> AgentControlResponse:

@@ -27,10 +27,12 @@ def module(orch: Orchestrator) -> ModuleType:
 
 
 async def structured(orch: Orchestrator, *, system: str, user: str, schema: dict, name: str,
-                     session: Any = None) -> tuple[dict, Any]:
-    """A JSON answer that matches ``schema``; returns (data, session handle to continue)."""
+                     session: Any = None, images: list[str] | None = None) -> tuple[dict, Any]:
+    """A JSON answer that matches ``schema``; returns (data, session handle to continue).
+    ``images``: data URLs (image/png or image/jpeg) shown to the model after the text; such
+    a call goes to the provider's vision model."""
     return await module(orch).structured(orch, system=system, user=user, schema_=schema,
-                                         name=name, session=session)
+                                         name=name, session=session, images=images or [])
 
 
 async def run_worker(orch: Orchestrator, st: WorkerState, prompt: str, resume: Any = None) -> None:

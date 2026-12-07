@@ -64,11 +64,19 @@ def _text(content) -> str:
     return "\n".join(b.text for b in content if b.type == "text").strip()
 
 
+def image_block(data_url: str) -> dict:
+    """A data URL (image/png or image/jpeg) as a Messages API image block."""
+    head, _, data = data_url.partition(",")
+    media_type = head.removeprefix("data:").removesuffix(";base64")
+    return {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": data}}
+
+
 async def structured(orch: Orchestrator, *, system: str, user: str, schema_: dict, name: str,
-                     session: Any = None) -> tuple[dict, Any]:
-    """One JSON-schema-constrained answer; ``session`` is the earlier message history."""
+                     session: Any = None, images: list[str] | None = None) -> tuple[dict, Any]:
+    """One JSON-schema-constrained answer; ``session`` is the earlier message history;
+    ``images`` are data URLs shown after the text."""
     messages = list(session or [])
-    _append_user(messages, [{"type": "text", "text": user}])
+    _append_user(messages, [{"type": "text", "text": user}] + [image_block(u) for u in images or []])
     async with client(orch).beta.messages.stream(
             max_tokens=16000, system=system, messages=messages,
             **_common(orch, orch.settings.claude_orchestrator_model)

@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     allow_remote: bool = False  # serve clients other than this machine (no auth: SECURITY.md)
     cadfactory_build_memory_mb: int = 4096  # per part build (agent-written code)
     cadfactory_build_file_mb: int = 512
-    mock_intent: bool = True
+    mock_intent: bool = False  # keyword rules instead of the vision model (always with mock)
     runout_enabled: bool = False
     max_parallel_agents: int = 4
 
