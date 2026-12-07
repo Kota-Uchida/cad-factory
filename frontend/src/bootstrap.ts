@@ -4,6 +4,7 @@ import { loadBrief, openBrief } from './actions/brief'
 import { loadCheckpoints } from './actions/checkpoints'
 import { loadHistory } from './actions/history'
 import { onKey, setPickMode } from './actions/pick'
+import { loadPlan } from './actions/plan'
 import { closeSketch, editSketch, onIntentParsed } from './actions/sketch'
 import { deliverWaiting, dropWaiting, startWaiting } from './actions/waiting'
 import { getJSON } from './api/client'
@@ -25,6 +26,12 @@ function afterEvent(e: Event) {
       break
     case 'intent.parsed':
       onIntentParsed(e)
+      break
+    case 'plan.updated':
+      useStore.getState().set({ plan: e.state })
+      break
+    case 'brief.updated':
+      void loadPlan() // a newer brief makes the plan stale
       break
     case 'agent.update':
       void deliverWaiting()
@@ -50,6 +57,7 @@ export function bootstrap(): () => void {
   void loadCheckpoints()
   void loadSessions()
   void loadHistory()
+  void loadPlan()
   void Promise.all([loadBrief(), getJSON<Health>('/api/health')]).then(([brief, health]) => {
     set({ health })
     if (!health.agents_available) {

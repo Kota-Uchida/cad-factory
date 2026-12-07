@@ -5,6 +5,7 @@ import { BriefWindow } from './overlays/BriefWindow'
 import { CodePanel } from './overlays/CodePanel'
 import { Legend, Toast } from './overlays/Flashes'
 import { GatePanel } from './overlays/GatePanel'
+import { PlanWindow } from './overlays/PlanWindow'
 import { SketchOverlay } from './overlays/SketchOverlay'
 import { TimeTravelBanner } from './overlays/TimeTravelBanner'
 import { TitleCard } from './overlays/TitleCard'
@@ -53,6 +54,7 @@ export function App() {
       </div>
       <Tooltip />
       <BriefWindow />
+      <PlanWindow />
     </div>
   )
 }

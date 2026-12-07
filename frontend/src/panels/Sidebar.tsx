@@ -4,6 +4,7 @@ import { useStore } from '../store/store'
 import { AgentCards } from './AgentCards'
 import { Attention } from './Attention'
 import { IntentCard } from './IntentCard'
+import { PlanCard } from './PlanCard'
 import { RequestBox } from './RequestBox'
 
 function PartsAndSessions() {
@@ -45,6 +46,7 @@ export function Sidebar() {
     <aside className="row-span-3 flex min-h-0 flex-col overflow-y-auto border-r border-line bg-panel">
       <RequestBox />
       <IntentCard />
+      <PlanCard />
       <Attention />
       <AgentCards />
       <PartsAndSessions />
