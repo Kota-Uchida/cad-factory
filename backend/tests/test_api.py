@@ -129,6 +129,13 @@ def test_a_run_needs_a_prompt_or_a_sketch(mock_client):
     assert mock_client.post("/api/runs", json={"prompt": "  "}).status_code == 422
 
 
+def test_a_sketch_waits_for_the_active_run(mock_client):
+    run_id = mock_client.post("/api/runs", json={"prompt": "a rover"}).json()["run_id"]
+    resp = mock_client.post("/api/runs", json={"annotation": _annotation([])})
+    assert resp.status_code == 409 and "sketch" in resp.json()["detail"]
+    assert mock_client.post(f"/api/runs/{run_id}/cancel").status_code == 204
+
+
 def test_root_serves_the_built_ui_or_explains_how_to_build_it(ws_dir, tmp_path, monkeypatch):
     import app.main as main_mod
 

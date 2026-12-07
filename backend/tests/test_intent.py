@@ -86,3 +86,18 @@ def test_mock_reads_each_callout():
     assert vents.action is IntentAction.edit_part and vents.target_parts == ["chassis_base"]
     assert move.action is IntentAction.move
     assert unclear.callout == 4 and spec.open_questions and "④" in spec.open_questions[0]
+
+
+def test_workers_get_their_callouts_as_text():
+    from types import SimpleNamespace
+
+    from app.agents.orchestrator import Orchestrator
+
+    a = _annotation(("Add a removable cover here", [("top", [_hit(0, 0, 50, "battery_holder")])]),
+                    ("vent slots", [("front", [_hit(0, -60, 20, "chassis_base")])]))
+    orch = SimpleNamespace(sketch=mock_intent("", a, EXISTING))
+    cover = Orchestrator.sketch_text(orch, "top_cover")
+    assert "①" in cover and "new part id: top_cover" in cover and "[0, 0, 50]" in cover
+    assert "②" not in cover and "data:image" not in cover
+    assert "②" in Orchestrator.sketch_text(orch, "chassis_base")
+    assert Orchestrator.sketch_text(orch, "pi_mount") == ""

@@ -13,23 +13,31 @@ from ...models.events import (
     CheckpointCreated,
     GateReport,
     GateScope,
+    IntentParsed,
     LogEvent,
     ProposalCreated,
     RunFinished,
     RunOutcome,
     RunStarted,
 )
+from ...models.intent import Annotation
 from .state import PALETTE, Task, WorkerState
 
 log = logging.getLogger(__name__)
 
 
 class RunMixin:
-    async def run(self, run_id: str, prompt: str, references: list | None = None) -> None:
+    async def run(self, run_id: str, prompt: str, references: list | None = None,
+                  annotation: Annotation | None = None) -> None:
         self.run_id = run_id
         self.references = list(references or [])
+        self.sketch = None
         self.accepting, self.requests = "open", []
         try:
+            if annotation is not None:
+                prompt = await self.read_sketch(prompt, annotation)
+                if prompt is None:
+                    return
             await self._run(prompt)
         except asyncio.CancelledError:
             self.requests.clear()
@@ -42,6 +50,29 @@ class RunMixin:
         finally:
             self.queued += self.requests
             self.accepting, self.requests = None, []
+
+    async def read_sketch(self, prompt: str, annotation: Annotation) -> str | None:
+        """Sketch → IntentSpec (DESIGN §8). Returns the request text for the review and the
+        planner, or None when the sketch is unclear: then the run stops and asks."""
+        from ...vision.geometry import mark
+        from ...vision.intent import parse_intent
+
+        self.log(f"Reading the sketch: {len(annotation.callouts)} callout(s) on "
+                 f"{len(annotation.views)} view(s)…")
+        spec = await parse_intent(self, prompt, annotation)
+        self.emit(IntentParsed, intent=spec)
+        if spec.open_questions:
+            self.emit(RunFinished, outcome=RunOutcome.cancelled,
+                      summary="Not modelled: the sketch needs clarification. "
+                              + " ".join(spec.open_questions))
+            return None
+        self.sketch = spec
+        lines = [prompt.strip() or spec.summary, "", "Sketch callouts:"]
+        lines += [f"- {mark(c.callout)} {c.action.value}: {c.note.strip()} ({c.shape_description})"
+                  + (f" → new part {c.new_part_id}" if c.new_part_id else "")
+                  + (f" on {', '.join(c.target_parts)}" if c.target_parts else "")
+                  for c in spec.callouts]
+        return "\n".join(lines)
 
     async def _run(self, prompt: str) -> None:
         if not self.last_good:

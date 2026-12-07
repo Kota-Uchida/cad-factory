@@ -132,10 +132,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(409, "No product brief yet: describe the product first "
                                      "(POST /api/brief/chat, then /api/brief/confirm).")
         try:
-            run_id = runs.start(req.prompt, req.references)
+            run_id = runs.start(req.prompt, req.references, req.annotation)
         except RunBusyError as e:
-            # an active run takes further requests itself and answers with its own run id
+            # an active run takes further requests itself and answers with its own run id;
+            # a sketch is drawn on the assembly as it was, so it waits for the run to end
             run_id = runs.active_run_id
+            if req.annotation is not None:
+                raise HTTPException(409, f"{e}: send the sketch when it has finished") from e
             if not orch.submit(run_id, req.prompt, req.references):
                 raise HTTPException(409, str(e)) from e
         return CreateRunResponse(run_id=run_id)

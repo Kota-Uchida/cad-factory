@@ -29,10 +29,11 @@ class RunManager:
         self.active_run_id: str | None = None
         self._task: asyncio.Task[None] | None = None
 
-    def start(self, prompt: str, references: list | None = None) -> str:
+    def start(self, prompt: str, references: list | None = None, annotation=None) -> str:
         if self.runner is None:
             raise RuntimeError(NO_PROVIDER)
-        return self.start_task(lambda run_id: self.runner(run_id, prompt, references or []))
+        return self.start_task(
+            lambda run_id: self.runner(run_id, prompt, references or [], annotation))
 
     def start_task(self, make_coro: Callable[[str], Awaitable[None]]) -> str:
         """Start any run coroutine (e.g. a follow-up) under the one-run-at-a-time rule."""

@@ -55,7 +55,7 @@ class DesignReviewMixin:
             return request
         else:
             self.log("Design review: checking the request against the product brief…")
-            res = await review(self, request, self.references_text())
+            res = await review(self, request, self.context_text())
         severity = {p["id"]: p.get("severity", "guideline")
                     for p in (self.brief() or {}).get("principles") or []}
         critical = [c for c in res["conflicts"] if severity.get(c["principle_id"]) == "critical"]
