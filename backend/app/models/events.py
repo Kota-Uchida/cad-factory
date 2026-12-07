@@ -13,6 +13,7 @@ from pydantic import Field, TypeAdapter
 
 from .common import AgentId, AssetUrl, BBox, HexColor, Model, PartId, Vec3
 from .intent import IntentSpec
+from .plan import PlanState
 
 # ---------------------------------------------------------------------------- enums
 
@@ -373,6 +374,14 @@ class ProposalCreated(EventBase):
     source: Literal["geometry", "planner"]
 
 
+class PlanUpdated(EventBase):
+    """The development plan changed: confirmed, revised, or a stage started or finished."""
+
+    type: Literal["plan.updated"] = "plan.updated"
+    state: PlanState
+    changes: list[str] = Field(default_factory=list)
+
+
 class LogEvent(EventBase):
     type: Literal["log"] = "log"
     agent_id: AgentId | None = None
@@ -401,6 +410,7 @@ Event = Annotated[
     | ReviewNoted
     | ReviewResolved
     | BriefUpdated
+    | PlanUpdated
     | LogEvent,
     Field(discriminator="type"),
 ]

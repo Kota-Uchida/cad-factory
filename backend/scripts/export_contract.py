@@ -44,6 +44,10 @@ from app.models import (
     IntentResponse,
     IntentSpec,
     PickRequest,
+    PlanChatRequest,
+    PlanChatResponse,
+    PlanConfirmRequest,
+    PlanState,
     ResetRequest,
     ReviewDecisionRequest,
     RunHistory,
@@ -83,6 +87,10 @@ class CadFactoryContract(BaseModel):
     intent_response: IntentResponse
     intent_spec: IntentSpec
     annotation: Annotation
+    plan_state: PlanState
+    plan_chat_request: PlanChatRequest
+    plan_chat_response: PlanChatResponse
+    plan_confirm_request: PlanConfirmRequest
     error_response: ErrorResponse
 
 

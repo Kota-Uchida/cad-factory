@@ -28,11 +28,14 @@ log = logging.getLogger(__name__)
 
 class RunMixin:
     async def run(self, run_id: str, prompt: str, references: list | None = None,
-                  annotation: Annotation | None = None) -> None:
+                  annotation: Annotation | None = None, stage: str | None = None) -> None:
         self.run_id = run_id
         self.references = list(references or [])
         self.sketch = None
+        self.stage_id, self.stage_closed, self.last_finish = stage, False, None
         self.accepting, self.requests = "open", []
+        if stage:
+            self.emit_plan()  # the stage shows as running
         try:
             if annotation is not None:
                 prompt = await self.read_sketch(prompt, annotation)
@@ -50,6 +53,10 @@ class RunMixin:
         finally:
             self.queued += self.requests
             self.accepting, self.requests = None, []
+            try:
+                await self.after_stage()
+            except Exception:
+                log.exception("recording the plan progress failed")
 
     async def read_sketch(self, prompt: str, annotation: Annotation) -> str | None:
         """Sketch → IntentSpec (DESIGN §8). Returns the request text for the review and the
@@ -355,6 +362,7 @@ class RunMixin:
         done = [s.task for s in states if s.passed]
         for t in done:
             self.store.write(t.part, {"status": "done"})
+        self.close_stage(done, [s.task for s in states if not s.passed], prompt)
         msg = f"{prompt}\n\n" + "\n".join(f"{t.agent_id}: {t.action} {t.part} — {t.title}"
                                           for t in done)
         if done and self.repo.commit(msg, author="agents"):

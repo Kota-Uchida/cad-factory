@@ -195,6 +195,57 @@ STEPS = [  # checked in order: most specific first
 ]
 
 
+# The scripted development plan. Each stage's request text matches one step above:
+# S1 "rover" (three parts), S2 "removable" (cover), S3 "vent" (Pi 5 mount edit).
+DEV_PLAN = {
+    "summary": "Three stages: the rover's core parts, then a removable battery cover, then "
+               "cooling for the Raspberry Pi 5.",
+    "stages": [
+        {"id": "S1", "title": "Rover core: battery, Pi 5 and camera",
+         "goal": "The rover carries a battery that lifts out from the top, a Raspberry Pi 5 "
+                 "and a front camera.",
+         "parts": [
+             {"part": "battery_holder", "action": "add",
+              "what": "Open-top tray on the rear deck for a 105 × 55 × 30 mm pack."},
+             {"part": "pi5_mount", "action": "add",
+              "what": "Base plate on the deck grid with standoffs on the Pi 5 pattern."},
+             {"part": "camera_bracket", "action": "add",
+              "what": "Bracket on the front grid with an upright for the camera module."}],
+         "depends_on": [], "principles": ["P1", "P3"],
+         "acceptance": ["The battery lifts out from the top without tools.",
+                        "No clashes; every screw is reachable from above."]},
+        {"id": "S2", "title": "Removable battery cover",
+         "goal": "The battery is covered on the move and still swaps from the top.",
+         "parts": [{"part": "top_cover", "action": "add",
+                    "what": "Removable lid on the battery holder with a finger slot and two "
+                            "snap tabs."}],
+         "depends_on": ["S1"], "principles": ["P1", "P2"],
+         "acceptance": ["The cover lifts off by hand.",
+                        "The battery holder's screws stay reachable."]},
+        {"id": "S3", "title": "Cooling for the Raspberry Pi 5",
+         "goal": "The Pi 5 gets airflow without water dripping onto the board.",
+         "parts": [{"part": "pi5_mount", "action": "edit",
+                    "what": "Cut vent slots in the plate beside the board, not above it."}],
+         "depends_on": ["S1"], "principles": ["P2"],
+         "acceptance": ["Slots beside the board, none above it.",
+                        "Standoffs and screws unchanged."]},
+    ],
+}
+
+
+async def plan_chat(orch: Orchestrator, message: str) -> dict:
+    """Scripted plan agent: the same three-stage plan whatever is asked."""
+    await asyncio.sleep(_pace(orch, 1.0))
+    if not orch.brief():  # the demo captures the goal itself, as on the first request
+        await asyncio.to_thread(orch.write_brief, BRIEF, [f"Goal noted: {GOAL['title']} (critical)"])
+    if orch.dev_plan():
+        return {"reply": "Demo mode: the scripted plan cannot be changed.", "questions": [],
+                "draft": None, "ready": False, "changes": []}
+    return {"reply": "Here is a plan in three stages from your brief: the core parts first, "
+                     "then the battery cover and the Pi's cooling.",
+            "questions": [], "draft": DEV_PLAN, "ready": True, "changes": []}
+
+
 def _step(prompt: str) -> dict | None:
     p = prompt.lower()
     for step in STEPS:

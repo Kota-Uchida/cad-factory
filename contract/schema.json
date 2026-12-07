@@ -1844,6 +1844,33 @@
       "title": "CreateRunResponse",
       "type": "object"
     },
+    "DevPlan": {
+      "additionalProperties": false,
+      "properties": {
+        "summary": {
+          "type": "string"
+        },
+        "stages": {
+          "items": {
+            "$ref": "#/$defs/PlanStage"
+          },
+          "type": "array"
+        },
+        "off_plan": {
+          "items": {
+            "$ref": "#/$defs/OffPlanRun"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "summary",
+        "stages",
+        "off_plan"
+      ],
+      "title": "DevPlan",
+      "type": "object"
+    },
     "ErrorResponse": {
       "additionalProperties": false,
       "properties": {
@@ -2394,6 +2421,24 @@
       "title": "MergedVersion",
       "type": "object"
     },
+    "OffPlanRun": {
+      "additionalProperties": false,
+      "description": "A change made outside the plan (a request or sketch); the plan agent takes it into\naccount when the plan is next revised.",
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "request": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "request"
+      ],
+      "title": "OffPlanRun",
+      "type": "object"
+    },
     "PartInfo": {
       "additionalProperties": false,
       "properties": {
@@ -2490,6 +2535,90 @@
       "title": "PickRequest",
       "type": "object"
     },
+    "PlanChatRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "maxLength": 8000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "restart": {
+          "default": false,
+          "description": "Start a new conversation with the plan agent",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "PlanChatRequest",
+      "type": "object"
+    },
+    "PlanChatResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "reply": {
+          "type": "string"
+        },
+        "questions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "draft": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DevPlan"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "ready": {
+          "description": "The draft is complete enough to confirm",
+          "type": "boolean"
+        },
+        "changes": {
+          "description": "When revising: what the draft changes",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "reply",
+        "questions",
+        "draft",
+        "ready",
+        "changes"
+      ],
+      "title": "PlanChatResponse",
+      "type": "object"
+    },
+    "PlanConfirmRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "plan": {
+          "$ref": "#/$defs/DevPlan"
+        },
+        "changes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "plan"
+      ],
+      "title": "PlanConfirmRequest",
+      "type": "object"
+    },
     "PlanItem": {
       "additionalProperties": false,
       "properties": {
@@ -2516,6 +2645,225 @@
       ],
       "title": "PlanItemState",
       "type": "string"
+    },
+    "PlanPart": {
+      "additionalProperties": false,
+      "properties": {
+        "part": {
+          "description": "Part id (snake_case); existing parts are edited",
+          "type": "string"
+        },
+        "action": {
+          "enum": [
+            "add",
+            "edit"
+          ],
+          "type": "string"
+        },
+        "what": {
+          "description": "What this stage does to the part",
+          "type": "string"
+        }
+      },
+      "required": [
+        "part",
+        "action",
+        "what"
+      ],
+      "title": "PlanPart",
+      "type": "object"
+    },
+    "PlanStage": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "S1, S2, ...",
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "goal": {
+          "description": "What the product can do after this stage",
+          "type": "string"
+        },
+        "parts": {
+          "items": {
+            "$ref": "#/$defs/PlanPart"
+          },
+          "type": "array"
+        },
+        "depends_on": {
+          "description": "Stage ids that must be done first",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "principles": {
+          "description": "Brief principle ids this stage serves (P1, ...)",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "acceptance": {
+          "description": "How to tell the stage is done",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/$defs/StageStatus",
+          "default": "todo"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The run that last worked on this stage"
+        },
+        "result": {
+          "default": "",
+          "description": "Outcome of that run",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "goal",
+        "parts",
+        "depends_on",
+        "principles",
+        "acceptance",
+        "status",
+        "run_id",
+        "result"
+      ],
+      "title": "PlanStage",
+      "type": "object"
+    },
+    "PlanState": {
+      "additionalProperties": false,
+      "properties": {
+        "exists": {
+          "type": "boolean"
+        },
+        "rev": {
+          "type": "integer"
+        },
+        "brief_rev": {
+          "description": "Brief revision the plan was made for",
+          "type": "integer"
+        },
+        "stale": {
+          "description": "The brief changed since: the plan should be revised",
+          "type": "boolean"
+        },
+        "running_stage": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Stage the active run works on"
+        },
+        "next_stage": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "First stage that can run now"
+        },
+        "plan": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DevPlan"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "exists",
+        "rev",
+        "brief_rev",
+        "stale",
+        "running_stage",
+        "next_stage",
+        "plan"
+      ],
+      "title": "PlanState",
+      "type": "object"
+    },
+    "PlanUpdated": {
+      "additionalProperties": false,
+      "description": "The development plan changed: confirmed, revised, or a stage started or finished.",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "plan.updated",
+          "default": "plan.updated",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/PlanState"
+        },
+        "changes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "state",
+        "changes"
+      ],
+      "title": "PlanUpdated",
+      "type": "object"
     },
     "ProposalCreated": {
       "additionalProperties": false,
@@ -3153,6 +3501,15 @@
       "title": "SpecFieldChange",
       "type": "object"
     },
+    "StageStatus": {
+      "enum": [
+        "todo",
+        "done",
+        "failed"
+      ],
+      "title": "StageStatus",
+      "type": "string"
+    },
     "Stroke": {
       "additionalProperties": false,
       "properties": {
@@ -3283,6 +3640,7 @@
           "gate.report": "#/$defs/GateReport",
           "intent.parsed": "#/$defs/IntentParsed",
           "log": "#/$defs/LogEvent",
+          "plan.updated": "#/$defs/PlanUpdated",
           "proposal.created": "#/$defs/ProposalCreated",
           "review.noted": "#/$defs/ReviewNoted",
           "review.required": "#/$defs/ReviewRequired",
@@ -3353,6 +3711,9 @@
         },
         {
           "$ref": "#/$defs/BriefUpdated"
+        },
+        {
+          "$ref": "#/$defs/PlanUpdated"
         },
         {
           "$ref": "#/$defs/LogEvent"
@@ -3434,6 +3795,18 @@
     "annotation": {
       "$ref": "#/$defs/Annotation"
     },
+    "plan_state": {
+      "$ref": "#/$defs/PlanState"
+    },
+    "plan_chat_request": {
+      "$ref": "#/$defs/PlanChatRequest"
+    },
+    "plan_chat_response": {
+      "$ref": "#/$defs/PlanChatResponse"
+    },
+    "plan_confirm_request": {
+      "$ref": "#/$defs/PlanConfirmRequest"
+    },
     "error_response": {
       "$ref": "#/$defs/ErrorResponse"
     }
@@ -3463,10 +3836,14 @@
     "intent_response",
     "intent_spec",
     "annotation",
+    "plan_state",
+    "plan_chat_request",
+    "plan_chat_response",
+    "plan_confirm_request",
     "error_response"
   ],
   "title": "CadFactoryContract",
   "type": "object",
   "$comment": "Generated by backend/scripts/export_contract.py. Do not edit.",
-  "x-contract-version": "0.9.0"
+  "x-contract-version": "0.10.0"
 }

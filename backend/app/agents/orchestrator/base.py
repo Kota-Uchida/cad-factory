@@ -17,6 +17,7 @@ from ...models.events import (
     AssemblyUpdated,
     LogEvent,
     PartInfo,
+    RunFinished,
 )
 from ...models.intent import IntentSpec
 from ...spec.store import SpecStore
@@ -42,6 +43,13 @@ class OrchestratorBase:
         self.follow_ups: list[dict] = []
         self.references: list = []
         self.sketch: IntentSpec | None = None  # parsed sketch of the current run
+        # development plan: the stage the current run works on, and the plan agent's chat
+        self.stage_id: str | None = None
+        self.stage_closed = False
+        self.last_finish: RunFinished | None = None
+        self.plan_session: Any = None
+        self.plan_lock = asyncio.Lock()
+        self.background: set[asyncio.Task] = set()
         self.workers: dict[str, WorkerState] = {}
         # finished agents' conversations: agent_id -> {"task": Task, "conversation": handle}
         self.sessions: dict[str, dict] = {}
@@ -66,7 +74,10 @@ class OrchestratorBase:
 
     def emit(self, cls, **fields):
         fields.setdefault("run_id", self.run_id)
-        return self.bus.publish(cls(seq=0, ts=_now(), **fields))
+        event = cls(seq=0, ts=_now(), **fields)
+        if isinstance(event, RunFinished):
+            self.last_finish = event
+        return self.bus.publish(event)
 
     def log(self, message: str, agent_id: str | None = None, level: str = "info") -> None:
         self.emit(LogEvent, agent_id=agent_id, level=level, message=message[:2000])

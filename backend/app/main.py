@@ -46,6 +46,10 @@ from .models import (
     IntentRequest,
     IntentResponse,
     PickRequest,
+    PlanChatRequest,
+    PlanChatResponse,
+    PlanConfirmRequest,
+    PlanState,
     ResetRequest,
     ReviewDecisionRequest,
     RunHistory,
@@ -70,7 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     _refuse_mounted_windows_path(REPO_DIR)
 
     bus = EventBus()
-    from .agents.orchestrator import Orchestrator
+    from .agents.orchestrator import Orchestrator, StageError
     from .vcs.design_repo import DesignRepo
 
     WORKSPACE_BUILD.mkdir(parents=True, exist_ok=True)
@@ -251,6 +255,50 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         rev = await asyncio.to_thread(orch.write_brief, req.brief.model_dump(), req.changes)
         orch.brief_session = None
         return BriefState(exists=True, rev=rev, brief=req.brief)
+
+    def _need_brief() -> None:
+        if orch.brief() is None and settings.llm_provider != "mock":
+            raise HTTPException(409, "No product brief yet: describe the product first "
+                                     "(📋 Brief), then plan the development.")
+
+    @app.get("/api/plan", response_model=PlanState)
+    def get_plan() -> PlanState:
+        return orch.plan_state()
+
+    @app.post("/api/plan/chat", response_model=PlanChatResponse, responses=errors)
+    async def plan_chat(req: PlanChatRequest) -> PlanChatResponse:
+        """Talk to the plan agent: it drafts or revises the development plan from the brief."""
+        if runs.runner is None:
+            raise HTTPException(501, NO_PROVIDER)
+        _need_brief()
+        from .agents.dev_plan import chat
+
+        return PlanChatResponse(**await chat(orch, req.message, req.restart))
+
+    @app.post("/api/plan/confirm", response_model=PlanState, responses=errors)
+    async def plan_confirm(req: PlanConfirmRequest) -> PlanState:
+        _need_brief()
+        orch.repo.ensure(REPO_DIR / "workspace_template")
+        async with orch.plan_lock:
+            await asyncio.to_thread(orch.write_plan, req.plan.model_dump(), req.changes)
+        orch.plan_session = None
+        return orch.plan_state()
+
+    @app.post("/api/plan/stages/{stage_id}/run", response_model=CreateRunResponse,
+              status_code=202, responses=errors)
+    async def run_stage(stage_id: str) -> CreateRunResponse:
+        """Run one stage of the plan as a normal run (review, planner, agents, gate)."""
+        if runs.runner is None:
+            raise HTTPException(501, NO_PROVIDER)
+        _need_brief()
+        try:
+            prompt = orch.stage_prompt(stage_id)
+            run_id = runs.start_task(lambda rid: orch.run(rid, prompt, [], None, stage=stage_id))
+        except StageError as e:
+            raise HTTPException(409, str(e)) from e
+        except RunBusyError as e:
+            raise HTTPException(409, f"{e}: run the stage when it has finished") from e
+        return CreateRunResponse(run_id=run_id)
 
     @app.post("/api/runs/{run_id}/review", response_model=AgentControlResponse, responses=errors)
     async def review_decision(run_id: str, req: ReviewDecisionRequest) -> AgentControlResponse:
