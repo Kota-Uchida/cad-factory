@@ -53,6 +53,8 @@ class GateResult:
     duration_ms: float
     scope: GateScope = GateScope.integration
     neighbours: list[tuple[str, str, float]] = field(default_factory=list)
+    # not conflicts: screws covered by parts fitted later (service order), ignored mounts_on
+    notes: list[str] = field(default_factory=list)
 
     @property
     def errors(self) -> list[Conflict]:
@@ -222,17 +224,56 @@ def _keepouts(geoms: dict[str, PartGeometry], spec: dict) -> list[Conflict]:
 SELF_BLOCK_MIN_MM3 = 0.5  # a part's own material below this is a meshing sliver, not a wall
 
 
-def _tool_access(geoms: dict[str, PartGeometry], removable: frozenset[str] = frozenset()
+def fitted_after(geoms: dict[str, PartGeometry], mounts_on: dict[str, list[str]],
+                 notes: list[str] | None = None) -> dict[str, set[str]]:
+    """Assembly order from ``mounts_on`` (build() result): part -> every part fitted after it
+    because it is fastened onto it, directly or through another part. A declaration counts
+    only if the two parts touch (gap <= CONTACT_MAX_TOL_MM), so it cannot hide a real
+    blockage elsewhere."""
+    direct: dict[str, set[str]] = {}
+    for part, bases in sorted(mounts_on.items()):
+        for base in bases:
+            ok = part in geoms and base in geoms and \
+                _distance(geoms, part, base) <= CONTACT_MAX_TOL_MM
+            if ok:
+                direct.setdefault(base, set()).add(part)
+            elif notes is not None:
+                notes.append(f"{part}: mounts_on {base} ignored ("
+                             + ("no such part" if base not in geoms else "they do not touch")
+                             + ")")
+    after: dict[str, set[str]] = {}
+    for base, parts in direct.items():
+        seen, todo = set(), list(parts)
+        while todo:
+            p = todo.pop()
+            if p not in seen and p != base:
+                seen.add(p)
+                todo += direct.get(p, [])
+        after[base] = seen
+    return after
+
+
+def _tool_access(geoms: dict[str, PartGeometry], removable: frozenset[str] = frozenset(),
+                 after: dict[str, set[str]] | None = None, notes: list[str] | None = None,
                  ) -> list[Conflict]:
     """Removable parts (covers, lids: ``"removable": True`` in build()) are lifted off for
-    assembly and service, so they never block another part's screws. A part's own walls
-    block its own screws too (error); its own bought components do not, because they go in
-    after the part is screwed down."""
+    assembly and service, so they never block another part's screws. Parts fitted after the
+    owner (``fitted_after``) may cover its screws: they are driven first (a note, not a
+    conflict). A part's own walls block its own screws too (error); its own bought
+    components do not, because they go in after the part is screwed down."""
     out = []
+    after = after or {}
     for owner, g in sorted(geoms.items()):
         for i, clearance in enumerate(g.tool_clearances):
             for blocker, h in sorted(geoms.items()):
                 if blocker in removable and blocker != owner:
+                    continue
+                if blocker in after.get(owner, ()):
+                    common, _ = _intersection(
+                        h.solid, clearance, ("tool", owner, g.key, i, blocker, h.key))
+                    if common is not None and notes is not None:
+                        notes.append(f"{blocker} covers {owner} screw #{i}: allowed, it is "
+                                     f"fitted after {owner} (remove it to service that screw)")
                     continue
                 common, vol = _intersection(
                     h.solid, clearance, ("tool", owner, g.key, i, blocker, h.key))
@@ -328,21 +369,25 @@ def contact_pairs(geoms: dict[str, PartGeometry], tol_mm: float = CONTACT_TOL_MM
     if tol_mm > CONTACT_MAX_TOL_MM:
         raise ValueError(f"tol_mm must be <= {CONTACT_MAX_TOL_MM}")
     names = sorted(p for p in geoms if only is None or p in only)
-    out = set()
-    for a, b in itertools.combinations(names, 2):
-        ga, gb = geoms[a], geoms[b]
-        key = (ga.key or a, gb.key or b)
-        if key not in _CONTACT_CACHE:
-            dist = math.inf
-            if _bboxes_overlap(ga.solid, gb.solid, margin=CONTACT_MAX_TOL_MM):
-                try:
-                    dist = ga.solid.distance_to(gb.solid)
-                except Exception:  # noqa: BLE001 — a failed distance query = unknown
-                    dist = math.inf
-            _CONTACT_CACHE[key] = dist
-        if _CONTACT_CACHE[key] <= tol_mm:
-            out.add((a, b))
-    return out
+    return {(a, b) for a, b in itertools.combinations(names, 2)
+            if _distance(geoms, a, b) <= tol_mm}
+
+
+def _distance(geoms: dict[str, PartGeometry], a: str, b: str) -> float:
+    """Gap between two parts' solids; inf if further apart than CONTACT_MAX_TOL_MM. Cached
+    per pair of build keys."""
+    a, b = sorted((a, b))
+    ga, gb = geoms[a], geoms[b]
+    key = (ga.key or a, gb.key or b)
+    if key not in _CONTACT_CACHE:
+        dist = math.inf
+        if _bboxes_overlap(ga.solid, gb.solid, margin=CONTACT_MAX_TOL_MM):
+            try:
+                dist = ga.solid.distance_to(gb.solid)
+            except Exception:  # noqa: BLE001 — a failed distance query = unknown
+                dist = math.inf
+        _CONTACT_CACHE[key] = dist
+    return _CONTACT_CACHE[key]
 
 
 def neighbour_pairs(geoms: dict[str, PartGeometry], margin_mm: float) -> list[
@@ -383,7 +428,10 @@ def verify(
     conflicts += _clashes(pairs, geoms, spec, priority or [], out_dir, asset_url)
     conflicts += _keepouts(geoms, spec)
     removable = frozenset(p for p, b in builds.items() if b.ok and b.meta.get("removable"))
-    conflicts += _tool_access(geoms, removable)
+    notes: list[str] = []
+    after = fitted_after(geoms, {p: b.meta.get("mounts_on") or [] for p, b in builds.items()
+                                 if b.ok}, notes)
+    conflicts += _tool_access(geoms, removable, after, notes)
     conflicts += _contracts(geoms, spec)
     neighbours = neighbour_pairs(geoms, neighbour_margin_mm) if neighbour_margin_mm else []
 
@@ -391,5 +439,5 @@ def verify(
         passed=not any(c.severity is Severity.error for c in conflicts),
         parts=sorted(builds), conflicts=conflicts, engine=engine,
         duration_ms=round((time.perf_counter() - t0) * 1000, 1), scope=scope,
-        neighbours=neighbours,
+        neighbours=neighbours, notes=notes,
     )

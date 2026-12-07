@@ -135,6 +135,13 @@ class WorkerMixin:
                              f"bbox={c.bbox.min if c.bbox else None}.."
                              f"{c.bbox.max if c.bbox else None}; "
                              f"suggested yielder={c.suggested_yielder}")
+                if c.type.value == "tool_access_blocked" and c.part_a == t.part != c.part_b:
+                    lines.append(
+                        f"  If {t.part} is fastened onto {c.part_b} (fitted after it, so its "
+                        f"screws are driven first), return \"mounts_on\": [\"{c.part_b}\"] from "
+                        "build(): the gate then allows covering them (the parts must touch). "
+                        "Never cut holes into bought components to clear a driver.")
+            lines += [f"- note: {n}" for n in result.notes if t.part in n]
             return "\n".join(lines)
 
         self.last_good[t.part] = b
@@ -143,6 +150,8 @@ class WorkerMixin:
         st.gate_warnings = [f"{c.type.value}: {c.message}" for c in warnings]
         self.agent_update(st)
         text = f"PASSED: {t.part} builds and the gate passes ({meta})."
+        if notes := [n for n in result.notes if t.part in n]:
+            text += "\nGate notes: " + "; ".join(notes)
         if warnings:
             text += ("\nGATE WARNINGS for your part: they do not block the merge, but each is a "
                      "real problem. Fix them unless your task explains them (then say why in "
@@ -197,7 +206,7 @@ class WorkerMixin:
         self.emit(AgentSignoffRequired, agent_id=t.agent_id, part=t.part,
                   version_id=st.head_vid, reviewed_version_id=st.reviewed_vid,
                   image_url=r.image_url, summary=r.summary, findings=st.review_majors,
-                  round=r.round)
+                  round=r.round, agent_note=st.last_text[-3000:])
         self.log(f"{t.part}: the visual review still has {n} major issue(s) — accept the part "
                  "or send it back", t.agent_id, "warning")
         try:

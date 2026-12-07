@@ -38,6 +38,14 @@ layout; recommend removing a feature when that is the fix. The constraints the a
 (gate failures) are listed: a feature forced by one is legitimate if it is the simplest
 answer to it.
 
+How the gate treats screws, so your suggestions are possible: a screwdriver needs a slim bit
+for 15 mm above the head, then the full driver diameter, and nothing may block it. A part may
+cover the screws of a part it is fastened onto (declared with "mounts_on" in its build()
+result): those screws are driven first. So "drive those screws first, then fit this part"
+is a fix the agent can make: suggest the "mounts_on" declaration, and removing any access
+holes or cut-outs made only for those screws. A bought component must be modelled as
+bought: holes, notches or cuts in one are always a major issue.
+
 Then judge, against the part's task and the product brief:
 - Does it make sense for its purpose? Is everything the task asks for there, facing the right
   way, where it is needed (e.g. a camera looks forward, a battery can be lifted out)?

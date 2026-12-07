@@ -146,6 +146,7 @@ async def run_anthropic_worker(orch: Orchestrator, st: WorkerState, task_prompt:
         messages.append({"role": "assistant", "content": r.content})
         if text := _text(r.content):
             orch.log(text, t.agent_id)
+            st.last_text = text  # shown with a sign-off request
         if r.stop_reason == "refusal":
             orch.log("Claude declined to continue this task", t.agent_id, "warning")
             break

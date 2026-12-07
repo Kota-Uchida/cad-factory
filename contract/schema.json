@@ -733,7 +733,7 @@
         },
         "note": {
           "default": "",
-          "description": "What to do (send_back), or why it is fine (accept)",
+          "description": "What to do (send_back, required), or why it is fine (accept)",
           "type": "string"
         }
       },
@@ -819,6 +819,11 @@
         },
         "round": {
           "type": "integer"
+        },
+        "agent_note": {
+          "default": "",
+          "description": "The agent's latest message: what it did and why it left the findings open",
+          "type": "string"
         }
       },
       "required": [
@@ -833,7 +838,8 @@
         "image_url",
         "summary",
         "findings",
-        "round"
+        "round",
+        "agent_note"
       ],
       "title": "AgentSignoffRequired",
       "type": "object"

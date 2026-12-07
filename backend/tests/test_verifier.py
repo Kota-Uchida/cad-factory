@@ -315,3 +315,41 @@ def test_a_part_must_not_block_its_own_screws(workspace, tmp_path, name, sink, e
         assert c.severity == Severity.error and c.part_a == c.part_b == name
         assert "its own screw" in c.message
     assert result.passed == (blocked == 0)
+
+
+# A tray resting on LIDAR_PLATE (top at z = 45) over both plate screws.
+TRAY = """
+    from build123d import Box, Pos
+    def build(spec):
+        out = {{"solid": Pos(60, 0, 45 + {gap} + 5) * Box(50, 70, 10)}}
+        if {mounts!r}:
+            out["mounts_on"] = {mounts!r}
+        return out
+"""
+
+
+@pytest.mark.parametrize(("gap", "mounts", "hood", "blocked", "note"), [
+    (0.0, [], False, 2, None),  # no declaration: it must leave the plate's screws reachable
+    (0.0, ["lidar_plate"], False, 0, "tray covers lidar_plate screw #0: allowed"),
+    (3.0, ["lidar_plate"], False, 2, "tray: mounts_on lidar_plate ignored (they do not touch)"),
+    # a hood on the tray is fitted after the plate too (transitively)
+    (0.0, ["lidar_plate"], True, 0, "hood covers lidar_plate screw #0: allowed"),
+])
+def test_parts_fitted_later_may_cover_the_screws_they_mount_on(
+        workspace, tmp_path, gap, mounts, hood, blocked, note):
+    add_part(workspace, "lidar_plate", LIDAR_PLATE, LIDAR_NOTE)
+    SpecStore(workspace / "spec").write("if_top_deck_front", {"dependents": ["lidar_plate"]})
+    add_part(workspace, "tray", TRAY.format(gap=gap, mounts=mounts))
+    if hood:
+        add_part(workspace, "hood", """
+            from build123d import Box, Pos
+            def build(spec):
+                return {"solid": Pos(60, 0, 55 + 10) * Box(50, 70, 20), "mounts_on": ["tray"]}
+        """)
+    result, builds = _verify(workspace, tmp_path)
+    assert all(b.ok for b in builds.values()), [b.error for b in builds.values()]
+    tool = [c for c in result.conflicts if c.type == ConflictType.tool_access_blocked]
+    assert len(tool) == blocked, [c.message for c in result.conflicts]
+    assert result.passed == (blocked == 0)
+    if note:
+        assert any(n.startswith(note) for n in result.notes), result.notes

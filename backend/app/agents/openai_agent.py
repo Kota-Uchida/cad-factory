@@ -111,6 +111,7 @@ async def run_openai_worker(orch: Orchestrator, st: WorkerState, task_prompt: st
         text = (r.output_text or "").strip()
         if text:
             orch.log(text, t.agent_id)
+            st.last_text = text  # shown with a sign-off request
         if not calls:
             await orch.review_messages(st)
             msgs = orch.take_inbox(st)

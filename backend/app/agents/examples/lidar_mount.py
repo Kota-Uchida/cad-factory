@@ -69,5 +69,6 @@ def build(spec: dict) -> dict:
         components = []
 
     ghost = box_minmax((CENTER_X - 30, -35, z0), (CENTER_X + 30, 35, z0 + 72))
+    # screwed onto the chassis deck: fitted after it, so it may cover the deck's own screws
     return {"solid": part, "ghost": ghost, "tool_clearances": clearances,
-            "components": components}
+            "components": components, "mounts_on": ["chassis_base"]}

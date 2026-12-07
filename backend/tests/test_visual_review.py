@@ -163,6 +163,7 @@ async def test_open_major_findings_wait_for_the_human(orch, monkeypatch):
     orch.workers["cam"] = st
     st.passed, st.head_vid = True, "cam@x:v1"
     st.gate_warnings = ["keepout_violation: soft keep-out"]
+    st.last_text = "The plate screws sit under the board; I cannot move them."
     assert "faces backwards" in await orch.before_finish(st)  # review 1
     assert calls == [["keepout_violation: soft keep-out"]]
 
@@ -172,6 +173,7 @@ async def test_open_major_findings_wait_for_the_human(orch, monkeypatch):
     assert st.status == AgentStatus.waiting_human
     (req,) = _events(queue, "agent.signoff_required")
     assert req.findings[0].issue == "The camera faces backwards." and req.round == 1
+    assert req.agent_note == "The plate screws sit under the board; I cannot move them."
     orch.human_message("cam", "turn the lens forward")  # a message = send it back
     note = await waiting
     assert "turn the lens forward" in note and st.extra_reviews == 1

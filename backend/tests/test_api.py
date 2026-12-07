@@ -78,6 +78,13 @@ def test_unknown_request_fields_are_rejected(client):
     assert client.post("/api/runs", json={"prompt": "x", "mode": "mock"}).status_code == 422
 
 
+def test_sending_a_part_back_needs_a_note(client):
+    url = "/api/runs/r_x/agents/a/signoff"
+    assert client.post(url, json={"decision": "send_back", "note": "  "}).status_code == 422
+    # a valid request reaches the run check (no such run here)
+    assert client.post(url, json={"decision": "accept"}).status_code == 404
+
+
 def test_run_start_and_cancel(mock_client):
     assert mock_client.get("/api/health").json()["agents_available"] is True
     with mock_client.websocket_connect("/ws/events") as ws:

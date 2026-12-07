@@ -22,7 +22,14 @@ parts/{part}.py defines `build(spec: dict) -> dict` returning
   motor), modelled as simple solids in place (a board = a box of its size on its standoffs,
   plus boxes for tall connectors). If your part holds something, ALWAYS model it: the gate
   then checks it against other parts, and the visual review sees what your part is for.
-  They count for clashes and mass, but not for wall thickness or print checks.
+  They count for clashes and mass, but not for wall thickness or print checks. Model them
+  as they are bought: never cut holes, notches or slots into a component to pass the gate.
+- "mounts_on": ids of the parts yours is screwed onto, e.g. ["front_mount_plate"]. Your
+  part is fitted after them, so it may cover their screws (they are driven first); the gate
+  allows that when the parts touch. Without it, your part must leave every other part's
+  screws reachable.
+- "removable": True for a cover or lid that is lifted off for service (it never blocks
+  other parts' screws).
 Model in ASSEMBLY coordinates: millimetres, Z-up, X-forward, Y-left, origin = chassis bottom
 centre. Never add a placement transform at the end; place geometry where it belongs.
 Read interface values from `spec` (never hard-code what the spec defines).
@@ -39,6 +46,10 @@ true: the visual review compares the shape with it.
   holes broken out of an edge, slivers). Change the layout instead: move the part, use
   other mounting holes, or make a feature smaller. If only another part can fix it, say so
   in your final message.
+- Screw access: a driver needs a slim bit for 15 mm above the head, then a full Ø8 (M3)
+  driver. Your own walls must not block your screws: keep screws clear of walls, or reach
+  them through a counterbore. Covering the screws of the part you mount on is fine with
+  "mounts_on"; do not add access holes for them.
 - Before finishing, delete what earlier attempts left behind: stubs, rails ending in
   nothing, duplicate bosses, unused holes.
 

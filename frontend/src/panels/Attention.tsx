@@ -60,10 +60,17 @@ function Signoff({ e }: { e: AgentSignoffRequired }) {
       {e.findings.map((f, i) => (
         <div key={i} className="cf"><b>view {f.view}</b>: {f.issue} <span className="text-muted">→ {f.suggestion}</span></div>
       ))}
-      <textarea value={note} data-testid={`signoff-note-${e.agent_id}`} placeholder="Note for the agent (send back), or why it is fine (accept)"
+      {e.agent_note && (
+        <details className="mt-1" data-testid={`signoff-agent-${e.agent_id}`} open>
+          <summary className="cursor-pointer text-muted">What {e.agent_id} says</summary>
+          <div className="max-h-40 overflow-auto whitespace-pre-wrap text-xs">{e.agent_note}</div>
+        </details>
+      )}
+      <textarea value={note} data-testid={`signoff-note-${e.agent_id}`} placeholder="Send back: what should it do differently? (required)  Accept: why it is fine (optional)"
         onChange={(ev) => setNote(ev.target.value)} />
       <div className="mt-1.5 flex flex-wrap gap-1.5">
-        <button className="btn-sm" disabled={busy} data-testid={`signoff-back-${e.agent_id}`} onClick={() => void go('send_back')}>↩ Send back</button>
+        <button className="btn-sm" disabled={busy || !note.trim()} title={note.trim() ? '' : 'Write what it should do differently first'}
+          data-testid={`signoff-back-${e.agent_id}`} onClick={() => void go('send_back')}>↩ Send back</button>
         <button className="btn-ghost btn-sm" disabled={busy} data-testid={`signoff-accept-${e.agent_id}`} onClick={() => void go('accept')}>✓ Accept as it is</button>
       </div>
     </div>

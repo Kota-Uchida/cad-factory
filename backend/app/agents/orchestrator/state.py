@@ -53,6 +53,7 @@ class WorkerState:
     review_findings: int = 0  # issues the last review reported
     gate_failures: list[str] = field(default_factory=list)  # what forced odd shapes (review)
     gate_warnings: list[str] = field(default_factory=list)  # of the last passing build
+    last_text: str = ""  # the agent's latest message (its explanation at a sign-off)
     last_review: Any = None  # the last AgentReview event (for the sign-off card)
     review_majors: list = field(default_factory=list)  # major findings of the last review
     extra_reviews: int = 0  # granted by the human (send back)

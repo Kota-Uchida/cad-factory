@@ -342,6 +342,8 @@ class AgentSignoffRequired(EventBase):
     summary: str
     findings: list[ReviewFinding] = Field(description="The open major findings")
     round: int
+    agent_note: str = Field("", description="The agent's latest message: what it did and why "
+                            "it left the findings open")
 
 
 class AgentSignoffResolved(EventBase):

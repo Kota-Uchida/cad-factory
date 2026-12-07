@@ -774,6 +774,10 @@ export interface AgentSignoffRequired {
    */
   findings: ReviewFinding[];
   round: number;
+  /**
+   * The agent's latest message: what it did and why it left the findings open
+   */
+  agent_note: string;
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -1233,7 +1237,7 @@ export interface AgentSignoffRequest {
    */
   decision: "accept" | "send_back";
   /**
-   * What to do (send_back), or why it is fine (accept)
+   * What to do (send_back, required), or why it is fine (accept)
    */
   note?: string;
 }

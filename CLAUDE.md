@@ -75,7 +75,8 @@ Two developers working in parallel: **BE** owns `backend/` and `workspace_templa
   design rules (every feature has a purpose, no local patching, model carried items as
   components).
 - Screw access (DESIGN §6): the driver space is a slim bit then the full driver; a part's own
-  walls blocking it are a gate error. `lib/` is synced from `workspace_template/` on start.
+  walls blocking it are a gate error. A part may cover the screws of a part it is screwed onto
+  (`"mounts_on"` in build(), parts must touch). `lib/` is synced from `workspace_template/`.
 - Node 22 is required for the frontend (Ubuntu's Node 18 is too old for Vite); use nvm.
 
 ## Reference projects (READMEs checked 2026-12-05)

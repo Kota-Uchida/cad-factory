@@ -147,6 +147,8 @@ def build(spec: dict) -> dict:
         "ghost": Part | Compound | None,     # coarse goal shape (boxes/cylinders)
         "keepouts": list[Part],              # volumes others must not enter
         "tool_clearances": list[Part],       # e.g. screwdriver access cylinders
+        # optional: "components" (bought parts), "removable" (cover/lid),
+        # "mounts_on": [part ids it is screwed onto] (assembly order, §6)
         "features": dict[str, Part],         # optional named sub-volumes for highlighting
         "components": list[Part],            # bought parts carried (board, battery, motor)
     }
@@ -277,7 +279,7 @@ contract `Conflict` model, ready for a `gate.report` event. Checks, in order:
 | Pairwise solid overlap > 0.01 mm³ | OCCT boolean (fallback) / runout | `solid_clash` |
 | Solid ∩ keep-out (spec `keepouts/` boxes + part-returned keep-outs; owner exempt) | OCCT | `keepout_violation` (hard = error, soft = warning) |
 | Clearance below `default_clearance_mm` on non-mated pairs | runout (P1) | `clearance` (warning) |
-| Tool clearance ∩ any solid | OCCT | `tool_access_blocked` (error, also for the part's own walls; its own `components` are ignored) |
+| Tool clearance ∩ any solid | OCCT | `tool_access_blocked` (error, also for the part's own walls; its own `components`, removable parts and parts fitted later are ignored) |
 | Wall thickness < `min_wall_mm` | runout `wall` (P2) | `thin_wall` (warning); advisory version in §6.1 |
 | Interface conformance: owner has a hole at each contract position; a dependent does not cover it | OCCT probe cylinder (0.4 × thread Ø) | `contract_mismatch` |
 
@@ -292,6 +294,15 @@ fails (a real run merged a battery cage whose side walls hid its floor screws, w
 only a warning). `lib/` is framework code that agents cannot edit, so `DesignRepo.ensure()`
 copies it from the template into existing workspaces (and after a reset to an old
 checkpoint) and commits the update.
+
+**Assembly order.** Screws are driven in order: a part screwed onto another is fitted after
+it, so it may cover that part's screws. A part declares this with `"mounts_on": [...]` in its
+`build()` result; it counts only when the two parts touch (gap ≤ 1 mm) and applies
+transitively (a cover on the tray on the plate). Such a covered screw is a gate *note*
+("remove pi_tray to service it"), given to the agent, not a conflict. Before this, a real
+agent had to cut holes into its bought Pi model to clear the plate's deck screws under it,
+and the visual review rightly rejected that every round: the two checks contradicted each
+other. Agents that block a part's screws are told about `mounts_on` in the gate message.
 `clearance` and `thin_wall` are not implemented (P1/P2). The same module provides
 `neighbour_pairs(geoms, margin)` for the ghost-first proximity pass (§5.2.3).
 
@@ -391,6 +402,11 @@ part as it is (it merges; the open issues and the note go into the checkpoint co
 or **sends it back** with a note (one more review is granted). A message to the waiting agent
 counts as sending it back; Stop withdraws the question. `agent.signoff_resolved` closes it.
 A review never fails a part by itself, because it can be wrong (a feature hidden in one view).
+The card also shows the agent's latest message, so the human sees when the agent says a
+finding cannot be fixed on its side. Send back requires a note (otherwise the agent gets the
+same instruction again and can only repeat itself). The reviewer is told how the gate treats
+screws (bit + driver, `mounts_on`) so it suggests fixes the agent can make, and that any cut
+in a bought component is a major issue.
 
 Otherwise advisory like §6.1: the gate decides merging. With Claude Opus a review takes about 30 s.
 In a trial it called a backwards-facing camera a major issue. The scripted demo reviews

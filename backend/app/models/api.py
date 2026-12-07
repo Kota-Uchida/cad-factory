@@ -103,7 +103,14 @@ class AgentMessageRequest(RequestModel):
 class AgentSignoffRequest(RequestModel):
     decision: Literal["accept", "send_back"] = Field(
         description="accept = merge with the open review issues; send_back = keep working")
-    note: str = Field("", description="What to do (send_back), or why it is fine (accept)")
+    note: str = Field("", description="What to do (send_back, required), or why it is fine "
+                      "(accept)")
+
+    @model_validator(mode="after")
+    def _send_back_needs_a_note(self) -> AgentSignoffRequest:
+        if self.decision == "send_back" and not self.note.strip():
+            raise ValueError("send_back needs a note: say what the agent should do differently")
+        return self
 
 
 class AgentUndoRequest(RequestModel):
