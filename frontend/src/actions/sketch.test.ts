@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CameraPose, IntentParsed } from '../contract'
 import { applyEvent } from '../store/reducer'
 import { type Sketch, useStore } from '../store/store'
@@ -10,8 +10,10 @@ import {
   ellipsePixels,
   linePixels,
   openSketch,
+  onIntentParsed,
   removeCallout,
   sendProblem,
+  sendSketch,
   setNote,
   setSketchBridge,
   thin,
@@ -21,6 +23,32 @@ const camera: CameraPose = { position: [300, -300, 300], target: [0, 0, 40], up:
 
 const initial = useStore.getState()
 beforeEach(() => useStore.setState(initial, true))
+afterEach(() => vi.unstubAllGlobals())
+
+/** A sketch ready to send: one view, ① drawn on the battery holder with a note. */
+function readySketch() {
+  setSketchBridge({
+    capture: () => ({ png: 'data:image/jpeg;base64,AA==', camera }),
+    raycast: (x) => (x < 0 ? { point: [x, 0, 50], normal: [0, 0, 1], part: 'battery_holder' } : null),
+    restore: vi.fn(),
+  })
+  openSketch()
+  captureView()
+  addStroke(linePixels([10, 50], [190, 50]))
+  setNote(1, 'Add a removable cover here')
+}
+
+/** Node has no canvas: just enough of one (and of Image) for the annotated frame. */
+function stubCanvas() {
+  const ctx = new Proxy({}, { get: () => () => {}, set: () => true })
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => ctx, toDataURL: () => 'data:image/jpeg;base64,BB==' }) })
+  vi.stubGlobal('Image', class {
+    onload: (() => void) | null = null
+    set src(_: string) {
+      queueMicrotask(() => this.onload?.())
+    }
+  })
+}
 
 describe('stroke pixels', () => {
   it('samples an ellipse inside the drag box, closed', () => {
@@ -98,5 +126,39 @@ describe('intent.parsed', () => {
     expect(s.log.at(-1)?.level).toBe('warning')
     s = applyEvent(s, { seq: 2, ts: new Date().toISOString(), run_id: 'r2', type: 'run.started', prompt: 'x', base_commit: 'c', agents: [] })
     expect(s.intent).toBeNull()
+  })
+})
+
+describe('sending a sketch', () => {
+  it('comes back for editing even when the questions arrive before the POST answers', async () => {
+    stubCanvas()
+    readySketch()
+    const ts = new Date().toISOString()
+    const questions: IntentParsed = {
+      seq: 5, ts, run_id: 'r9', type: 'intent.parsed',
+      intent: { summary: 's', callouts: [], open_questions: ['Callout ① is unclear.'] },
+    }
+    // the fast path: the run is read and finished while the request is still in flight
+    vi.stubGlobal('fetch', vi.fn(() => {
+      const { apply } = useStore.getState()
+      apply(questions)
+      onIntentParsed(questions)
+      apply({ seq: 6, ts, run_id: 'r9', type: 'run.finished', outcome: 'cancelled', summary: 'Not modelled: the sketch needs clarification.' })
+      return Promise.resolve(new Response(JSON.stringify({ run_id: 'r9' }), { status: 202, headers: { 'Content-Type': 'application/json' } }))
+    }))
+    await sendSketch()
+    const s = useStore.getState()
+    expect(s.sketch?.sent).toBe(false)
+    expect(s.sketch?.active).toBe('v1')
+    expect(s.status).toMatch(/needs clarification/)
+    expect(s.activeRunId).toBeNull()
+  })
+
+  it('is editable again when the POST fails', async () => {
+    stubCanvas()
+    readySketch()
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify({ detail: 'run r1 is still active: send the sketch when it has finished' }), { status: 409, headers: { 'Content-Type': 'application/json' } }))))
+    await sendSketch()
+    expect(useStore.getState().sketch?.sent).toBe(false)
   })
 })

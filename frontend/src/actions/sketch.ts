@@ -241,10 +241,13 @@ export async function sendSketch(): Promise<void> {
     const annotated: Record<string, string> = {}
     for (const v of new Set(sk.strokes.map((s) => s.view_id))) annotated[v] = await annotate(sk, v)
     const body: CreateRunRequest = { prompt: '', annotation: buildAnnotation(sk, annotated) }
-    const res = await postJSON<CreateRunResponse>('/api/runs', body)
-    update((s) => ({ ...runAccepted(s, res.run_id), status: '✏️ reading the sketch…' }))
+    // sent before the POST: the run's events (intent.parsed, even run.finished) can arrive
+    // before the response does, and they must find the sketch already sent
     patch(() => ({ sent: true, active: null }))
+    const res = await postJSON<CreateRunResponse>('/api/runs', body)
+    update((s) => (s.lastFinishedRunId === res.run_id ? {} : { ...runAccepted(s, res.run_id), status: '✏️ reading the sketch…' }))
   } catch (err) {
+    editSketch()
     logUi(err instanceof ApiError && err.status === 409 ? err.message : errorText(err), 'error')
   } finally {
     set({ posting: false })
