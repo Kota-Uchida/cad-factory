@@ -91,32 +91,49 @@ def test_run_start_and_cancel(mock_client):
     assert mock_client.post("/api/runs/nope/cancel").status_code == 404
 
 
-def _annotation(hits):
-    return {
-        "base_png": "data:image/png;base64,AA==",
-        "annotated_png": "data:image/png;base64,AA==",
-        "camera": {"position": [300, -300, 300], "target": [0, 0, 40], "up": [0, 0, 1],
-                   "fov": 45, "viewport": {"width": 1280, "height": 720}},
-        "strokes": [{"kind": "circle", "pixels": [[10, 10], [20, 20]], "hits": hits}],
-    }
+def _annotation(hits, note="LiDAR mount here"):
+    view = {"view_id": "v1", "base_png": "data:image/png;base64,AA==",
+            "annotated_png": "data:image/png;base64,AA==",
+            "camera": {"position": [300, -300, 300], "target": [0, 0, 40], "up": [0, 0, 1],
+                       "fov": 45, "viewport": {"width": 1280, "height": 720}}}
+    stroke = {"view_id": "v1", "kind": "circle", "pixels": [[10, 10], [20, 20]], "hits": hits}
+    return {"views": [view], "callouts": [{"id": 1, "note": note, "strokes": [stroke]}]}
 
 
 def test_mock_intent_region_comes_from_hits(client):
     hits = [{"point": [55, 20, 40], "normal": [0, 0, 1], "part": "chassis_base"},
             {"point": [65, -30, 40], "normal": [0, 0, 1], "part": "chassis_base"}]
-    body = client.post("/api/intent", json={"prompt": "LiDAR mount here",
-                                            "annotation": _annotation(hits)}).json()
+    body = client.post("/api/intent", json={"annotation": _annotation(hits)}).json()
     assert body["needs_clarification"] is False
-    a = body["intent"]["annotations"][0]
-    assert a["feature"] == "mount" and a["suggested_part_id"] == "lidar_mount"
-    assert a["target_parts"] == ["chassis_base"]
-    assert a["region"] == {"min": [55, -30, 40], "max": [65, 20, 40]}
+    c = body["intent"]["callouts"][0]
+    assert c["action"] == "add_part" and c["feature"] == "mount"
+    assert c["new_part_id"] == "sensor_mount" and c["target_parts"] == ["chassis_base"]
+    assert c["region"] == {"min": [55, -30, 40], "max": [65, 20, 40]}
 
 
 def test_mock_intent_asks_when_stroke_misses(client):
-    body = client.post("/api/intent", json={"prompt": "something here",
-                                            "annotation": _annotation([])}).json()
+    body = client.post("/api/intent", json={"annotation": _annotation([])}).json()
     assert body["needs_clarification"] is True and body["intent"]["open_questions"]
+
+
+def test_annotation_must_be_consistent(client):
+    bad = _annotation([])
+    bad["callouts"][0]["strokes"][0]["view_id"] = "nope"
+    assert client.post("/api/intent", json={"annotation": bad}).status_code == 422
+    bad = _annotation([])
+    bad["views"][0]["base_png"] = "http://example.com/x.png"
+    assert client.post("/api/intent", json={"annotation": bad}).status_code == 422
+
+
+def test_a_run_needs_a_prompt_or_a_sketch(mock_client):
+    assert mock_client.post("/api/runs", json={"prompt": "  "}).status_code == 422
+
+
+def test_a_sketch_waits_for_the_active_run(mock_client):
+    run_id = mock_client.post("/api/runs", json={"prompt": "a rover"}).json()["run_id"]
+    resp = mock_client.post("/api/runs", json={"annotation": _annotation([])})
+    assert resp.status_code == 409 and "sketch" in resp.json()["detail"]
+    assert mock_client.post(f"/api/runs/{run_id}/cancel").status_code == 204
 
 
 def test_root_serves_the_built_ui_or_explains_how_to_build_it(ws_dir, tmp_path, monkeypatch):

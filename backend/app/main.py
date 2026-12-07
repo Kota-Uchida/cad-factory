@@ -53,7 +53,7 @@ from .models import (
 )
 from .models.events import AgentMessage
 from .runs import NO_PROVIDER, RunBusyError, RunManager, RunNotFoundError
-from .vision.mock_intent import mock_intent
+from .vision.intent import parse_intent, uses_mock
 
 DEFAULT_WORKSPACE = REPO_DIR / "workspace"
 
@@ -108,7 +108,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return Health(
             contract_version=CONTRACT_VERSION,
             agents_available=runs.runner is not None,
-            mock_intent=settings.mock_intent,
+            mock_intent=uses_mock(orch),
             llm_provider=settings.llm_provider,
             runout_enabled=settings.runout_enabled,
         )
@@ -132,10 +132,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(409, "No product brief yet: describe the product first "
                                      "(POST /api/brief/chat, then /api/brief/confirm).")
         try:
-            run_id = runs.start(req.prompt, req.references)
+            run_id = runs.start(req.prompt, req.references, req.annotation)
         except RunBusyError as e:
-            # an active run takes further requests itself and answers with its own run id
+            # an active run takes further requests itself and answers with its own run id;
+            # a sketch is drawn on the assembly as it was, so it waits for the run to end
             run_id = runs.active_run_id
+            if req.annotation is not None:
+                raise HTTPException(409, f"{e}: send the sketch when it has finished") from e
             if not orch.submit(run_id, req.prompt, req.references):
                 raise HTTPException(409, str(e)) from e
         return CreateRunResponse(run_id=run_id)
@@ -148,10 +151,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, f"no active run {run_id}") from e
 
     @app.post("/api/intent", response_model=IntentResponse, responses=errors)
-    def intent(req: IntentRequest) -> IntentResponse:
-        if not settings.mock_intent:
-            raise HTTPException(501, "vision intent parsing is not implemented yet; set MOCK_INTENT=true")
-        spec = mock_intent(req.prompt, req.annotation)
+    async def intent(req: IntentRequest) -> IntentResponse:
+        """Parse a sketch without starting a run (a run parses its own sketch first)."""
+        if not uses_mock(orch) and runs.runner is None:
+            raise HTTPException(501, NO_PROVIDER)
+        spec = await parse_intent(orch, req.prompt, req.annotation)
         return IntentResponse(intent=spec, needs_clarification=bool(spec.open_questions))
 
     def _control(run_id: str, agent_id: str, action: str, fn) -> AgentControlResponse:

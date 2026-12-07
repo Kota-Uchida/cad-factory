@@ -240,6 +240,12 @@ lidar agent; (2) circling the side cover under callout ② "add 4 vent slots her
 `edit_part` entry targeting `side_cover`, and the cover's agent re-builds it with slots that
 pass the gate; (3) the mock IntentSpec path works offline.
 
+**Status (done 2026-12-07, after the hackathon):** contract 0.9.0 (`Annotation`, per-callout
+`IntentSpec`); vision parsing on OpenAI or Anthropic (`app/vision/intent.py`, the planned
+Gemini path was dropped); the run reads the sketch first and stops with questions when a
+callout is unclear; sketch mode in the React UI. The mock demo has a scripted sketch step
+("Cut vent slots here" on the Pi 5 mount), covered by the e2e test.
+
 ## M6 — Drill-down, spec-change interrupts, timeline (P1, only if ahead)
 - Part drill-down panel (isolated view, ghost vs current, script diff, linked spec notes).
 - Spec editing endpoint/UI for interface values; interrupt + re-plan for affected workers

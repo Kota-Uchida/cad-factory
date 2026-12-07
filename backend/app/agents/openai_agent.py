@@ -33,14 +33,21 @@ TOOLS = [{"type": "function", "name": n, "description": d, "strict": True,
 
 
 async def structured(orch: Orchestrator, *, system: str, user: str, schema_: dict, name: str,
-                     session: Any = None) -> tuple[dict, Any]:
+                     session: Any = None, images: list[str] | None = None) -> tuple[dict, Any]:
     """One JSON-schema-constrained answer. ``session`` continues an earlier conversation;
-    returns (data, new session handle)."""
+    ``images`` are data URLs (then the vision model answers); returns (data, new session)."""
     kwargs: dict = {"input": user}
+    if images:
+        content = [{"type": "input_text", "text": user}] + [
+            {"type": "input_image", "image_url": url} for url in images]
+        kwargs = {"input": [{"role": "user", "content": content}]}
+    elif session is not None:
+        kwargs = {"input": [{"role": "user", "content": user}]}
     if session is not None:
-        kwargs = {"input": [{"role": "user", "content": user}], "previous_response_id": session}
+        kwargs["previous_response_id"] = session
+    model = orch.settings.openai_vision_model if images else orch.settings.openai_planner_model
     r = await client(orch).responses.create(
-        model=orch.settings.openai_planner_model, instructions=system,
+        model=model, instructions=system,
         text={"format": {"type": "json_schema", "name": name, "strict": True, "schema": schema_}},
         **kwargs)
     return json.loads(r.output_text), r.id

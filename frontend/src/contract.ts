@@ -1,5 +1,5 @@
 /* Generated from contract/schema.json by backend/scripts/export_contract.py.
- * Contract version 0.8.0. Do not edit by hand. */
+ * Contract version 0.9.0. Do not edit by hand. */
 
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -76,6 +76,11 @@ export type ConflictType =
 export type Severity = "error" | "warning";
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "IntentAction".
+ */
+export type IntentAction = "add_part" | "edit_part" | "move" | "resize" | "remove_feature";
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
  * via the `definition` "FeatureKind".
  */
 export type FeatureKind = "mount" | "vent_slots" | "hole" | "cover" | "boss" | "box" | "bracket" | "other";
@@ -122,7 +127,7 @@ export interface CadFactoryContract {
   intent_request: IntentRequest;
   intent_response: IntentResponse;
   intent_spec: IntentSpec;
-  annotation_payload: AnnotationPayload;
+  annotation: Annotation;
   error_response: ErrorResponse;
 }
 /**
@@ -459,39 +464,50 @@ export interface IntentParsed {
  */
 export interface IntentSpec {
   summary: string;
-  annotations: AnnotationIntent[];
+  callouts: CalloutIntent[];
   /**
-   * Non-empty means a clarification is needed
+   * Non-empty: the run stops and asks instead of guessing
    */
   open_questions: string[];
 }
 /**
+ * What one callout asks for. ``region`` and the hit parts come from the raycast hits,
+ * never from the model.
+ *
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
- * via the `definition` "AnnotationIntent".
+ * via the `definition` "CalloutIntent".
  */
-export interface AnnotationIntent {
+export interface CalloutIntent {
   /**
-   * Indices into AnnotationPayload.strokes
+   * Callout number
    */
-  stroke_indices: number[];
+  callout: number;
   /**
-   * Existing parts this refers to
+   * The user's note, unchanged
    */
-  target_parts: string[];
-  /**
-   * From raycast hits, not guessed by the model
-   */
-  region: BBox | null;
+  note: string;
+  action: IntentAction;
   feature: FeatureKind;
   /**
    * e.g. '4 parallel slots, ~3 mm x 25 mm'
    */
   shape_description: string;
   /**
-   * True if this needs a new part rather than an edit
+   * Existing parts it refers to
    */
-  new_part: boolean;
-  suggested_part_id: string | null;
+  target_parts: string[];
+  /**
+   * Suggested id when action is add_part
+   */
+  new_part_id: string | null;
+  /**
+   * Bounding box of the callout's hits, all views
+   */
+  region: BBox | null;
+  /**
+   * Parts the strokes touched
+   */
+  hit_parts: string[];
 }
 /**
  * One tool call of an agent (timeline chip). ``started`` then ``ok``/``error``.
@@ -818,6 +834,9 @@ export interface Health {
    * False when no LLM is configured: POST /api/runs answers 501
    */
   agents_available: boolean;
+  /**
+   * Sketches are parsed by keyword rules, not a vision model
+   */
   mock_intent: boolean;
   runout_enabled: boolean;
   /**
@@ -1047,28 +1066,69 @@ export interface ResetRequest {
  * via the `definition` "CreateRunRequest".
  */
 export interface CreateRunRequest {
-  prompt: string;
-  annotation?: AnnotationPayload | null;
+  /**
+   * May be empty when a sketch is sent
+   */
+  prompt?: string;
+  /**
+   * Sketch on the view: the run parses it first (intent.parsed)
+   */
+  annotation?: Annotation | null;
   /**
    * Features picked in pick mode, cited in the prompt
    */
   references?: FeatureRef[];
 }
 /**
+ * A sketch request: several captured views and numbered callouts (DESIGN §8).
+ *
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
- * via the `definition` "AnnotationPayload".
+ * via the `definition` "Annotation".
  */
-export interface AnnotationPayload {
+export interface Annotation {
   /**
-   * Frozen frame without strokes, data URL (image/png)
+   * @minItems 1
+   * @maxItems 6
+   */
+  views:
+    | [SketchView]
+    | [SketchView, SketchView]
+    | [SketchView, SketchView, SketchView]
+    | [SketchView, SketchView, SketchView, SketchView]
+    | [SketchView, SketchView, SketchView, SketchView, SketchView]
+    | [SketchView, SketchView, SketchView, SketchView, SketchView, SketchView];
+  /**
+   * @minItems 1
+   * @maxItems 9
+   */
+  callouts:
+    | [Callout]
+    | [Callout, Callout]
+    | [Callout, Callout, Callout]
+    | [Callout, Callout, Callout, Callout]
+    | [Callout, Callout, Callout, Callout, Callout]
+    | [Callout, Callout, Callout, Callout, Callout, Callout]
+    | [Callout, Callout, Callout, Callout, Callout, Callout, Callout]
+    | [Callout, Callout, Callout, Callout, Callout, Callout, Callout, Callout]
+    | [Callout, Callout, Callout, Callout, Callout, Callout, Callout, Callout, Callout];
+}
+/**
+ * One captured viewpoint: the frozen frame and the same frame with the strokes drawn.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "SketchView".
+ */
+export interface SketchView {
+  view_id: string;
+  camera: CameraPose;
+  /**
+   * Frozen frame without strokes, data URL (png or jpeg)
    */
   base_png: string;
   /**
-   * Same frame with strokes drawn, data URL
+   * Same frame with strokes and callout numbers, data URL
    */
   annotated_png: string;
-  camera: CameraPose;
-  strokes: Stroke[];
 }
 /**
  * three.js camera in world (design-frame) coordinates.
@@ -1113,17 +1173,42 @@ export interface Viewport {
   height: number;
 }
 /**
+ * A numbered mark (①②③) with its own note; strokes on any view can belong to it.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "Callout".
+ */
+export interface Callout {
+  id: number;
+  /**
+   * What should happen here, in the user's words
+   */
+  note: string;
+  /**
+   * @maxItems 50
+   */
+  strokes: Stroke[];
+}
+/**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
  * via the `definition` "Stroke".
  */
 export interface Stroke {
+  /**
+   * The captured view it was drawn on
+   */
+  view_id: string;
   kind: StrokeKind;
   /**
    * Subsampled stroke pixels, origin top-left
+   *
+   * @maxItems 2000
    */
   pixels: [number, number][];
   /**
    * Hits for the pixels that hit geometry
+   *
+   * @maxItems 2000
    */
   hits: StrokeHit[];
 }
@@ -1237,8 +1322,11 @@ export interface PickRequest {
  * via the `definition` "IntentRequest".
  */
 export interface IntentRequest {
-  prompt: string;
-  annotation: AnnotationPayload;
+  /**
+   * Overall request; callouts have notes
+   */
+  prompt?: string;
+  annotation: Annotation;
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema

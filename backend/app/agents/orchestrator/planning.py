@@ -25,8 +25,8 @@ class PlanningMixin:
                      "name that in `after`):\n")
             user += "\n".join(f"- {p}: {s.task.title} ({s.status.value})"
                               for p, s in running.items())
-        if self.references_text():
-            user += "\n\n" + self.references_text()
+        if self.context_text():
+            user += "\n\n" + self.context_text()
         if self.provider == "mock":
             from ..demo import mock
 
@@ -86,6 +86,8 @@ class PlanningMixin:
         if self.references_text(t.part):
             lines += ["", self.references_text(t.part), ("Find the code that creates each picked "
                       "feature (match position and size) and change exactly that.")]
+        if self.sketch_text(t.part):
+            lines += ["", self.sketch_text(t.part)]
         if t.after and t.after in self.last_good:
             bb = self.last_good[t.after].meta.get("bbox", {})
             lines += ["", (f"{t.after} was just changed by another agent and is finished. Its "

@@ -300,7 +300,7 @@ Every event carries the envelope `type, seq, ts, run_id` (`seq` is monotonic per
 process; `run_id` is null outside a run). Event types (contract v0.1, `app/models/events.py`):
 `run.started`, `run.finished`, `agent.update`, `agent.interrupted`, `gate.report`,
 `assembly.updated` (the merged assembly changed: initial load, merge, revert — replaces the
-viewer's base layer), `spec.changed`, `checkpoint.created`, `intent.parsed` (M5), `log` (raw
+viewer's base layer), `spec.changed`, `checkpoint.created`, `intent.parsed` (§8), `log` (raw
 trajectory line, for the expandable log). `proposal.created` / `proposal.resolved` belong to
 M7 and are not in the contract yet. The backend always sends every field (nulls included).
 
@@ -340,14 +340,15 @@ fixed early (milestone M0.5) and changed only by a PR that updates both sides.
 | `GET` | `/api/health` | Status, mock/real mode, runout on/off |
 | `WS` | `/ws/events` | Event stream (§7.1); on connect, the current state is replayed |
 | `GET` | `/api/assembly` | Current merged assembly: part list, GLB URLs, last gate report |
-| `POST` | `/api/runs` | Start a run: `{prompt, annotation?: AnnotationPayload, mode?: "mock"\|"real"}` |
+| `POST` | `/api/runs` | Start a run: `{prompt, annotation?: Annotation, references?}`; the prompt may be empty when a sketch is sent |
 | `POST` | `/api/runs/{id}/cancel` | Cancel a run |
-| `POST` | `/api/intent` | Annotation payload (§8) → IntentSpec, without starting a run (for clarification UI) |
+| `POST` | `/api/intent` | Annotation (§8) → IntentSpec, without starting a run |
 | `GET` | `/assets/...` | GLB / STL / PNG files produced by the runner |
 
-Status codes: `POST /api/runs` → 202 `{run_id, mode}`; 409 if a run is active (one run at
-a time); 501 for `mode: "real"` until M3. `POST /api/intent` → 501 unless `MOCK_INTENT=true`
-until M5. Unknown request fields → 422. Errors are `{detail: string}`. CORS allows the Vite
+Status codes: `POST /api/runs` → 202 `{run_id}`; a request without a sketch sent while a
+run is active joins that run (same `run_id`) or answers 409; a sketch during a run → 409 (it
+was drawn on the assembly as it was). No LLM configured → 501 (runs, and `/api/intent`
+unless the keyword parser is on). Unknown request fields → 422. Errors are `{detail: string}`. CORS allows the Vite
 dev server (`localhost:5173`).
 
 - **Units and frames:** see §7.5. Every coordinate in the API and events is in the
@@ -435,26 +436,33 @@ notes** to those drawings. Annotations can **add new parts and edit existing one
    coordinates + hit part names + surface normals. Hits from different views are already in
    the same design frame, so they combine without any image matching. This makes "where"
    deterministic instead of asking a model to guess 3D coordinates from an image.
-4. Payload (contract v0.2, planned for M5 — v0.1 still has the single-view form):
+4. Payload (contract 0.9.0, `Annotation` in `app/models/intent.py`; at most 6 views and 9
+   callouts, images as PNG/JPEG data URLs):
    ```
-   AnnotationRequest
-     prompt?: string                      # overall instruction
-     views: [{view_id, camera {position, target, up, fov, viewport}, base_png, annotated_png}]
+   POST /api/runs {prompt: "", annotation: {
+     views: [{view_id, camera {position, target, up, fov, viewport}, base_png, annotated_png}],
      callouts: [{id: 1, note: "LiDAR mount here",
                  strokes: [{view_id, kind: circle|line|freeform, pixels,
-                            hits: [{point, normal, part}]}]}]
+                            hits: [{point, normal, part}]}]}]}}
    ```
-5. The **vision model** receives every view's images, the notes, the stroke→hit summary per callout and
-   the part list, and returns a structured **IntentSpec** with one entry **per callout**:
-   target part(s), region (bbox of that callout's hits across all views — computed, not
-   guessed), **action** (`add_part | edit_part | move | resize | remove_feature`), intended
-   feature (`mount | vent_slots | hole | cover | boss | …`), the shape the sketch describes
-   (e.g. "4 parallel slots, ~3 mm × 25 mm"), and open questions.
-6. The **orchestrator** turns IntentSpec into tasks. `add_part` → new part, spec
-   note and agent. `edit_part` / `move` / `resize` / `remove_feature` → an edit task for the
-   agent that owns the target part, carrying the region, the note and the relevant view
-   images; interface-affecting edits go through a spec change (§5.3) so dependents are
-   re-planned. Ambiguities become a clarification card instead of a guess.
+5. The run reads the sketch first (`read_sketch` in `orchestrator/runs.py`). The server
+   computes each callout's **region** (bbox of its hits over all views), **hit parts** and
+   mean normal (`app/vision/geometry.py`). The **vision model** (`app/vision/intent.py`, via
+   `llm.structured(images=…)` on OpenAI or Anthropic) gets the annotated views, the notes,
+   that per-callout summary, the brief and the part list, and returns one entry **per
+   callout**: **action** (`add_part | edit_part | move | resize | remove_feature`), feature
+   (`mount | vent_slots | hole | cover | boss | …`), the shape (e.g. "4 parallel slots,
+   ~3 mm × 25 mm"), target parts, a new part id for `add_part`, and open questions. Region
+   and hit parts are always the server's; unknown part ids are dropped, and an `add_part`
+   that names an existing part becomes an edit. `LLM_PROVIDER=mock` or `MOCK_INTENT=true`
+   use keyword rules instead (`app/vision/mock_intent.py`).
+6. The run emits `intent.parsed`. **Open questions stop it before the design review**
+   (`run.finished` cancelled, "Not modelled: the sketch needs clarification"): a callout
+   that touches no part always asks. The UI keeps the sketch, the user fixes it and sends
+   again. Otherwise the callouts become the request text for the design review (§5.4) and
+   the planner, which makes the tasks (`add_part` → a new part and agent; the other actions
+   → an edit of the target part). **Workers get only their own callouts as text** (note,
+   action, shape, region, parts; `Orchestrator.sketch_text`), never the images.
 
 What the deterministic gate can and cannot judge here: it enforces geometry rules (no
 clash, keep-outs, contracts, tool access), but not whether the result matches the user's
@@ -537,7 +545,8 @@ connectors) and a spec note linking the source URL. Cached in `workspace/spec/co
 ### 12.3 Mock mode
 `LLM_PROVIDER=mock` runs scripted worker trajectories (`app/agents/demo/`, the RC-car demo,
 including a design-review conflict) through the same orchestrator, gate and event bus, so
-the full UI can be built, tested and demoed without API calls. (The M0.5 fixture replay was
+the full UI can be built, tested and demoed without API calls; it includes a scripted sketch
+step ("Cut vent slots here" on the Pi 5 mount). (The M0.5 fixture replay was
 removed in contract 0.8.0.)
 
 ---

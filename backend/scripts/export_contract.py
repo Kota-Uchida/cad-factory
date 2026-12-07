@@ -26,7 +26,7 @@ from app.models import (
     AgentMessageRequest,
     AgentSessionList,
     AgentUndoRequest,
-    AnnotationPayload,
+    Annotation,
     AssemblyState,
     BriefChatRequest,
     BriefChatResponse,
@@ -82,7 +82,7 @@ class CadFactoryContract(BaseModel):
     intent_request: IntentRequest
     intent_response: IntentResponse
     intent_spec: IntentSpec
-    annotation_payload: AnnotationPayload
+    annotation: Annotation
     error_response: ErrorResponse
 
 

@@ -18,6 +18,7 @@ from ...models.events import (
     LogEvent,
     PartInfo,
 )
+from ...models.intent import IntentSpec
 from ...spec.store import SpecStore
 from ...vcs.design_repo import DesignRepo
 from .state import WorkerState, _bbox, _now
@@ -40,6 +41,7 @@ class OrchestratorBase:
         self._gate_n = 0
         self.follow_ups: list[dict] = []
         self.references: list = []
+        self.sketch: IntentSpec | None = None  # parsed sketch of the current run
         self.workers: dict[str, WorkerState] = {}
         # finished agents' conversations: agent_id -> {"task": Task, "conversation": handle}
         self.sessions: dict[str, dict] = {}
@@ -140,6 +142,33 @@ class OrchestratorBase:
     @property
     def provider(self) -> str:
         return self.settings.llm_provider
+
+    def sketch_text(self, part: str | None = None) -> str:
+        """The parsed sketch as text (DESIGN §8). Agents get this, never the images."""
+        from ...vision.geometry import mark, mm
+
+        items = [c for c in (self.sketch.callouts if self.sketch else [])
+                 if part is None or part in c.target_parts or part in c.hit_parts
+                 or c.new_part_id == part]
+        if not items:
+            return ""
+        lines = [("The user sketched on the model. Each callout's region is the exact bounding "
+                  "box of the strokes on the surface (mm, assembly coordinates): build there.")]
+        for c in items:
+            line = (f"- {mark(c.callout)} {c.action.value} ({c.feature.value}): "
+                    f"\"{c.note.strip()}\" — {c.shape_description}")
+            if c.new_part_id:
+                line += f"; new part id: {c.new_part_id}"
+            if c.target_parts:
+                line += f"; on: {', '.join(c.target_parts)}"
+            if c.region:
+                line += f"; region {mm(c.region.min)}..{mm(c.region.max)}"
+            lines.append(line)
+        return "\n".join(lines)
+
+    def context_text(self, part: str | None = None) -> str:
+        """Picked features and the sketch: what the user pointed at on the model."""
+        return "\n\n".join(t for t in (self.references_text(part), self.sketch_text(part)) if t)
 
     def references_text(self, part: str | None = None) -> str:
         refs = [r for r in self.references if part is None or r.part == part]

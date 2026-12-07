@@ -3,6 +3,7 @@ import { insertText } from '../actions/runs'
 import { useStore } from '../store/store'
 import { AgentCards } from './AgentCards'
 import { Attention } from './Attention'
+import { IntentCard } from './IntentCard'
 import { RequestBox } from './RequestBox'
 
 function PartsAndSessions() {
@@ -43,6 +44,7 @@ export function Sidebar() {
   return (
     <aside className="row-span-3 flex min-h-0 flex-col overflow-y-auto border-r border-line bg-panel">
       <RequestBox />
+      <IntentCard />
       <Attention />
       <AgentCards />
       <PartsAndSessions />

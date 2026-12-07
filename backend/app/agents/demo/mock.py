@@ -159,6 +159,17 @@ COVER = ScriptedTask(
      Act("write", stage="top_cover_v2"), Act("check"),
      Act("say", "Removable top cover: lift it off and the battery comes out from the top.")])
 
+PI5_VENTS = ScriptedTask(
+    "pi", "pi5_mount", "Vent slots in the Pi 5 mount",
+    "Cut vent slots in the plate where the user's sketch circles it, beside the board.", None,
+    "pla_grey",
+    [Act("think", "The sketch circles the plate beside the board: two rows of vent slots there, "
+                  "clear of the standoffs and the deck screws."),
+     Act("progress", "Vent slots where the sketch circles the plate",
+         plan=_plan(("Vent slots, both sides", "active"))),
+     Act("write", stage="pi5_mount_vents"), Act("check"),
+     Act("say", "Cut two rows of vent slots beside the board; screws and standoffs unchanged.")])
+
 STEPS = [  # checked in order: most specific first
     {"match": ["removable"], "summary": "One part: a removable cover on the battery holder.",
      "tasks": [COVER]},
@@ -176,6 +187,8 @@ STEPS = [  # checked in order: most specific first
               "prompt": "Add a fixed top panel over the Raspberry Pi 5 only and leave the "
                         "battery holder open."}]},
      "tasks": []},
+    {"match": ["vent"], "summary": "One part: vent slots in the Raspberry Pi 5 mount.",
+     "tasks": [PI5_VENTS]},
     {"match": ["rover"], "summary": "Three parts in parallel: battery holder (open top), "
      "Raspberry Pi 5 mount, front camera bracket.", "goal": True,
      "tasks": [BATTERY, PI5, CAMERA]},

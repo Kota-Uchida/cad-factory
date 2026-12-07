@@ -5,6 +5,7 @@ import { BriefWindow } from './overlays/BriefWindow'
 import { CodePanel } from './overlays/CodePanel'
 import { Legend, Toast } from './overlays/Flashes'
 import { GatePanel } from './overlays/GatePanel'
+import { SketchOverlay } from './overlays/SketchOverlay'
 import { TimeTravelBanner } from './overlays/TimeTravelBanner'
 import { TitleCard } from './overlays/TitleCard'
 import { Header } from './panels/Header'
@@ -44,6 +45,7 @@ export function App() {
           <Legend />
           <Toast />
           <TimeTravelBanner />
+          <SketchOverlay />
           <TitleCard />
         </main>
         <div className="col-start-2 cursor-row-resize bg-line hover:bg-[#3b4250]" title="drag to resize" onPointerDown={onResize} />
