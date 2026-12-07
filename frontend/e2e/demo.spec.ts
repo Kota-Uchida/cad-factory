@@ -1,5 +1,6 @@
 /** The scripted demo through the UI: pick, run, talk to an agent mid-run, graph and time
- * travel, a design review that pauses the run, reset. Runs against LLM_PROVIDER=mock. */
+ * travel, a sketch on the view, a design review that pauses the run, reset. Runs against
+ * LLM_PROVIDER=mock. */
 import { expect, type Page, test } from '@playwright/test'
 import '../src/cadDemo'
 
@@ -14,6 +15,14 @@ async function pointOn(page: Page, part: string, dz = 0) {
   await expect.poll(() => page.evaluate(([p, z]) => window.cadDemo?.partScreen(p as string, z as number), [part, dz]),
     { message: `${part} on screen` }).not.toBeNull()
   return (await page.evaluate(([p, z]) => window.cadDemo!.partScreen(p as string, z as number), [part, dz]))!
+}
+
+type XY = [number, number]
+async function drag(page: Page, from: XY, to: XY) {
+  await page.mouse.move(...from)
+  await page.mouse.down()
+  await page.mouse.move(...to, { steps: 8 })
+  await page.mouse.up()
 }
 
 test('the scripted demo, end to end', async ({ page }) => {
@@ -73,6 +82,34 @@ test('the scripted demo, end to end', async ({ page }) => {
     await expect(byId(page, 'time-travel')).toContainText('Viewing')
     await page.getByRole('button', { name: 'Back to live' }).click()
     await expect(byId(page, 'time-travel')).toHaveCount(0)
+  })
+
+  await test.step('a sketch: an unclear callout stops and asks; the fixed sketch runs', async () => {
+    await byId(page, 'sketch').click()
+    await page.evaluate(() => window.cadDemo!.setView([60, -260, 380], [20, 0, 40], 10))
+    await page.waitForTimeout(800)
+    await byId(page, 'sketch-capture').click()
+    await expect(byId(page, 'sketch-surface')).toBeVisible()
+    // ① circles the Pi mount; ② is a line on the empty background
+    const at = await pointOn(page, 'pi5_mount')
+    await drag(page, [at.x - 40, at.y - 25], [at.x + 40, at.y + 25])
+    await byId(page, 'callout-note-1').fill('Cut vent slots here')
+    await byId(page, 'add-callout').click()
+    await byId(page, 'tool-line').click()
+    const box = (await byId(page, 'sketch-surface').boundingBox())!
+    await drag(page, [box.x + box.width - 160, box.y + 80], [box.x + box.width - 60, box.y + 140])
+    await byId(page, 'callout-note-2').fill('and here?')
+    await expect(byId(page, 'sketch-panel')).toContainText('misses the model')
+    await byId(page, 'sketch-send').click()
+    await expect(byId(page, 'intent-questions')).toContainText('does not touch any part', { timeout: 60_000 })
+    await expect(byId(page, 'status')).toHaveText(/needs clarification/)
+    await expect(byId(page, 'sketch-surface')).toBeVisible() // the sketch is kept for fixing
+    // drop ② and send again: the run reads ① and cuts the vents
+    await byId(page, 'sketch-panel').getByTitle('Remove this callout and its strokes').nth(1).click()
+    await byId(page, 'sketch-send').click()
+    await expect(byId(page, 'intent-card')).toContainText('vent slots → pi5_mount', { timeout: 60_000 })
+    await expect(byId(page, 'sketch-panel')).toHaveCount(0)
+    await expect(byId(page, 'status')).toHaveText(/succeeded: 1\/1 parts merged/, { timeout: 300_000 })
   })
 
   await test.step('a request that breaks the brief pauses for a decision; the alternative runs', async () => {

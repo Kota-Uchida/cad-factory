@@ -66,7 +66,9 @@ one root group maps between them).
 calls and code, and its part being built in 3D (green = new, blue = changed, red = clash).
 While agents work you can message one, undo its last edit or stop it. Hover the model and
 press **C** (or Ctrl+click) to ask about a spot; 🎯 Pick (or Alt) references a hole, slot or
-face in the request. A request that breaks a *critical* principle of the product brief
+face in the request. ✏️ Sketch lets you capture several views, circle or draw on them under
+numbered callouts (①②③) with a note each, and send that as the request; the run shows how
+it read the sketch and stops to ask if a callout is unclear. A request that breaks a *critical* principle of the product brief
 (📋 Brief) pauses for your decision. The graph below the viewer shows every code version per
 agent; any version can be viewed in 3D, and past runs are in its menu. ⟲ Reset restores a
 checkpoint. Without API keys, `LLM_PROVIDER=mock` plays a scripted demo.
