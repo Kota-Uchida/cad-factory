@@ -23,7 +23,7 @@ from collections import deque
 from dataclasses import dataclass
 
 import numpy as np
-from build123d import CenterOf
+from build123d import CenterOf, Vector
 
 from ..models.checks import CheckKind, Finding, FindingSeverity, MassProperties, PartMass
 from .runner import PartGeometry
@@ -85,14 +85,17 @@ def _memo(kind: str, g: PartGeometry, fn):
 
 def made(g: PartGeometry) -> np.ndarray:
     """Mask of the mesh triangles that belong to the manufactured part, not to a bought
-    component (inside a component's bounding box)."""
+    component: a point just inside the surface at the triangle lies in the component."""
     def compute():
-        c = mesh_of(g).centroids
-        keep = np.ones(len(c), dtype=bool)
+        m = mesh_of(g)
+        probe = m.centroids - m.normals * 0.05
+        keep = np.ones(len(probe), dtype=bool)
         for comp in g.components:
             bb = comp.bounding_box()
-            lo, hi = np.array(tuple(bb.min)) - 0.05, np.array(tuple(bb.max)) + 0.05
-            keep &= ~np.all((c >= lo) & (c <= hi), axis=1)
+            lo, hi = np.array(tuple(bb.min)) - 0.1, np.array(tuple(bb.max)) + 0.1
+            for i in np.nonzero(np.all((probe >= lo) & (probe <= hi), axis=1) & keep)[0]:
+                if comp.is_inside(Vector(*probe[i]), 0.01):
+                    keep[i] = False
         return keep
 
     return _memo("made", g, compute)

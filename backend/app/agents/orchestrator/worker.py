@@ -126,6 +126,7 @@ class WorkerMixin:
             if c0.bbox:
                 st.focus = Focus(bbox=c0.bbox, label=f"[{t.agent_id}] {c0.type.value}")
             self.agent_update(st)
+            st.gate_failures += [f"{c.type.value}: {c.message}" for c in errors]
             lines = [f"GATE FAILED for {t.part} ({meta}). Fix these on your side:"]
             for c in errors:
                 lines.append(f"- {c.type.value}: {c.message}; centroid={c.centroid}; "
@@ -145,6 +146,26 @@ class WorkerMixin:
 
     MAX_CHECK_REPORTS = 3
     MAX_REVIEWS = 2
+
+    async def before_finish(self, st: WorkerState) -> str | None:
+        """The agent is about to finish: if its part was not looked at (or changed after a
+        review that found issues), review it now and return the critique as one more message
+        for the agent; None = let it finish. Agents skip optional reviews to save effort, so
+        this makes the review part of finishing (at most MAX_REVIEWS per run)."""
+        if (not self.settings.visual_review or st.stop_requested or not st.passed
+                or st.last_failed or st.reviews >= self.MAX_REVIEWS):
+            return None
+        if st.reviews and (st.reviewed_vid == st.head_vid or not st.review_findings):
+            return None
+        try:
+            text = await self.visual_review(st)
+        except Exception as e:  # noqa: BLE001 — advisory: never block finishing
+            log.warning("automatic visual review of %s failed: %s", st.task.part, e)
+            return None
+        if not st.review_findings:
+            return None
+        return ("Before you finish, the orchestrator had your part looked at (automatic visual "
+                "review of your last passing build):\n" + text)
 
     async def visual_review(self, st: WorkerState) -> str:
         """Render the agent's last passing build in its assembly and have a vision model judge
@@ -176,7 +197,12 @@ class WorkerMixin:
         out = self.build_root / "_review" / (self.run_id or "x") / f"{t.agent_id}_{st.reviews}.png"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(png)
-        verdict, summary, findings = await review_part(self, t, png, checks)
+        st.reviewed_vid = st.head_vid
+        script = (self.ws / "parts" / f"{t.part}.py").read_text(encoding="utf-8") \
+            if (self.ws / "parts" / f"{t.part}.py").exists() else ""
+        verdict, summary, findings = await review_part(
+            self, t, png, checks, script=script, forced=st.gate_failures)
+        st.review_findings = len(findings)
         self.emit(AgentReview, agent_id=t.agent_id, part=t.part, version_id=st.head_vid,
                   image_url=self.url(out) or "", verdict=verdict, summary=summary,
                   findings=findings, round=st.reviews)

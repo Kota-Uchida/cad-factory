@@ -104,3 +104,28 @@ async def test_findings_reach_the_agent_and_the_model_sees_the_image(orch, monke
     assert "Fix the major issues" in text
     verdict, _, findings = await review_mod.review_part(orch, st.task, b"png", "")
     assert verdict is VisualVerdict.needs_changes and findings[0].view == 2
+
+
+async def test_before_finish_reviews_once_and_again_only_after_changes(orch, monkeypatch):
+    from app.models.events import ReviewFinding
+
+    calls = []
+
+    async def fake_review(o, task, png, checks, script="", forced=None):
+        calls.append(forced)
+        return VisualVerdict.needs_changes, "x", [ReviewFinding(
+            severity="minor", view=2, issue="Thin gussets.", suggestion="Ribs.")]
+
+    monkeypatch.setattr(review_mod, "review_part", fake_review)
+    st = WorkerState(Task("cam", "chassis_base", "edit", "Chassis", "", None, "aluminium"))
+    assert await orch.before_finish(st) is None  # nothing passed yet
+    st.passed, st.head_vid = True, "cam@x:v1"
+    st.gate_failures = ["tool_access_blocked: deck screw"]
+    assert (await orch.before_finish(st)).startswith("Before you finish")
+    assert calls == [["tool_access_blocked: deck screw"]]
+    assert await orch.before_finish(st) is None  # not changed since: finish
+    st.head_vid = "cam@x:v2"
+    assert "Thin gussets" in await orch.before_finish(st)
+    st.head_vid = "cam@x:v3"
+    assert await orch.before_finish(st) is None  # two reviews per run at most
+    assert len(calls) == 2

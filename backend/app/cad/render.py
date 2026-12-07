@@ -16,10 +16,11 @@ import io
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .checks import _LOCK, Mesh, mesh_of
+from .checks import _LOCK, Mesh, made, mesh_of
 from .runner import PartGeometry
 
 CHUNK = 4_000_000  # candidate pixels per vectorised pass (memory)
+COMPONENT = np.array([0.16, 0.17, 0.19])  # bought parts carried by the reviewed part
 BACKGROUND = np.array([0.95, 0.955, 0.965])
 LIGHT = np.array([-0.35, 0.45, 0.82])  # in camera space (x right, y up, z towards the viewer)
 LIGHT = LIGHT / np.linalg.norm(LIGHT)
@@ -49,7 +50,8 @@ def _camera(view: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 def render(items: list[tuple[Mesh, np.ndarray]], view: str, size: tuple[int, int],
            focus: tuple[np.ndarray, np.ndarray], margin: float = 0.08) -> np.ndarray:
-    """RGB float image (h, w, 3) of the meshes, each in its colour, framing ``focus`` (lo, hi)."""
+    """RGB float image (h, w, 3) of the meshes, framing ``focus`` (lo, hi). Each mesh has one
+    colour (3,) or one per triangle (n, 3)."""
     w, h = size
     right, up, back = _camera(view)
     rot = np.stack([right, up, back])  # world -> camera
@@ -71,7 +73,8 @@ def render(items: list[tuple[Mesh, np.ndarray]], view: str, size: tuple[int, int
         t[..., 1] = h / 2 - (t[..., 1] - centre[1]) * scale
         tris.append(t)
         normals.append(n[keep])
-        colours.append(np.broadcast_to(colour, (len(t), 3)))
+        colour = np.asarray(colour, dtype=float)  # one colour, or one per triangle
+        colours.append(colour[keep] if colour.ndim == 2 else np.broadcast_to(colour, (len(t), 3)))
         ids.append(np.full(len(t), k))
     if not tris:
         return np.broadcast_to(BACKGROUND, (h, w, 3)).copy()
@@ -175,6 +178,8 @@ def review_sheet(geoms: dict[str, PartGeometry], part: str, colour: str,
         greys = [0.80, 0.72, 0.86, 0.76]
         for i, (p, g) in enumerate(sorted(geoms.items())):
             rgb = _rgb(colour) if p == part else np.full(3, greys[i % len(greys)])
+            if p == part and g.components:  # bought components it carries: dark
+                rgb = np.where(made(g)[:, None], rgb, COMPONENT)
             (items if p == part else base).append((mesh_of(g), rgb))
         everything = base + items
         lo, hi = _bbox(list(geoms.values()))

@@ -336,9 +336,13 @@ its standoffs are 1.9 mm and thickens them (`pi5_mount_v3`).
 ### 6.2 Visual review: does it make sense and look natural? (decided 2026-12-07)
 
 Numbers cannot tell whether a camera faces the right way or a bracket looks like an
-afterthought. Agents therefore get a **visual review** of their own part: the worker tool
-`visual_review()` (one per agent, at most two per run; the prompt asks for it once the part
-is complete and passes).
+afterthought. Agents therefore get a **visual review** of their own part, at most two per
+agent per run. The worker tool `visual_review()` asks for one. **Finishing triggers it**: when
+an agent stops with a passing part that was not reviewed, or that changed after a review that
+found issues, the orchestrator runs the review (`before_finish`). If there are findings, it
+sends them to the agent as one more message, and the agent continues. This was added after
+a real run in which the agent skipped the optional review "to save effort" and left a part
+full of local patches.
 
 1. **Render** (`app/cad/render.py`): a numpy rasteriser over the meshes the engineering
    checks already make. It uses orthographic views, a depth buffer, Lambert shading and outlines
@@ -348,7 +352,13 @@ is complete and passes).
    (2-4) front-right, back-left and top close-ups of the part. The part is in its agent's
    colour and everything else is grey. About 3.5 s for the demo rover.
 2. **Judge** (`app/vision/review.py`): the vision model gets the sheet, the task, the brief,
-   the assembly summary and the part's engineering findings. It answers `looks_good |
+   the assembly summary, the part's engineering findings, **the part's script** (its
+   docstring lists each feature and its purpose) and **the gate failures the agent met** (so
+   it can tell a forced feature from a pointless one). It looks first for unnecessary or
+   unnatural features: leftovers, stubs, duplicate bosses, holes broken out of an edge,
+   notches and D-cuts that patch a conflict locally. When it finds a pile of local patches,
+   it proposes a simpler layout instead. Bought components carried by the part are drawn
+   dark. It answers `looks_good |
    needs_changes`, a one-line summary and at most four issues, each `major | minor` with
    the view number and a build123d-level suggestion. It is told to judge only what it sees
    and not to invent problems.
@@ -358,6 +368,12 @@ is complete and passes).
    feature can look missing. The UI gets `agent.review` (sheet URL, verdict, findings,
    round). The agent card shows the verdict and a thumbnail, and clicking it opens the sheet
    with the critique.
+
+The worker prompt has matching **design rules**: every feature needs a stated purpose; prefer
+the simplest form; after two gate failures in the same area, change the layout instead of
+patching; delete leftovers before finishing; model carried items (boards, batteries,
+cameras) as `components`. The run and plan planners give intent and limits rather than exact
+outlines, and name the bought items a part carries.
 
 Advisory like §6.1: the gate decides merging. With Claude Opus a review takes about 30 s.
 In a trial it called a backwards-facing camera a major issue. The scripted demo reviews

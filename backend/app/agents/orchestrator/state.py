@@ -49,6 +49,9 @@ class WorkerState:
     checks: int = 0
     check_reports: int = 0  # times build_and_check returned engineering findings
     reviews: int = 0  # visual reviews of this agent's part in this run
+    reviewed_vid: str | None = None  # the version the last review looked at
+    review_findings: int = 0  # issues the last review reported
+    gate_failures: list[str] = field(default_factory=list)  # what forced odd shapes (review)
     passed: bool = False
     last_failed: bool = False
     # realtime view (contract v0.2): code versions, previews, geometry diffs

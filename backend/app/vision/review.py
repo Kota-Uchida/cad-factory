@@ -23,9 +23,22 @@ log = logging.getLogger(__name__)
 SYSTEM = """\
 You are a senior industrial designer and mechanical engineer reviewing ONE part of a robot
 assembly, designed by a CAD agent. The image has four numbered views: 1 = the whole assembly,
-2-4 = close-ups of the part, which is drawn in colour; every other part is grey.
+2-4 = close-ups of the part, which is drawn in colour; every other part is grey. Dark,
+near-black solids inside the part are bought components it carries (a board, a battery, a
+camera); they are not printed. You also get the part's script: its docstring should list
+each feature and its purpose.
 
-Judge only what you can see, against the part's task and the product brief:
+First and most important, look for UNNECESSARY or UNNATURAL features. A good part has
+nothing without a purpose. Flag leftovers from earlier attempts, stubs and prongs that end in
+nothing, duplicate bosses, open clips that hold nothing, holes broken out of an edge, slivers,
+notches and D-cuts that patch a conflict locally, and decorative ribs or slots without a
+function. A pile of local cut-outs usually means the layout should change (move the part,
+use other mounting points, a plain plate instead of a frame). Say so and propose the simpler
+layout; recommend removing a feature when that is the fix. The constraints the agent met
+(gate failures) are listed: a feature forced by one is legitimate if it is the simplest
+answer to it.
+
+Then judge, against the part's task and the product brief:
 - Does it make sense for its purpose? Is everything the task asks for there, facing the right
   way, where it is needed (e.g. a camera looks forward, a battery can be lifted out)?
 - Does it look natural and manufactured: sensible proportions, aligned with its neighbours,
@@ -37,8 +50,9 @@ unless the image shows something they miss.
 
 Be concrete and brief. Report at most 4 issues, most important first, each with the view
 number and a suggestion the agent can apply in build123d. "major" = the part does not do its
-job or clearly looks wrong; "minor" = would make it better. If it looks right, answer
-looks_good with no issues: do not invent problems.
+job, clearly looks wrong or carries features without a purpose; "minor" = would make it
+better. Something hidden in every view may still exist: check the script before calling it
+missing. If it looks right, answer looks_good with no issues: do not invent problems.
 """
 
 SCHEMA = {
@@ -62,7 +76,8 @@ def uses_mock(orch: Orchestrator) -> bool:
     return orch.provider == "mock"
 
 
-def user_text(orch: Orchestrator, task: Task, checks: str) -> str:
+def user_text(orch: Orchestrator, task: Task, checks: str, script: str = "",
+              forced: list[str] | None = None) -> str:
     from ..agents.brief import brief_prompt_text
 
     kind = "new part" if task.action == "add" else "edited part"
@@ -76,6 +91,14 @@ def user_text(orch: Orchestrator, task: Task, checks: str) -> str:
         orch.assembly_summary(),
         "",
         "Engineering checks of this part: " + (checks or "no issues."),
+        "",
+        "Gate failures the agent met on the way (constraints that may force a shape): "
+        + ("; ".join(dict.fromkeys(forced or []))[:3000] or "none."),
+        "",
+        f"The part's script (parts/{task.part}.py):",
+        "```python",
+        script[:12000] or "(not available)",
+        "```",
     ])
 
 
@@ -97,16 +120,18 @@ def mock_review(part: str) -> dict:
                            "summary": f"{part} looks plausible for its task.", "findings": []})
 
 
-async def review_part(orch: Orchestrator, task: Task, sheet_png: bytes,
-                      checks: str) -> tuple[VisualVerdict, str, list[ReviewFinding]]:
+async def review_part(orch: Orchestrator, task: Task, sheet_png: bytes, checks: str,
+                      script: str = "", forced: list[str] | None = None,
+                      ) -> tuple[VisualVerdict, str, list[ReviewFinding]]:
     if uses_mock(orch):
         data = mock_review(task.part)
     else:
         from ..agents import llm
 
         url = "data:image/png;base64," + base64.b64encode(sheet_png).decode()
-        data, _ = await llm.structured(orch, system=SYSTEM, user=user_text(orch, task, checks),
-                                       schema=SCHEMA, name="visual_review", images=[url])
+        data, _ = await llm.structured(
+            orch, system=SYSTEM, user=user_text(orch, task, checks, script, forced),
+            schema=SCHEMA, name="visual_review", images=[url])
     findings = [ReviewFinding(severity="major" if f.get("severity") == "major" else "minor",
                               view=min(max(int(f.get("view") or 1), 1), 4),
                               issue=f.get("issue", ""), suggestion=f.get("suggestion", ""))

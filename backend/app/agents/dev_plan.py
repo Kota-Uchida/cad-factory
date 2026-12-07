@@ -72,7 +72,8 @@ electronics), enclosures and covers after what they enclose, and refinements (co
 routing, appearance) last. A stage may only depend on earlier stages.
 For each stage give: id (S1, S2, ...), title, goal (what the product can do afterwards),
 parts (action "add" for a new part, "edit" for an existing one, and concretely what to do,
-with sizes when the brief or the assembly gives them), depends_on (stage ids), principles
+with sizes when the brief or the assembly gives them; state intent and limits rather than an
+exact outline, and name the bought items each part carries), depends_on (stage ids), principles
 (ids of the brief principles the stage serves) and 2-4 acceptance criteria that can be
 checked on the model (e.g. "the battery lifts out from the top without tools", "no clash;
 every screw reachable").

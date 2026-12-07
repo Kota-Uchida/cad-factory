@@ -399,6 +399,8 @@ async def run_mock_worker(orch: Orchestrator, st: WorkerState) -> None:
         return False
 
     await run(spec.script)
+    if await orch.before_finish(st):  # the automatic review, as for real agents
+        await _think(orch, st, "The review's points are minor; leaving the part as checked.", 99)
 
 
 __all__ = ["COVER_PROMPT", "plan", "review", "run_mock_worker"]
