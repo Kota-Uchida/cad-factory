@@ -1,5 +1,5 @@
 /* Generated from contract/schema.json by backend/scripts/export_contract.py.
- * Contract version 0.12.0. Do not edit by hand. */
+ * Contract version 0.13.0. Do not edit by hand. */
 
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -21,6 +21,8 @@ export type Event =
   | AgentDiff
   | AgentBuild
   | AgentReview
+  | AgentSignoffRequired
+  | AgentSignoffResolved
   | ProposalCreated
   | AgentMessage
   | ReviewRequired
@@ -133,6 +135,7 @@ export interface CadFactoryContract {
   assembly_state: AssemblyState;
   agent_message_request: AgentMessageRequest;
   agent_undo_request: AgentUndoRequest;
+  agent_signoff_request: AgentSignoffRequest;
   agent_control_response: AgentControlResponse;
   run_history: RunHistory;
   brief_state: BriefState;
@@ -737,6 +740,58 @@ export interface ReviewFinding {
   suggestion: string;
 }
 /**
+ * The agent wants to finish, but its last visual review still has major issues: the agent
+ * waits (status waiting_human) until the human accepts the part or sends it back.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentSignoffRequired".
+ */
+export interface AgentSignoffRequired {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "agent.signoff_required";
+  agent_id: string;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  version_id: string | null;
+  /**
+   * The version the review looked at (older if the agent edited since)
+   */
+  reviewed_version_id: string | null;
+  /**
+   * URL path served by the backend, e.g. /assets/...
+   */
+  image_url: string;
+  summary: string;
+  /**
+   * The open major findings
+   */
+  findings: ReviewFinding[];
+  round: number;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentSignoffResolved".
+ */
+export interface AgentSignoffResolved {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "agent.signoff_resolved";
+  agent_id: string;
+  decision: "accept" | "send_back" | "cancel";
+  note: string;
+}
+/**
  * A suggested follow-up change the human can apply (runs ``prompt``) or dismiss.
  *
  * Raised when a change affects other parts: a part that touched an edited part no longer
@@ -1170,11 +1225,25 @@ export interface AgentUndoRequest {
 }
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentSignoffRequest".
+ */
+export interface AgentSignoffRequest {
+  /**
+   * accept = merge with the open review issues; send_back = keep working
+   */
+  decision: "accept" | "send_back";
+  /**
+   * What to do (send_back), or why it is fine (accept)
+   */
+  note?: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
  * via the `definition` "AgentControlResponse".
  */
 export interface AgentControlResponse {
   agent_id: string;
-  action: "message" | "undo" | "stop" | "continue";
+  action: "message" | "undo" | "stop" | "continue" | "signoff";
   detail: string;
   /**
    * Set when a follow-up run was started

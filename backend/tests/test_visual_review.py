@@ -3,6 +3,7 @@ critique for the agent, and the agent.review event for the UI."""
 
 from __future__ import annotations
 
+import asyncio
 import io
 
 import numpy as np
@@ -111,7 +112,7 @@ async def test_before_finish_reviews_once_and_again_only_after_changes(orch, mon
 
     calls = []
 
-    async def fake_review(o, task, png, checks, script="", forced=None):
+    async def fake_review(o, task, png, checks, script="", forced=None, warnings=None):
         calls.append(forced)
         return VisualVerdict.needs_changes, "x", [ReviewFinding(
             severity="minor", view=2, issue="Thin gussets.", suggestion="Ribs.")]
@@ -129,3 +130,84 @@ async def test_before_finish_reviews_once_and_again_only_after_changes(orch, mon
     st.head_vid = "cam@x:v3"
     assert await orch.before_finish(st) is None  # two reviews per run at most
     assert len(calls) == 2
+
+
+def _events(queue, kind):
+    out = []
+    while not queue.empty():
+        e = queue.get_nowait()
+        if e.type == kind or e.type == "agent.signoff_resolved":
+            out.append(e)
+    return out
+
+
+async def _until_waiting(st):
+    async with asyncio.timeout(120):  # renders are slow when the suite runs in parallel
+        while st.signoff is None:
+            await asyncio.sleep(0.02)
+
+
+async def test_open_major_findings_wait_for_the_human(orch, monkeypatch):
+    from app.models.events import AgentStatus, ReviewFinding
+
+    calls = []
+
+    async def fake_review(o, task, png, checks, script="", forced=None, warnings=None):
+        calls.append(warnings)
+        return VisualVerdict.needs_changes, "Backwards.", [ReviewFinding(
+            severity="major", view=2, issue="The camera faces backwards.", suggestion="Turn it.")]
+
+    monkeypatch.setattr(review_mod, "review_part", fake_review)
+    queue = orch.bus.subscribe()
+    st = WorkerState(Task("cam", "chassis_base", "edit", "Chassis", "", None, "aluminium"))
+    orch.workers["cam"] = st
+    st.passed, st.head_vid = True, "cam@x:v1"
+    st.gate_warnings = ["keepout_violation: soft keep-out"]
+    assert "faces backwards" in await orch.before_finish(st)  # review 1
+    assert calls == [["keepout_violation: soft keep-out"]]
+
+    # the agent finishes without changing anything: it waits for the human
+    waiting = asyncio.create_task(orch.before_finish(st))
+    await _until_waiting(st)
+    assert st.status == AgentStatus.waiting_human
+    (req,) = _events(queue, "agent.signoff_required")
+    assert req.findings[0].issue == "The camera faces backwards." and req.round == 1
+    orch.human_message("cam", "turn the lens forward")  # a message = send it back
+    note = await waiting
+    assert "turn the lens forward" in note and st.extra_reviews == 1
+    assert [e.decision for e in _events(queue, "-")] == ["send_back"]
+
+    st.head_vid = "cam@x:v2"
+    assert "faces backwards" in await orch.before_finish(st)  # review 2
+    st.head_vid = "cam@x:v3"
+    assert "faces backwards" in await orch.before_finish(st)  # review 3, granted by the human
+    st.head_vid = "cam@x:v4"  # no reviews left, still major: the human decides
+    waiting = asyncio.create_task(orch.before_finish(st))
+    await _until_waiting(st)
+    assert orch.resolve_signoff("cam", "accept", "fine for a prototype").startswith("accepted")
+    assert await waiting is None
+    assert st.accepted_issues == ["The camera faces backwards.", "fine for a prototype"]
+    assert await orch.before_finish(st) is None and len(calls) == 3
+    with pytest.raises(RuntimeError):
+        orch.resolve_signoff("cam", "accept")
+
+
+async def test_stopping_a_waiting_agent_withdraws_the_sign_off(orch, monkeypatch):
+    from app.models.events import ReviewFinding
+
+    async def fake_review(o, task, png, checks, script="", forced=None, warnings=None):
+        return VisualVerdict.needs_changes, "x", [ReviewFinding(
+            severity="major", view=2, issue="Floating boss.", suggestion="Remove it.")]
+
+    monkeypatch.setattr(review_mod, "review_part", fake_review)
+    queue = orch.bus.subscribe()
+    st = WorkerState(Task("cam", "chassis_base", "edit", "Chassis", "", None, "aluminium"))
+    orch.workers["cam"] = st
+    st.passed, st.head_vid = True, "cam@x:v1"
+    await orch.before_finish(st)
+    st.handle = asyncio.create_task(orch.before_finish(st))
+    await _until_waiting(st)
+    orch.human_stop("cam")
+    with pytest.raises(asyncio.CancelledError):
+        await st.handle
+    assert [e.decision for e in _events(queue, "-")] == ["cancel"]

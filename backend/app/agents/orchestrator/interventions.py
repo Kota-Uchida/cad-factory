@@ -15,7 +15,8 @@ log = logging.getLogger(__name__)
 
 class InterventionMixin:
     ACTIVE = (AgentStatus.planning, AgentStatus.ghosting, AgentStatus.modelling,
-              AgentStatus.building, AgentStatus.verifying, AgentStatus.repairing)
+              AgentStatus.building, AgentStatus.verifying, AgentStatus.repairing,
+              AgentStatus.waiting_human)
 
     def take_inbox(self, st: WorkerState) -> list[dict]:
         """Human messages queued for this agent, as Responses API user inputs."""
@@ -36,6 +37,9 @@ class InterventionMixin:
     def human_message(self, agent_id: str, text: str, review: bool = False) -> str:
         """Hand a message to a working agent; ``review`` = not yet checked against the brief."""
         st = self._active_worker(agent_id)
+        if st.signoff is not None and not st.signoff.done():
+            # waiting for a sign-off: a message is the human's answer (send it back)
+            return self.resolve_signoff(agent_id, "send_back", text)
         if review:
             st.unreviewed.append(text)
             st.step = f"Checking your message against the brief: {text[:60]}"
@@ -90,7 +94,8 @@ class InterventionMixin:
                + "Do not re-introduce that change. Re-read the file, then continue and run "
                  "build_and_check.")
         st.inbox.append(msg)
-
+        if st.signoff is not None and not st.signoff.done():
+            self.resolve_signoff(agent_id, "send_back")  # the agent goes on from the restored one
         return f"restored {label}"
 
     def human_stop(self, agent_id: str) -> str:

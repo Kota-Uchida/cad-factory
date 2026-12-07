@@ -214,7 +214,7 @@ async def test_finishing_without_a_review_gets_one_and_the_agent_continues(orch,
 
     seen = {}
 
-    async def fake_review(o, task, png, checks, script="", forced=None):
+    async def fake_review(o, task, png, checks, script="", forced=None, warnings=None):
         seen.update(script=script, forced=forced)
         return VisualVerdict.needs_changes, "A cube.", [ReviewFinding(
             severity="major", view=2, issue="A stub ends in nothing.", suggestion="Remove it.")]
@@ -228,8 +228,16 @@ async def test_finishing_without_a_review_gets_one_and_the_agent_continues(orch,
         turn(text="Nothing to remove: the cube has no stub."),
     ])
     st = worker(orch)
-    await orch.run_worker(st, [])
+    orch.workers[st.task.agent_id] = st
+    running = asyncio.create_task(orch.run_worker(st, []))
+    # the agent dismissed a major finding without changing the part: the human decides
+    async with asyncio.timeout(120):  # the build is slow when the suite runs in parallel
+        while st.signoff is None:
+            await asyncio.sleep(0.02)
+    orch.resolve_signoff(st.task.agent_id, "accept", "there is no stub")
+    await running
     await settle()
+    assert st.accepted_issues == ["A stub ends in nothing.", "there is no stub"]
     assert len(fake.calls) == 4  # the review's message made the agent take one more turn
     note = fake.calls[3]["messages"][-1]["content"][0]["text"]
     assert note.startswith("Before you finish, the orchestrator had your part looked at")

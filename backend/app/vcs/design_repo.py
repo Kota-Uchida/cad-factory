@@ -53,6 +53,25 @@ class DesignRepo:
     def ensure(self, template: Path) -> None:
         if not self.exists:
             self.init_from_template(template)
+        else:
+            self.sync_lib(template)
+
+    def sync_lib(self, template: Path) -> list[str]:
+        """Bring ``lib/`` up to date with the template. It is framework code (screw helpers,
+        shapes) that agents cannot edit, so a workspace made by an older version, or reset to
+        an old checkpoint, would otherwise keep old gate rules. Returns the updated files."""
+        src = Path(template) / "lib"
+        changed = []
+        for f in sorted(src.glob("*.py")):
+            dst = self.path / "lib" / f.name
+            if not dst.exists() or dst.read_bytes() != f.read_bytes():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(f, dst)
+                changed.append(f"lib/{f.name}")
+        if changed:
+            self.commit(f"lib: update from the template ({', '.join(changed)})",
+                        paths=changed)
+        return changed
 
     # ------------------------------------------------------------------ commits
 

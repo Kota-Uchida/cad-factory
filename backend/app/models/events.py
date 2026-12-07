@@ -328,6 +328,29 @@ class AgentReview(EventBase):
     round: int = Field(description="1 for the agent's first review in this run, then 2, ...")
 
 
+class AgentSignoffRequired(EventBase):
+    """The agent wants to finish, but its last visual review still has major issues: the agent
+    waits (status waiting_human) until the human accepts the part or sends it back."""
+
+    type: Literal["agent.signoff_required"] = "agent.signoff_required"
+    agent_id: AgentId
+    part: PartId
+    version_id: str | None = None
+    reviewed_version_id: str | None = Field(
+        None, description="The version the review looked at (older if the agent edited since)")
+    image_url: AssetUrl
+    summary: str
+    findings: list[ReviewFinding] = Field(description="The open major findings")
+    round: int
+
+
+class AgentSignoffResolved(EventBase):
+    type: Literal["agent.signoff_resolved"] = "agent.signoff_resolved"
+    agent_id: AgentId
+    decision: Literal["accept", "send_back", "cancel"]
+    note: str = ""
+
+
 class AgentMessage(EventBase):
     """The human intervened in a running agent: a message, an undo of its last edit, or a stop."""
 
@@ -440,6 +463,8 @@ Event = Annotated[
     | AgentDiff
     | AgentBuild
     | AgentReview
+    | AgentSignoffRequired
+    | AgentSignoffResolved
     | ProposalCreated
     | AgentMessage
     | ReviewRequired

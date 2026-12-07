@@ -25,6 +25,7 @@ from app.models import (
     AgentControlResponse,
     AgentMessageRequest,
     AgentSessionList,
+    AgentSignoffRequest,
     AgentUndoRequest,
     Annotation,
     AssemblyState,
@@ -69,6 +70,7 @@ class CadFactoryContract(BaseModel):
     assembly_state: AssemblyState
     agent_message_request: AgentMessageRequest
     agent_undo_request: AgentUndoRequest
+    agent_signoff_request: AgentSignoffRequest
     agent_control_response: AgentControlResponse
     run_history: RunHistory
     brief_state: BriefState

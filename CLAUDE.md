@@ -70,8 +70,12 @@ Two developers working in parallel: **BE** owns `backend/` and `workspace_templa
 - Visual review (DESIGN §6.2, 2026-12-07): when an agent's part is done (its own call, or
   automatically when it finishes), `app/cad/render.py` renders it headlessly (numpy, no
   GPU/X) and a vision model critiques it against the task, brief and script, looking first
-  for unnecessary features. Advisory; at most two per agent per run. Workers follow design
-  rules (every feature has a purpose, no local patching, model carried items as components).
+  for unnecessary features. At most two per agent per run (the human can grant more). Open
+  major findings at finish wait for the human: accept (merge) or send back. Workers follow
+  design rules (every feature has a purpose, no local patching, model carried items as
+  components).
+- Screw access (DESIGN §6): the driver space is a slim bit then the full driver; a part's own
+  walls blocking it are a gate error. `lib/` is synced from `workspace_template/` on start.
 - Node 22 is required for the frontend (Ubuntu's Node 18 is too old for Vite); use nvm.
 
 ## Reference projects (READMEs checked 2026-12-05)

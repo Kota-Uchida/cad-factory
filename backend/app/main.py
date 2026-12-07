@@ -28,6 +28,7 @@ from .models import (
     AgentMessageRequest,
     AgentSessionInfo,
     AgentSessionList,
+    AgentSignoffRequest,
     AgentUndoRequest,
     AssemblyState,
     BriefChatRequest,
@@ -187,6 +188,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
               response_model=AgentControlResponse, responses=errors)
     async def agent_undo(run_id: str, agent_id: str, req: AgentUndoRequest):
         return _control(run_id, agent_id, "undo", lambda: orch.human_undo(agent_id, req.note))
+
+    @app.post("/api/runs/{run_id}/agents/{agent_id}/signoff",
+              response_model=AgentControlResponse, responses=errors)
+    async def agent_signoff(run_id: str, agent_id: str, req: AgentSignoffRequest):
+        """Accept a part whose visual review still has major issues, or send it back."""
+        return _control(run_id, agent_id, "signoff",
+                        lambda: orch.resolve_signoff(agent_id, req.decision, req.note))
 
     @app.post("/api/runs/{run_id}/agents/{agent_id}/stop",
               response_model=AgentControlResponse, responses=errors)
@@ -392,6 +400,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if req.checkpoint not in orch.repo.checkpoints():
             raise HTTPException(404, f"unknown checkpoint {req.checkpoint}")
         await asyncio.to_thread(orch.repo.revert_to, req.checkpoint)
+        orch.repo.ensure(REPO_DIR / "workspace_template")  # an old checkpoint has an old lib/
         await orch.build_baseline()
         orch.run_id = None
         orch.log(f"reset to {req.checkpoint}")

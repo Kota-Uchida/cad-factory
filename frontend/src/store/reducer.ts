@@ -6,6 +6,7 @@ import type {
   AgentCode,
   AgentDiff,
   AgentReview,
+  AgentSignoffRequired,
   AgentUpdate,
   ChecksResult,
   Conflict,
@@ -53,9 +54,11 @@ export interface Thought {
   kind: 'reasoning' | 'message'
 }
 
-/** Cards in "Needs your attention": a blocking review, a non-blocking note, a suggestion. */
+/** Cards in "Needs your attention": a blocking review, an agent waiting for your sign-off on
+ * its visual review, a non-blocking note, a suggestion. */
 export type Attention =
   | { kind: 'review'; key: string; e: ReviewRequired }
+  | { kind: 'signoff'; key: string; e: AgentSignoffRequired }
   | { kind: 'fyi'; key: string; e: ReviewNoted }
   | { kind: 'proposal'; key: string; e: ProposalCreated }
 
@@ -112,7 +115,7 @@ export interface State {
 
 export const MAX_LOG = 2000
 export const MAX_TOOLS = 50
-export const ACTIVE = ['planning', 'ghosting', 'modelling', 'building', 'verifying', 'repairing'] as const
+export const ACTIVE = ['planning', 'ghosting', 'modelling', 'building', 'verifying', 'repairing', 'waiting_human'] as const
 
 export const isActive = (status: string) => (ACTIVE as readonly string[]).includes(status)
 
@@ -305,6 +308,16 @@ function reduce(s: State, e: Event): State {
       return addLog({ ...s, reviews: { ...s.reviews, [e.agent_id]: e } }, e.ts,
         `[${e.agent_id}] 👁 visual review ${e.round}: ${e.verdict.replace('_', ' ')} — ${e.summary}`
         + e.findings.map((f) => `\n    [${f.severity}] view ${f.view}: ${f.issue}`).join(''))
+
+    case 'agent.signoff_required':
+      return addLog({
+        ...s,
+        attention: [...s.attention.filter((a) => a.key !== `signoff-${e.agent_id}`),
+          { kind: 'signoff', key: `signoff-${e.agent_id}`, e }],
+      }, e.ts, `[${e.agent_id}] 👁 waiting for you: the visual review still has ${e.findings.length} major issue(s)`, 'warning')
+    case 'agent.signoff_resolved':
+      return addLog({ ...s, attention: s.attention.filter((a) => a.key !== `signoff-${e.agent_id}`) },
+        e.ts, `[${e.agent_id}] 👁 ${{ accept: 'accepted with open issues', send_back: 'sent back', cancel: 'sign-off withdrawn' }[e.decision]}${e.note ? `: ${e.note}` : ''}`)
 
     case 'gate.report':
       return { ...s, gate: e, clashes: e.conflicts }

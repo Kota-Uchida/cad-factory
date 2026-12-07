@@ -19,3 +19,23 @@ describe('agent.review', () => {
     expect(s.reviews).toEqual({})
   })
 })
+
+describe('agent.signoff_required', () => {
+  const required = {
+    seq: 5, ts: '2026-12-07T12:02:00Z', run_id: 'r1', type: 'agent.signoff_required', agent_id: 'camera',
+    part: 'camera_bracket', version_id: 'camera@r1:v5', reviewed_version_id: 'camera@r1:v4',
+    image_url: '/assets/ws/_review/r1/camera_2.png', summary: 'Still backwards.', round: 2,
+    findings: [{ severity: 'major', view: 2, issue: 'Faces backwards.', suggestion: 'Rotate it.' }],
+  } as Event
+
+  it('asks the human once per agent and goes away when answered', () => {
+    let s = applyEvent(initialState, required)
+    s = applyEvent(s, { ...required, seq: 6 } as Event)
+    expect(s.attention.map((a) => a.key)).toEqual(['signoff-camera'])
+    expect(s.log.at(-1)?.level).toBe('warning')
+    s = applyEvent(s, { seq: 7, ts: '2026-12-07T12:03:00Z', run_id: 'r1', type: 'agent.signoff_resolved',
+      agent_id: 'camera', decision: 'send_back', note: 'turn the lens forward' } as Event)
+    expect(s.attention).toEqual([])
+    expect(s.log.at(-1)?.text).toBe('[camera] 👁 sent back: turn the lens forward')
+  })
+})

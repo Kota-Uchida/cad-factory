@@ -29,7 +29,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from build123d import Box, Cylinder, Pos, Shape
+from build123d import Box, Compound, Cylinder, Pos, Shape
 
 from ..models.common import BBox
 from ..models.events import Conflict, ConflictType, GateScope, Severity
@@ -108,6 +108,8 @@ def _intersection(a: Shape, b: Shape, key: tuple | None = None) -> tuple[Shape |
     result: tuple[Shape | None, float] = (None, 0.0)
     if _bboxes_overlap(a, b):
         common = a & b
+        if isinstance(common, list):  # build123d returns a ShapeList for some inputs
+            common = Compound(list(common)) if common else None
         vol = common.volume if common is not None else 0.0
         if vol > MIN_OVERLAP_MM3:
             result = (common, vol)
@@ -217,10 +219,15 @@ def _keepouts(geoms: dict[str, PartGeometry], spec: dict) -> list[Conflict]:
     return out
 
 
+SELF_BLOCK_MIN_MM3 = 0.5  # a part's own material below this is a meshing sliver, not a wall
+
+
 def _tool_access(geoms: dict[str, PartGeometry], removable: frozenset[str] = frozenset()
                  ) -> list[Conflict]:
     """Removable parts (covers, lids: ``"removable": True`` in build()) are lifted off for
-    assembly and service, so they never block another part's screws."""
+    assembly and service, so they never block another part's screws. A part's own walls
+    block its own screws too (error); its own bought components do not, because they go in
+    after the part is screwed down."""
     out = []
     for owner, g in sorted(geoms.items()):
         for i, clearance in enumerate(g.tool_clearances):
@@ -229,16 +236,21 @@ def _tool_access(geoms: dict[str, PartGeometry], removable: frozenset[str] = fro
                     continue
                 common, vol = _intersection(
                     h.solid, clearance, ("tool", owner, g.key, i, blocker, h.key))
-                if common is None:
-                    continue
                 own = blocker == owner
+                if common is not None and own and g.components:
+                    common = common.cut(*g.components)
+                    vol = common.volume if common.solids() else 0.0
+                if common is None or (own and vol < SELF_BLOCK_MIN_MM3):
+                    continue
+                whose = "its own" if own else f"{owner}"
                 out.append(Conflict(
                     id=f"tool_access_blocked:{owner}.tool_clearance_{i}:{blocker}",
                     type=ConflictType.tool_access_blocked,
-                    severity=Severity.warning if own else Severity.error,
+                    severity=Severity.error,
                     part_a=blocker, part_b=owner,
-                    message=(f"{blocker} blocks screwdriver access to {owner} screw #{i} "
-                             f"({vol:.1f} mm³ inside the driver cylinder)"),
+                    message=(f"{blocker} blocks screwdriver access to {whose} screw #{i} "
+                             f"({vol:.1f} mm³ inside the driver space: slim bit for 15 mm "
+                             "above the head, then the full driver diameter)"),
                     volume_mm3=round(vol, 3), centroid=_centroid(common), bbox=_bbox(common),
                     auto_resolvable=False, suggested_yielder=blocker,
                 ))

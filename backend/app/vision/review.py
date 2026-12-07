@@ -77,7 +77,7 @@ def uses_mock(orch: Orchestrator) -> bool:
 
 
 def user_text(orch: Orchestrator, task: Task, checks: str, script: str = "",
-              forced: list[str] | None = None) -> str:
+              forced: list[str] | None = None, warnings: list[str] | None = None) -> str:
     from ..agents.brief import brief_prompt_text
 
     kind = "new part" if task.action == "add" else "edited part"
@@ -94,6 +94,10 @@ def user_text(orch: Orchestrator, task: Task, checks: str, script: str = "",
         "",
         "Gate failures the agent met on the way (constraints that may force a shape): "
         + ("; ".join(dict.fromkeys(forced or []))[:3000] or "none."),
+        "",
+        "Gate warnings on this build (they do not block the merge, but each is a real problem "
+        "unless the task explains it; report it if you can see its cause): "
+        + ("; ".join(warnings or [])[:2000] or "none."),
         "",
         f"The part's script (parts/{task.part}.py):",
         "```python",
@@ -122,6 +126,7 @@ def mock_review(part: str) -> dict:
 
 async def review_part(orch: Orchestrator, task: Task, sheet_png: bytes, checks: str,
                       script: str = "", forced: list[str] | None = None,
+                      warnings: list[str] | None = None,
                       ) -> tuple[VisualVerdict, str, list[ReviewFinding]]:
     if uses_mock(orch):
         data = mock_review(task.part)
@@ -130,7 +135,7 @@ async def review_part(orch: Orchestrator, task: Task, sheet_png: bytes, checks: 
 
         url = "data:image/png;base64," + base64.b64encode(sheet_png).decode()
         data, _ = await llm.structured(
-            orch, system=SYSTEM, user=user_text(orch, task, checks, script, forced),
+            orch, system=SYSTEM, user=user_text(orch, task, checks, script, forced, warnings),
             schema=SCHEMA, name="visual_review", images=[url])
     findings = [ReviewFinding(severity="major" if f.get("severity") == "major" else "minor",
                               view=min(max(int(f.get("view") or 1), 1), 4),

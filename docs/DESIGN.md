@@ -100,7 +100,7 @@ workspace/
 │   ├── interfaces/<id>.md        # one note per interface contract
 │   └── keepouts/<id>.md          # declared keep-out volumes
 ├── lib/
-│   ├── fasteners.py              # screw + head + driver-access cylinder helpers
+│   ├── fasteners.py              # screw + head + driver-access (bit + driver) helpers
 │   └── spec_loader.py            # parses spec/ into a dict for build(spec)
 ├── parts/<part>.py               # one build123d script per part
 ├── assembly.py                   # composes parts, places them, emits metadata
@@ -133,7 +133,8 @@ Changed in rev 3: holes moved from x=55 to x=60 at user request.
 
 `project.md` frontmatter holds: units (mm), coordinate system
 (`Z-up, X-forward, Y-left, origin = chassis bottom centre`), `min_wall_mm: 2.0`,
-`default_clearance_mm: 0.5`, `driver_clearance` defaults per thread size.
+`default_clearance_mm: 0.5`, `driver_clearance` defaults per thread size (`diameter`,
+`length`, optional `bit_length`, default 15 mm).
 
 ### 4.2 Part script contract
 
@@ -276,7 +277,7 @@ contract `Conflict` model, ready for a `gate.report` event. Checks, in order:
 | Pairwise solid overlap > 0.01 mm³ | OCCT boolean (fallback) / runout | `solid_clash` |
 | Solid ∩ keep-out (spec `keepouts/` boxes + part-returned keep-outs; owner exempt) | OCCT | `keepout_violation` (hard = error, soft = warning) |
 | Clearance below `default_clearance_mm` on non-mated pairs | runout (P1) | `clearance` (warning) |
-| Tool clearance ∩ any solid | OCCT | `tool_access_blocked` (other part = error, own part = warning) |
+| Tool clearance ∩ any solid | OCCT | `tool_access_blocked` (error, also for the part's own walls; its own `components` are ignored) |
 | Wall thickness < `min_wall_mm` | runout `wall` (P2) | `thin_wall` (warning); advisory version in §6.1 |
 | Interface conformance: owner has a hole at each contract position; a dependent does not cover it | OCCT probe cylinder (0.4 × thread Ø) | `contract_mismatch` |
 
@@ -284,6 +285,13 @@ Contact is never a clash, only overlap volume is, so parts on a mating plane pas
 special-casing. Broad phase uses bounding-box overlap to skip far pairs. With
 `RUNOUT_ENABLED`, runout picks the colliding pairs on meshes (penetration > 0.1 mm) and OCCT
 computes the exact volume, centroid and clash mesh for those only, so the report is identical.
+The tool clearance from `lib/fasteners.py` is the space a real screwdriver needs: a slim bit
+(head Ø − 0.5 mm) for `bit_length` above the head, then the full `driver_clearance` diameter.
+A counterbore that fits the head therefore passes, but a part's own wall beside its screw
+fails (a real run merged a battery cage whose side walls hid its floor screws, when this was
+only a warning). `lib/` is framework code that agents cannot edit, so `DesignRepo.ensure()`
+copies it from the template into existing workspaces (and after a reset to an old
+checkpoint) and commits the update.
 `clearance` and `thin_wall` are not implemented (P1/P2). The same module provides
 `neighbour_pairs(geoms, margin)` for the ghost-first proximity pass (§5.2.3).
 
@@ -375,7 +383,16 @@ patching; delete leftovers before finishing; model carried items (boards, batter
 cameras) as `components`. The run and plan planners give intent and limits rather than exact
 outlines, and name the bought items a part carries.
 
-Advisory like §6.1: the gate decides merging. With Claude Opus a review takes about 30 s.
+**Open major issues need the human's sign-off.** When the agent wants to finish and its last
+review still has major findings (it left them, or it has no reviews left), it waits
+(`waiting_human`) and the UI shows a card in "Needs your attention" (`agent.signoff_required`:
+sheet, summary, the open majors, which version was reviewed). The human either **accepts** the
+part as it is (it merges; the open issues and the note go into the checkpoint commit message)
+or **sends it back** with a note (one more review is granted). A message to the waiting agent
+counts as sending it back; Stop withdraws the question. `agent.signoff_resolved` closes it.
+A review never fails a part by itself, because it can be wrong (a feature hidden in one view).
+
+Otherwise advisory like §6.1: the gate decides merging. With Claude Opus a review takes about 30 s.
 In a trial it called a backwards-facing camera a major issue. The scripted demo reviews
 the Pi 5 mount and the camera bracket (a minor note on the gussets, which the agent leaves
 and explains). Setting: `VISUAL_REVIEW` (off in the tests).
@@ -415,7 +432,8 @@ process; `run_id` is null outside a run). Event types (contract v0.1, `app/model
 `run.started`, `run.finished`, `agent.update`, `agent.interrupted`, `gate.report`,
 `assembly.updated` (the merged assembly changed: initial load, merge, revert — replaces the
 viewer's base layer), `spec.changed`, `checkpoint.created`, `intent.parsed` (§8),
-`brief.updated` (§5.4), `plan.updated` (§5.5), `checks.report` (§6.1), `agent.review` (§6.2), `log` (raw
+`brief.updated` (§5.4), `plan.updated` (§5.5), `checks.report` (§6.1), `agent.review`,
+`agent.signoff_required` / `agent.signoff_resolved` (§6.2), `log` (raw
 trajectory line, for the expandable log). `proposal.created` / `proposal.resolved` belong to
 M7 and are not in the contract yet. The backend always sends every field (nulls included).
 

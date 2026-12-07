@@ -363,8 +363,10 @@ class RunMixin:
         for t in done:
             self.store.write(t.part, {"status": "done"})
         self.close_stage(done, [s.task for s in states if not s.passed], prompt)
-        msg = f"{prompt}\n\n" + "\n".join(f"{t.agent_id}: {t.action} {t.part} — {t.title}"
-                                          for t in done)
+        msg = f"{prompt}\n\n" + "\n".join(
+            f"{s.task.agent_id}: {s.task.action} {s.task.part} — {s.task.title}"
+            + "".join(f"\n  accepted with open review issue: {i}" for i in s.accepted_issues)
+            for s in states if s.passed)
         if done and self.repo.commit(msg, author="agents"):
             tag, commit = self.repo.checkpoint(", ".join(t.title for t in done)[:120])
             self.publish_assembly(self.run_id)

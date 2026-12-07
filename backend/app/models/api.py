@@ -100,13 +100,19 @@ class AgentMessageRequest(RequestModel):
     text: str = Field(min_length=1, description="Instruction for the running agent")
 
 
+class AgentSignoffRequest(RequestModel):
+    decision: Literal["accept", "send_back"] = Field(
+        description="accept = merge with the open review issues; send_back = keep working")
+    note: str = Field("", description="What to do (send_back), or why it is fine (accept)")
+
+
 class AgentUndoRequest(RequestModel):
     note: str = Field("", description="Optional reason, passed on to the agent")
 
 
 class AgentControlResponse(Model):
     agent_id: str
-    action: Literal["message", "undo", "stop", "continue"]
+    action: Literal["message", "undo", "stop", "continue", "signoff"]
     detail: str
     run_id: str | None = Field(None, description="Set when a follow-up run was started")
 
