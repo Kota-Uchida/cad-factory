@@ -18,8 +18,41 @@ env:
   ANTHROPIC_API_KEY: ""
 
 jobs:
+  # Only the checks a change can affect run: a docs-only change runs nothing, a frontend-only
+  # change skips the backend tests. Edits to this workflow run everything.
+  changes:
+    name: What changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.diff.outputs.backend }}
+      frontend: ${{ steps.diff.outputs.frontend }}
+      contract: ${{ steps.diff.outputs.contract }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            files=ALL  # first push or unknown base: check everything
+          else
+            files=$(git diff --name-only "$BASE" HEAD)
+          fi
+          echo "$files"
+          has() { if [ "$files" = ALL ] || echo "$files" | grep -qE "$1|^\.github/workflows/"; then echo true; else echo false; fi; }
+          {
+            echo "backend=$(has '^(backend/|workspace_template/)')"
+            echo "frontend=$(has '^frontend/')"
+            echo "contract=$(has '^(backend/app/models/|backend/scripts/export_contract\.py|contract/|frontend/src/contract\.ts)')"
+          } >> "$GITHUB_OUTPUT"
+
   backend:
     name: Backend (lint + tests)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -38,10 +71,12 @@ jobs:
       - name: Lint
         run: uv run ruff check app tests scripts
       - name: Tests
-        run: uv run pytest -q
+        run: uv run pytest -q -n auto  # parallel (pytest-xdist)
 
   contract:
     name: Contract is up to date
+    needs: changes
+    if: needs.changes.outputs.contract == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -63,6 +98,8 @@ jobs:
 
   frontend:
     name: Frontend (typecheck, lint, tests, build)
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -88,6 +125,8 @@ jobs:
 
   e2e:
     name: End-to-end (UI + backend, mock agents)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

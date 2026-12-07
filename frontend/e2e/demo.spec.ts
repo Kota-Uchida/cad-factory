@@ -1,10 +1,10 @@
-/** The scripted demo through the UI: pick, run, talk to an agent mid-run, graph and time
- * travel, a sketch on the view, a design review that pauses the run, reset. Runs against
- * LLM_PROVIDER=mock. */
+/** The scripted demo through the UI: pick, a development plan whose first stage builds the
+ * rover, talk to an agent mid-run, graph and time travel, a sketch on the view, a design
+ * review that pauses the run, reset. Runs against LLM_PROVIDER=mock. One test, so the rover
+ * is built only once. */
 import { expect, type Page, test } from '@playwright/test'
 import '../src/cadDemo'
 
-const ROVER = "I'd like a small outdoor rover with a battery I can swap from the top, a Raspberry Pi 5 and a front camera."
 const MOVE_ASK = 'That bracket should sit a little farther back.'
 const FIXED_PANEL = 'Add a fixed top panel to close the top.'
 
@@ -50,9 +50,18 @@ test('the scripted demo, end to end', async ({ page }) => {
     await expect(byId(page, 'pick')).not.toHaveClass(/btn-on/)
   })
 
-  await test.step('three agents build the rover; the camera agent is redirected mid-run', async () => {
-    await byId(page, 'prompt').fill(ROVER)
-    await byId(page, 'run').click()
+  await test.step('the plan agent drafts stages from the brief; the user confirms them', async () => {
+    await byId(page, 'plan-draft').click()
+    await expect(byId(page, 'plan-window')).toContainText('S3 Cooling for the Raspberry Pi 5', { timeout: 60_000 })
+    await expect(byId(page, 'plan-stage-S2')).toContainText('after S1')
+    await byId(page, 'plan-confirm').click()
+    await expect(byId(page, 'plan-window')).toHaveCount(0)
+    await expect(byId(page, 'plan-btn')).toHaveText(/0\/3/)
+  })
+
+  await test.step('stage S1: three agents build the rover; the camera agent is redirected mid-run', async () => {
+    await byId(page, 'plan-run-next').click()
+    await expect(byId(page, 'plan-card')).toContainText('▶ S1', { timeout: 60_000 })
     await expect(byId(page, 'agent-camera')).toBeVisible({ timeout: 60_000 })
     await expect.poll(() => page.evaluate(() => window.cadDemo!.hasPart('camera_bracket')), { timeout: 90_000 }).toBe(true)
     // ask about the bracket where it sits: Ctrl+click opens the anchored chat
@@ -70,6 +79,10 @@ test('the scripted demo, end to end', async ({ page }) => {
     await byId(page, 'tab-log').click()
     await expect(byId(page, 'log')).toContainText(MOVE_ASK)
     await byId(page, 'tab-graph').click()
+    // the stage is done and the next one can run
+    await expect(byId(page, 'plan-card')).toContainText('✅ S1')
+    await expect(byId(page, 'plan-run-next')).toHaveText(/Run S2/)
+    await expect(byId(page, 'plan-btn')).toHaveText(/1\/3/)
   })
 
   await test.step('the graph shows every version; time travel shows an old one in 3D', async () => {
