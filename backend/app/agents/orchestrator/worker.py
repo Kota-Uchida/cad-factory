@@ -210,37 +210,50 @@ class WorkerMixin:
         self.log(f"{t.part}: the visual review still has {n} major issue(s) — accept the part "
                  "or send it back", t.agent_id, "warning")
         try:
-            decision, note = await st.signoff
+            decision, note, answers = await st.signoff
         except asyncio.CancelledError:  # the agent was stopped: withdraw the question
             self.emit(AgentSignoffResolved, agent_id=t.agent_id, decision="cancel")
             raise
         finally:
             st.signoff = None
-        self.emit(AgentSignoffResolved, agent_id=t.agent_id, decision=decision, note=note)
+        self.emit(AgentSignoffResolved, agent_id=t.agent_id, decision=decision, note=note,
+                  answers=[f"#{a['n']} {a['answer']}" for a in answers])
         st.status = prev
+        by_n = {f.n: f for f in st.review_majors}
+        answered = {a["n"]: a for a in answers if a["n"] in by_n}
+        fine = [by_n[n] for n, a in answered.items() if a["answer"] == "fine"]
+        st.dismissed += [f"#{f.n} {f.title or f.issue}" for f in fine]
+        st.review_majors = [f for f in st.review_majors if f not in fine]
         if decision == "accept":
             st.accepted_issues += [f.issue for f in st.review_majors] + ([note] if note else [])
             st.review_majors = []
-            st.step = "Accepted by you with open review issues"
+            st.step = "Accepted by you"
             self.agent_update(st)
             return None
         st.extra_reviews += 1
-        st.step = f"Sent back by you: {note[:80]}" if note else "Sent back by you"
+        st.step = "Sent back by you"
         self.agent_update(st)
+        lines = ["The human answered the open points of your last visual review:"]
+        for n, a in sorted(answered.items()):
+            f = by_n[n]
+            what = {"fix": "fix it as the review suggests",
+                    "fine": "it is fine, leave it (the review was wrong here)",
+                    "other": f"do this instead: {a['note']}"}[a["answer"]]
+            lines.append(f"- #{n} {f.title or f.issue}: {what}")
+        if note:
+            lines.append(f"Their note: {note}")
+        lines.append("Do that, run build_and_check, then finish: you get one more review.")
         msgs = [m["content"] for m in self.take_inbox(st)]
-        return "\n\n".join(msgs + [
-            "The human looked at the open major issues of your last visual review and sent "
-            "the part back. " + (f"Their note: {note}\n" if note else "")
-            + "Fix the major issues, run build_and_check, then finish: you get one more "
-              "review. If a point is wrong, say why in your final message."])
+        return "\n\n".join(msgs + ["\n".join(lines)])
 
-    def resolve_signoff(self, agent_id: str, decision: str, note: str = "") -> str:
+    def resolve_signoff(self, agent_id: str, decision: str, note: str = "",
+                        answers: list[dict] | None = None) -> str:
         st = self.workers.get(agent_id)
         if st is None:
             raise KeyError(agent_id)
         if st.signoff is None or st.signoff.done():
             raise RuntimeError(f"{agent_id} is not waiting for a sign-off")
-        st.signoff.set_result((decision, note.strip()))
+        st.signoff.set_result((decision, note.strip(), answers or []))
         return "accepted: it merges with the open issues" if decision == "accept" else \
             "sent back: the agent continues"
 
@@ -265,21 +278,24 @@ class WorkerMixin:
         self.agent_update(st)
         builds, spec = dict(self.last_good), self.store.build_spec()
 
-        def sheet() -> tuple[bytes, str]:
+        def sheet():
             geoms = {p: load_geometry(b) for p, b in builds.items()}
-            png = review_sheet(geoms, t.part, t.color)
-            return png, findings_text(part_checks(t.part, geoms, spec))
+            return (review_sheet(geoms, t.part, t.color),
+                    findings_text(part_checks(t.part, geoms, spec)))
 
-        png, checks = await asyncio.to_thread(sheet)
-        out = self.build_root / "_review" / (self.run_id or "x") / f"{t.agent_id}_{st.reviews}.png"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_bytes(png)
+        rs, checks = await asyncio.to_thread(sheet)
         st.reviewed_vid = st.head_vid
         script = (self.ws / "parts" / f"{t.part}.py").read_text(encoding="utf-8") \
             if (self.ws / "parts" / f"{t.part}.py").exists() else ""
         verdict, summary, findings = await review_part(
-            self, t, png, checks, script=script, forced=st.gate_failures,
-            warnings=st.gate_warnings)
+            self, t, rs.png, checks, script=script, forced=st.gate_failures,
+            warnings=st.gate_warnings, locate=rs.locate, dismissed=st.dismissed)
+        # the model saw the clean sheet; the human and the agent card get numbered pins on it
+        png = await asyncio.to_thread(
+            rs.annotate, [(f.n, f.severity, f.pin) for f in findings if f.pin])
+        out = self.build_root / "_review" / (self.run_id or "x") / f"{t.agent_id}_{st.reviews}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(png)
         st.review_findings = len(findings)
         st.review_majors = [f for f in findings if f.severity == "major"]
         st.last_review = self.emit(AgentReview, agent_id=t.agent_id, part=t.part, version_id=st.head_vid,

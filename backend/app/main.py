@@ -194,7 +194,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def agent_signoff(run_id: str, agent_id: str, req: AgentSignoffRequest):
         """Accept a part whose visual review still has major issues, or send it back."""
         return _control(run_id, agent_id, "signoff",
-                        lambda: orch.resolve_signoff(agent_id, req.decision, req.note))
+                        lambda: orch.resolve_signoff(agent_id, req.decision, req.note,
+                                                     [a.model_dump() for a in req.answers]))
 
     @app.post("/api/runs/{run_id}/agents/{agent_id}/stop",
               response_model=AgentControlResponse, responses=errors)

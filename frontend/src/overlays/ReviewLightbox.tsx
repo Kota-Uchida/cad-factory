@@ -1,7 +1,7 @@
 /** A visual review full size: the four rendered views and the critique beside them. */
 import { useEffect } from 'react'
 import { useStore } from '../store/store'
-import { VERDICT } from '../panels/ReviewBox'
+import { FindingTitle, VERDICT } from '../panels/ReviewBox'
 
 export function ReviewLightbox() {
   const r = useStore((s) => (s.reviewOpen ? s.reviews[s.reviewOpen] : undefined))
@@ -25,11 +25,11 @@ export function ReviewLightbox() {
           </div>
           <div className={`mt-1 ${r.verdict === 'looks_good' ? 'text-ok' : 'text-warn'}`}>{VERDICT[r.verdict]} · review {r.round}</div>
           <p className="mt-2">{r.summary}</p>
-          {r.findings.map((f, i) => (
-            <div key={i} className="mt-2 rounded-md border border-line p-2">
-              <div><span className={f.severity === 'major' ? 'text-err' : 'text-warn'}>{f.severity}</span> · view {f.view}</div>
-              <div className="mt-0.5">{f.issue}</div>
-              <div className="mt-0.5 text-muted">→ {f.suggestion}</div>
+          {r.findings.map((f) => (
+            <div key={f.n} className="mt-2 rounded-md border border-line p-2">
+              <b className="flex"><FindingTitle f={f} /></b>
+              <div className="mt-1 text-xs">{f.issue}</div>
+              <div className="mt-0.5 text-xs text-muted">→ {f.suggestion}</div>
             </div>
           ))}
           <p className="mt-3 text-xs text-muted">The agent got this review as text and decides what to change.</p>

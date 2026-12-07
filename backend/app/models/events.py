@@ -307,10 +307,14 @@ class VisualVerdict(StrEnum):
 
 
 class ReviewFinding(Model):
+    n: int = Field(1, description="Its number in the review (the pin's label), from 1")
     severity: Literal["major", "minor"]
+    title: str = Field("", description="A few words for the UI, e.g. 'Holes cut into the Pi'")
     view: int = Field(description="Which view of the sheet (1 = assembly, 2-4 = close-ups)")
     issue: str
     suggestion: str
+    pin: Vec3 | None = Field(None, description="Where it is on the part (mm, design frame); "
+                             "null if the reviewer gave no position or nothing was there")
 
 
 class AgentReview(EventBase):
@@ -351,6 +355,7 @@ class AgentSignoffResolved(EventBase):
     agent_id: AgentId
     decision: Literal["accept", "send_back", "cancel"]
     note: str = ""
+    answers: list[str] = Field(default_factory=list, description="e.g. '#1 fix', '#2 fine'")
 
 
 class AgentMessage(EventBase):

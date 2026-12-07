@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import logging
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from ..models.events import ReviewFinding, VisualVerdict
@@ -56,8 +57,11 @@ Then judge, against the part's task and the product brief:
 Numeric checks (wall thickness, overhangs, floating) are given to you; do not repeat them
 unless the image shows something they miss.
 
-Be concrete and brief. Report at most 4 issues, most important first, each with the view
-number and a suggestion the agent can apply in build123d. "major" = the part does not do its
+Be concrete and brief. Report at most 4 issues, most important first. Each has a title of
+at most 6 words for a busy human (e.g. "Holes cut into the Pi"), the view and the point in
+that view where it is (x, y as fractions of the view, from its top-left corner; it becomes a
+pin on the part, so point at the feature itself), and a suggestion the agent can apply in
+build123d. "major" = the part does not do its
 job, clearly looks wrong or carries features without a purpose; "minor" = would make it
 better. Something hidden in every view may still exist: check the script before calling it
 missing. If it looks right, answer looks_good with no issues: do not invent problems.
@@ -71,10 +75,16 @@ SCHEMA = {
         "summary": {"type": "string", "description": "One sentence: what you see overall"},
         "findings": {"type": "array", "items": {
             "type": "object", "additionalProperties": False,
-            "required": ["severity", "view", "issue", "suggestion"],
+            "required": ["severity", "title", "view", "x", "y", "issue", "suggestion"],
             "properties": {
                 "severity": {"type": "string", "enum": ["major", "minor"]},
-                "view": {"type": "integer", "description": "1-4"},
+                "title": {"type": "string",
+                          "description": "At most 6 words, for a busy human (no sentence)"},
+                "view": {"type": "integer", "description": "1-4; prefer a close-up (2-4)"},
+                "x": {"type": "number", "description": "Where the issue is in that view: "
+                      "fraction of the view's width from its left edge, 0-1"},
+                "y": {"type": "number", "description": "Fraction of the view's height from "
+                      "its top edge, 0-1"},
                 "issue": {"type": "string"},
                 "suggestion": {"type": "string"}}}}},
 }
@@ -85,7 +95,8 @@ def uses_mock(orch: Orchestrator) -> bool:
 
 
 def user_text(orch: Orchestrator, task: Task, checks: str, script: str = "",
-              forced: list[str] | None = None, warnings: list[str] | None = None) -> str:
+              forced: list[str] | None = None, warnings: list[str] | None = None,
+              dismissed: list[str] | None = None) -> str:
     from ..agents.brief import brief_prompt_text
 
     kind = "new part" if task.action == "add" else "edited part"
@@ -107,6 +118,9 @@ def user_text(orch: Orchestrator, task: Task, checks: str, script: str = "",
         "unless the task explains it; report it if you can see its cause): "
         + ("; ".join(warnings or [])[:2000] or "none."),
         "",
+        "The human looked at these points of earlier reviews and said they are fine; do not "
+        "raise them again: " + ("; ".join(dismissed or [])[:2000] or "none."),
+        "",
         f"The part's script (parts/{task.part}.py):",
         "```python",
         script[:12000] or "(not available)",
@@ -119,7 +133,8 @@ MOCK = {
     "camera_bracket": {
         "verdict": "looks_good",
         "summary": "An L bracket with a forward-facing camera at the front edge of the deck.",
-        "findings": [{"severity": "minor", "view": 2,
+        "findings": [{"severity": "minor", "title": "Thin gussets look tacked on",
+                      "view": 2, "x": 0.5, "y": 0.5,
                       "issue": "The gussets are thin plates flush with the upright's sides; they "
                                "read as an afterthought.",
                       "suggestion": "Make them triangular ribs with a soft fillet where they "
@@ -132,10 +147,27 @@ def mock_review(part: str) -> dict:
                            "summary": f"{part} looks plausible for its task.", "findings": []})
 
 
+Locate = Callable[[int, float, float], list[float] | None]
+
+
+def _title(f: dict) -> str:
+    title = " ".join(str(f.get("title") or "").split()[:8])
+    return title or " ".join(str(f.get("issue", "")).split()[:6])
+
+
+def _num(v, default: float = 0.5) -> float:
+    try:
+        return min(max(float(v), 0.0), 1.0)
+    except (TypeError, ValueError):
+        return default
+
+
 async def review_part(orch: Orchestrator, task: Task, sheet_png: bytes, checks: str,
                       script: str = "", forced: list[str] | None = None,
-                      warnings: list[str] | None = None,
+                      warnings: list[str] | None = None, locate: Locate | None = None,
+                      dismissed: list[str] | None = None,
                       ) -> tuple[VisualVerdict, str, list[ReviewFinding]]:
+    """``locate(view, x, y)`` turns a finding's point into a 3D pin (ReviewSheet.locate)."""
     if uses_mock(orch):
         data = mock_review(task.part)
     else:
@@ -143,12 +175,17 @@ async def review_part(orch: Orchestrator, task: Task, sheet_png: bytes, checks: 
 
         url = "data:image/png;base64," + base64.b64encode(sheet_png).decode()
         data, _ = await llm.structured(
-            orch, system=SYSTEM, user=user_text(orch, task, checks, script, forced, warnings),
+            orch, system=SYSTEM, user=user_text(orch, task, checks, script, forced, warnings, dismissed),
             schema=SCHEMA, name="visual_review", images=[url])
-    findings = [ReviewFinding(severity="major" if f.get("severity") == "major" else "minor",
-                              view=min(max(int(f.get("view") or 1), 1), 4),
-                              issue=f.get("issue", ""), suggestion=f.get("suggestion", ""))
-                for f in (data.get("findings") or [])][:4]
+    findings = []
+    for i, f in enumerate((data.get("findings") or [])[:4]):
+        view = min(max(int(f.get("view") or 1), 1), 4)
+        pin = locate(view, _num(f.get("x")), _num(f.get("y"))) \
+            if locate and "x" in f and "y" in f else None
+        findings.append(ReviewFinding(
+            n=i + 1, severity="major" if f.get("severity") == "major" else "minor",
+            title=_title(f), view=view, issue=f.get("issue", ""),
+            suggestion=f.get("suggestion", ""), pin=pin))
     verdict = VisualVerdict(data.get("verdict", "looks_good"))
     log.info("visual review of %s: %s (%d issues)", task.part, verdict, len(findings))
     return verdict, data.get("summary", ""), findings
@@ -157,6 +194,7 @@ async def review_part(orch: Orchestrator, task: Task, sheet_png: bytes, checks: 
 def review_text(verdict: VisualVerdict, summary: str, findings: list[ReviewFinding]) -> str:
     """The review as the agent reads it."""
     lines = [f"Visual review: {verdict.value.replace('_', ' ')}. {summary}".strip()]
-    lines += [f"- [{f.severity}] (view {f.view}) {f.issue} Suggestion: {f.suggestion}"
-              for f in findings]
+    lines += [f"- #{f.n} [{f.severity}] (view {f.view}"
+              + (f", near {[round(v) for v in f.pin]} mm" if f.pin else "")
+              + f") {f.issue} Suggestion: {f.suggestion}" for f in findings]
     return "\n".join(lines)

@@ -107,6 +107,8 @@
   .pinnum, .pinnum-static { display: block; width: 18px; height: 18px; border-radius: 9px; background: var(--color-pick); color: #fff;
                             font: 600 11px/18px system-ui; text-align: center; flex: none; }
   .pinnum { transform: translate(-50%, -150%); box-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
+  .pinlabel { position: absolute; left: 12px; top: -27px; white-space: nowrap; font: 500 11px/16px system-ui; color: #fff;
+              background: rgba(24, 24, 27, .85); border-radius: 4px; padding: 0 5px; }
 
   /* run graph */
   .grow-row { position: absolute; left: 0; right: 0; height: 28px; display: flex; align-items: center; gap: 7px; white-space: nowrap;

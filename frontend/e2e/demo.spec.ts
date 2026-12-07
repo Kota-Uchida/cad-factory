@@ -111,6 +111,9 @@ test('the scripted demo, end to end', async ({ page }) => {
     await expect(byId(page, 'review-lightbox')).toContainText('triangular ribs')
     await page.keyboard.press('Escape')
     await expect(byId(page, 'review-lightbox')).toHaveCount(0)
+    // the selected agent's findings are numbered pins on its part in 3D
+    await byId(page, 'agent-camera').locator('b').first().click()
+    await expect(byId(page, 'pin-camera-1')).toBeVisible()
   })
 
   await test.step('the graph shows every version; time travel shows an old one in 3D', async () => {

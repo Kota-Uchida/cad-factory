@@ -100,16 +100,35 @@ class AgentMessageRequest(RequestModel):
     text: str = Field(min_length=1, description="Instruction for the running agent")
 
 
+class FindingAnswer(RequestModel):
+    n: int = Field(description="The finding's number (its pin)")
+    answer: Literal["fix", "fine", "other"] = Field(
+        description="fix = do what the review suggests; fine = the review is wrong or it does "
+                    "not matter; other = do what the note says")
+    note: str = Field("", description="Required for other")
+
+
 class AgentSignoffRequest(RequestModel):
-    decision: Literal["accept", "send_back"] = Field(
-        description="accept = merge with the open review issues; send_back = keep working")
-    note: str = Field("", description="What to do (send_back, required), or why it is fine "
-                      "(accept)")
+    """One click per finding (DESIGN §6.2). Without ``decision`` it follows from the answers:
+    all fine = accept, otherwise send back."""
+
+    answers: list[FindingAnswer] = Field(default_factory=list)
+    decision: Literal["accept", "send_back"] | None = Field(
+        None, description="accept = merge with the open review issues; send_back = keep working")
+    note: str = Field("", description="Anything else for the agent")
 
     @model_validator(mode="after")
-    def _send_back_needs_a_note(self) -> AgentSignoffRequest:
-        if self.decision == "send_back" and not self.note.strip():
-            raise ValueError("send_back needs a note: say what the agent should do differently")
+    def _complete(self) -> AgentSignoffRequest:
+        if any(a.answer == "other" and not a.note.strip() for a in self.answers):
+            raise ValueError("'other' needs a note: say what the agent should do instead")
+        if self.decision is None:
+            if not self.answers:
+                raise ValueError("give an answer per finding, or a decision")
+            self.decision = "accept" if all(a.answer == "fine" for a in self.answers) \
+                else "send_back"
+        if self.decision == "send_back" and not self.note.strip() and \
+                not any(a.answer != "fine" for a in self.answers):
+            raise ValueError("send_back needs a note or a finding to fix")
         return self
 
 

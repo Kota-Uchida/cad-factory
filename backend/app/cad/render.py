@@ -12,6 +12,7 @@ whole assembly and three close-ups of the part, the part in its colour and the r
 from __future__ import annotations
 
 import io
+from dataclasses import dataclass, field
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -48,10 +49,63 @@ def _camera(view: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return right, np.cross(back, right), back
 
 
+@dataclass
+class Frame:
+    """What a view saw, to map an image point back to the 3D point under it."""
+
+    rot: np.ndarray  # world -> camera
+    centre: np.ndarray
+    scale: float
+    size: tuple[int, int]
+    zbuf: np.ndarray  # (h, w) camera z of the nearest surface, -inf = background
+    pid: np.ndarray  # (h, w) index into the rendered items, -1 = background
+
+    def locate(self, fx: float, fy: float, prefer: int | None = None,
+               radius: float = 0.08) -> np.ndarray | None:
+        """World point (mm) under the image point (fx, fy as fractions of width/height),
+        snapped to the nearest surface within ``radius`` (fraction of the width), on item
+        ``prefer`` if one is near. None if nothing is near."""
+        w, h = self.size
+        px, py = fx * w, fy * h
+        r = radius * w
+        ys, xs = np.mgrid[max(0, int(py - r)):min(h, int(py + r) + 1),
+                          max(0, int(px - r)):min(w, int(px + r) + 1)]
+        if not xs.size:
+            return None
+        d2 = (xs + 0.5 - px) ** 2 + (ys + 0.5 - py) ** 2
+        ids = self.pid[ys, xs]
+        for mask in ((ids == prefer) if prefer is not None else None, ids >= 0):
+            if mask is None:
+                continue
+            ok = mask & (d2 <= r * r)
+            if ok.any():
+                k = np.argmin(np.where(ok, d2, np.inf))
+                x, y = xs.flat[k], ys.flat[k]
+                cam = np.array([(x + 0.5 - w / 2) / self.scale + self.centre[0],
+                                (h / 2 - (y + 0.5)) / self.scale + self.centre[1],
+                                self.zbuf[y, x]])
+                return cam @ self.rot  # rot is orthonormal: inverse = transpose
+        return None
+
+    def project(self, point: np.ndarray) -> tuple[float, float]:
+        """Image position (fractions of width/height) of a world point."""
+        w, h = self.size
+        c = np.asarray(point, dtype=float) @ self.rot.T
+        return (((c[0] - self.centre[0]) * self.scale + w / 2) / w,
+                (h / 2 - (c[1] - self.centre[1]) * self.scale) / h)
+
+
 def render(items: list[tuple[Mesh, np.ndarray]], view: str, size: tuple[int, int],
            focus: tuple[np.ndarray, np.ndarray], margin: float = 0.08) -> np.ndarray:
     """RGB float image (h, w, 3) of the meshes, framing ``focus`` (lo, hi). Each mesh has one
     colour (3,) or one per triangle (n, 3)."""
+    return render_frame(items, view, size, focus, margin)[0]
+
+
+def render_frame(items: list[tuple[Mesh, np.ndarray]], view: str, size: tuple[int, int],
+                 focus: tuple[np.ndarray, np.ndarray], margin: float = 0.08
+                 ) -> tuple[np.ndarray, Frame]:
+    """``render`` plus the view's Frame (camera and depth, for ``Frame.locate``)."""
     w, h = size
     right, up, back = _camera(view)
     rot = np.stack([right, up, back])  # world -> camera
@@ -77,7 +131,8 @@ def render(items: list[tuple[Mesh, np.ndarray]], view: str, size: tuple[int, int
         colours.append(colour[keep] if colour.ndim == 2 else np.broadcast_to(colour, (len(t), 3)))
         ids.append(np.full(len(t), k))
     if not tris:
-        return np.broadcast_to(BACKGROUND, (h, w, 3)).copy()
+        return np.broadcast_to(BACKGROUND, (h, w, 3)).copy(), Frame(
+            rot, centre, scale, (w, h), np.full((h, w), -np.inf), np.full((h, w), -1))
     t = np.concatenate(tris)
     src = np.arange(len(t))  # index of the original triangle (normal, colour, id)
     normal, colour, part = np.concatenate(normals), np.concatenate(colours), np.concatenate(ids)
@@ -157,7 +212,7 @@ def render(items: list[tuple[Mesh, np.ndarray]], view: str, size: tuple[int, int
         edge[b] |= e
     img = img.reshape(h, w, 3)
     img[edge] = img[edge] * 0.35
-    return img
+    return img, Frame(rot, centre, scale, (w, h), zbuf.reshape(h, w), pid)
 
 
 def _png(img: np.ndarray) -> Image.Image:
@@ -170,9 +225,56 @@ def _bbox(geoms: list[PartGeometry]) -> tuple[np.ndarray, np.ndarray]:
     return np.min([x.min(0) for x in v], axis=0), np.max([x.max(0) for x in v], axis=0)
 
 
+PIN_COLOURS = {"major": (220, 38, 38), "minor": (217, 119, 6)}
+
+
+@dataclass
+class ReviewSheet:
+    """The review image and what each view saw (DESIGN §6.2): ``locate`` turns a point the
+    reviewer names on a view into a 3D pin on the part; ``annotate`` draws numbered pins."""
+
+    png: bytes
+    tile: tuple[int, int]
+    frames: list[Frame] = field(default_factory=list)
+    part_index: int = 0  # the reviewed part in each frame's item ids
+
+    def locate(self, view: int, fx: float, fy: float) -> list[float] | None:
+        """3D point (mm) under (fx, fy) in view 1..4, fractions of the view's size."""
+        if not 1 <= view <= len(self.frames):
+            return None
+        p = self.frames[view - 1].locate(min(max(fx, 0.0), 1.0), min(max(fy, 0.0), 1.0),
+                                         prefer=self.part_index)
+        return None if p is None else [round(float(v), 2) for v in p]
+
+    def annotate(self, pins: list[tuple[int, str, list[float]]]) -> bytes:
+        """The sheet with a numbered circle at each pin (number, severity, 3D point) in every
+        close-up (views 2-4) where it is on screen."""
+        sheet = Image.open(io.BytesIO(self.png)).convert("RGB")
+        draw = ImageDraw.Draw(sheet)
+        tw, th = self.tile
+        for k, frame in enumerate(self.frames):
+            if k == 0:
+                continue  # the overview is too small for pins
+            ox, oy = (k % 2) * tw, (k // 2) * th
+            for n, severity, point in pins:
+                fx, fy = frame.project(np.array(point))
+                if not (0.02 <= fx <= 0.98 and 0.06 <= fy <= 0.98):
+                    continue
+                x, y = ox + fx * tw, oy + fy * th
+                colour = PIN_COLOURS.get(severity, PIN_COLOURS["minor"])
+                draw.ellipse((x - 10, y - 10, x + 10, y + 10), fill=colour,
+                             outline=(255, 255, 255), width=2)
+                label = str(n)
+                tx = draw.textlength(label)
+                draw.text((x - tx / 2, y - 6), label, fill=(255, 255, 255))
+        buf = io.BytesIO()
+        sheet.save(buf, "PNG", optimize=True)
+        return buf.getvalue()
+
+
 def review_sheet(geoms: dict[str, PartGeometry], part: str, colour: str,
-                 tile: tuple[int, int] = (512, 384), supersample: float = 1.5) -> bytes:
-    """PNG: the assembly overview and three close-ups of ``part`` (in ``colour``)."""
+                 tile: tuple[int, int] = (512, 384), supersample: float = 1.5) -> ReviewSheet:
+    """The assembly overview and three close-ups of ``part`` (in ``colour``)."""
     with _LOCK:
         items, base = [], []
         greys = [0.80, 0.72, 0.86, 0.76]
@@ -191,12 +293,15 @@ def review_sheet(geoms: dict[str, PartGeometry], part: str, colour: str,
         big = (round(tile[0] * supersample), round(tile[1] * supersample))
         sheet = Image.new("RGB", (tile[0] * 2, tile[1] * 2), "white")
         draw = ImageDraw.Draw(sheet)
+        frames = []
         for k, (what, view, focus) in enumerate(shots):
-            img = _png(render(everything, view, big, focus)).resize(tile, Image.LANCZOS)
+            rgb, frame = render_frame(everything, view, big, focus)
+            frames.append(frame)
+            img = _png(rgb).resize(tile, Image.LANCZOS)
             x, y = (k % 2) * tile[0], (k // 2) * tile[1]
             sheet.paste(img, (x, y))
             draw.rectangle((x, y, x + tile[0] - 1, y + tile[1] - 1), outline=(200, 200, 205))
             draw.text((x + 8, y + 6), f"{k + 1}. {what} - {view} view", fill=(40, 40, 50))
     buf = io.BytesIO()
     sheet.save(buf, "PNG", optimize=True)
-    return buf.getvalue()
+    return ReviewSheet(buf.getvalue(), tile, frames, part_index=len(base))

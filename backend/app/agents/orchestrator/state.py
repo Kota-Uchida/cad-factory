@@ -59,6 +59,7 @@ class WorkerState:
     extra_reviews: int = 0  # granted by the human (send back)
     signoff: asyncio.Future | None = None  # waiting for the human's accept / send back
     accepted_issues: list[str] = field(default_factory=list)  # majors the human accepted
+    dismissed: list[str] = field(default_factory=list)  # findings the human called wrong
     passed: bool = False
     last_failed: bool = False
     # realtime view (contract v0.2): code versions, previews, geometry diffs

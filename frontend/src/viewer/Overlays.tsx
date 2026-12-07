@@ -4,7 +4,8 @@ import { Html } from '@react-three/drei'
 import { useEffect, useMemo } from 'react'
 import { Box3, Box3Helper, Color, Vector3 } from 'three'
 import { calloutColor } from '../actions/sketch'
-import type { BBox } from '../contract'
+import type { BBox, ReviewFinding } from '../contract'
+import { PIN_COLOR } from '../panels/ReviewBox'
 import { isActive, type State } from '../store/reducer'
 import { useStore } from '../store/store'
 import { useFlash } from './flash'
@@ -88,6 +89,31 @@ export function IntentRegions() {
             <span className="pinnum" style={{ background: calloutColor(c.callout) }}>{c.callout}</span>
           </Html>
         </group>
+      ))}
+    </>
+  )
+}
+
+/** World frame: numbered pins of the visual review findings (DESIGN §6.2), for agents waiting
+ * for your sign-off and for the selected agent, matching the numbers on its card. */
+export function ReviewPins() {
+  const attention = useStore((s) => s.attention)
+  const reviews = useStore((s) => s.reviews)
+  const selected = useStore((s) => s.selected)
+  const pins = useMemo(() => {
+    const out = new Map<string, ReviewFinding[]>()
+    for (const a of attention) if (a.kind === 'signoff') out.set(a.e.agent_id, a.e.findings)
+    const r = selected ? reviews[selected] : undefined
+    if (r && !out.has(r.agent_id)) out.set(r.agent_id, r.findings)
+    return [...out].flatMap(([agent, fs]) => fs.filter((f) => f.pin).map((f) => ({ agent, f })))
+  }, [attention, reviews, selected])
+  return (
+    <>
+      {pins.map(({ agent, f }) => (
+        <Html key={`${agent}-${f.n}`} position={f.pin!} zIndexRange={[14, 14]} style={{ pointerEvents: 'none' }}>
+          <span className="pinnum" data-testid={`pin-${agent}-${f.n}`} style={{ background: PIN_COLOR[f.severity] }}>{f.n}</span>
+          <span className="pinlabel">{f.title}</span>
+        </Html>
       ))}
     </>
   )

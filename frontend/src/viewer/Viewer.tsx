@@ -9,7 +9,7 @@ import { DemoBridge } from './DemoBridge'
 import { ChecksScene } from './ChecksOverlay'
 import { DesignFrame } from './DesignFrame'
 import { StudioEnvironment } from './Environment'
-import { GlbOverlays, IntentRegions, WorldOverlays } from './Overlays'
+import { GlbOverlays, IntentRegions, ReviewPins, WorldOverlays } from './Overlays'
 import { Pickable } from './Pickable'
 import { ChatAnchors, PickHighlights } from './PickLayer'
 import { SketchBridge } from './SketchBridge'
@@ -41,6 +41,7 @@ export function Viewer() {
       </DesignFrame>
       <WorldOverlays />
       <IntentRegions />
+      <ReviewPins />
       <ChecksScene />
       <ChatAnchors />
       <DemoBridge />

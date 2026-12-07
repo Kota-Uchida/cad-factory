@@ -317,7 +317,8 @@ function reduce(s: State, e: Event): State {
       }, e.ts, `[${e.agent_id}] 👁 waiting for you: the visual review still has ${e.findings.length} major issue(s)`, 'warning')
     case 'agent.signoff_resolved':
       return addLog({ ...s, attention: s.attention.filter((a) => a.key !== `signoff-${e.agent_id}`) },
-        e.ts, `[${e.agent_id}] 👁 ${{ accept: 'accepted with open issues', send_back: 'sent back', cancel: 'sign-off withdrawn' }[e.decision]}${e.note ? `: ${e.note}` : ''}`)
+        e.ts, `[${e.agent_id}] 👁 ${{ accept: 'accepted', send_back: 'sent back', cancel: 'sign-off withdrawn' }[e.decision]}`
+        + `${e.answers.length ? ` (${e.answers.join(', ')})` : ''}${e.note ? `: ${e.note}` : ''}`)
 
     case 'gate.report':
       return { ...s, gate: e, clashes: e.conflicts }

@@ -70,8 +70,9 @@ Two developers working in parallel: **BE** owns `backend/` and `workspace_templa
 - Visual review (DESIGN §6.2, 2026-12-07): when an agent's part is done (its own call, or
   automatically when it finishes), `app/cad/render.py` renders it headlessly (numpy, no
   GPU/X) and a vision model critiques it against the task, brief and script, looking first
-  for unnecessary features. At most two per agent per run (the human can grant more). Open
-  major findings at finish wait for the human: accept (merge) or send back. Workers follow
+  for unnecessary features. Findings are short titles pinned in 3D (`ReviewSheet.locate`).
+  At most two per agent per run (the human can grant more). Open major findings at finish
+  wait for the human: Fix / Fine / Other per pin, or merge as is. Keep UI text short. Workers follow
   design rules (every feature has a purpose, no local patching, model carried items as
   components).
 - Screw access (DESIGN §6): the driver space is a slim bit then the full driver; a part's own

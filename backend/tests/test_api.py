@@ -81,6 +81,9 @@ def test_unknown_request_fields_are_rejected(client):
 def test_sending_a_part_back_needs_a_note(client):
     url = "/api/runs/r_x/agents/a/signoff"
     assert client.post(url, json={"decision": "send_back", "note": "  "}).status_code == 422
+    assert client.post(url, json={"answers": [{"n": 1, "answer": "other"}]}).status_code == 422
+    assert client.post(url, json={}).status_code == 422
+    assert client.post(url, json={"answers": [{"n": 1, "answer": "fix"}]}).status_code == 404
     # a valid request reaches the run check (no such run here)
     assert client.post(url, json={"decision": "accept"}).status_code == 404
 

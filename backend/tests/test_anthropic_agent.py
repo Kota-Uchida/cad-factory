@@ -214,7 +214,7 @@ async def test_finishing_without_a_review_gets_one_and_the_agent_continues(orch,
 
     seen = {}
 
-    async def fake_review(o, task, png, checks, script="", forced=None, warnings=None):
+    async def fake_review(o, task, png, checks, script="", forced=None, warnings=None, **kw):
         seen.update(script=script, forced=forced)
         return VisualVerdict.needs_changes, "A cube.", [ReviewFinding(
             severity="major", view=2, issue="A stub ends in nothing.", suggestion="Remove it.")]
@@ -241,6 +241,6 @@ async def test_finishing_without_a_review_gets_one_and_the_agent_continues(orch,
     assert len(fake.calls) == 4  # the review's message made the agent take one more turn
     note = fake.calls[3]["messages"][-1]["content"][0]["text"]
     assert note.startswith("Before you finish, the orchestrator had your part looked at")
-    assert "- [major] (view 2) A stub ends in nothing." in note
+    assert "- #1 [major] (view 2) A stub ends in nothing." in note
     assert seen["script"] == PART and seen["forced"] == []
     assert st.reviews == 1 and st.passed  # unchanged since the review: no second one

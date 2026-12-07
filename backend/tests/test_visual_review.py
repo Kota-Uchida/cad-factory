@@ -46,11 +46,41 @@ def test_render_draws_parts_in_their_colours_with_depth_and_outlines():
 def test_review_sheet_is_a_png_with_four_views():
     plate = geom("plate", Pos(0, 0, 5) * Box(200, 200, 10))
     block = geom("block", Pos(50, 0, 30) * Box(40, 40, 40))
-    png = review_sheet({"plate": plate, "block": block}, "block", "#3B82F6", tile=(160, 120))
-    im = Image.open(io.BytesIO(png))
+    rs = review_sheet({"plate": plate, "block": block}, "block", "#3B82F6", tile=(160, 120))
+    im = Image.open(io.BytesIO(rs.png))
     assert im.size == (320, 240)
     px = np.asarray(im.convert("RGB")).reshape(-1, 3)
     assert ((px[:, 2] > 180) & (px[:, 0] < 120)).sum() > 500  # the part in its (blue) colour
+
+
+def test_a_point_on_a_view_becomes_a_3d_pin_on_the_part():
+    plate = geom("plate", Pos(0, 0, 5) * Box(200, 200, 10))
+    block = geom("block", Pos(50, 0, 30) * Box(40, 40, 40))  # top face at z = 50
+    rs = review_sheet({"plate": plate, "block": block}, "block", "#3B82F6", tile=(160, 120))
+    x, y, z = rs.locate(4, 0.5, 0.5)  # the middle of the top close-up
+    assert z == pytest.approx(50, abs=0.5) and abs(x - 50) < 20 and abs(y) < 20
+    # a point just off the part snaps to it rather than to the plate around it
+    fx, fy = rs.frames[3].project(np.array([50, 0, 50]))
+    assert rs.locate(4, fx + 0.12, fy)[2] == pytest.approx(50, abs=0.5)
+    assert rs.locate(9, 0.5, 0.5) is None
+    pinned = np.asarray(Image.open(io.BytesIO(rs.annotate([(1, "major", [x, y, z])]))).convert("RGB"))
+    red = (pinned[..., 0] > 200) & (pinned[..., 1] < 60) & (pinned[..., 2] < 60)
+    assert red.sum() > 100  # a red numbered pin in the close-ups
+
+
+async def test_findings_get_short_titles_numbers_and_pins(orch):
+    st = WorkerState(Task("camera", "camera_bracket", "add", "Camera", "", None, "pla"))
+    seen = []
+
+    def locate(view, x, y):
+        seen.append((view, x, y))
+        return [1.0, 2.0, 3.0]
+
+    _, _, (f,) = await review_mod.review_part(orch, st.task, b"png", "", locate=locate)
+    assert (f.n, f.title, f.pin) == (1, "Thin gussets look tacked on", [1.0, 2.0, 3.0])
+    assert seen == [(2, 0.5, 0.5)]
+    assert "#1 [minor] (view 2, near [1, 2, 3] mm)" in review_mod.review_text(
+        VisualVerdict.looks_good, "x", [f])
 
 
 @pytest.fixture
@@ -101,7 +131,7 @@ async def test_findings_reach_the_agent_and_the_model_sees_the_image(orch, monke
     text = await orch.visual_review(st)
     assert seen["name"] == "visual_review" and seen["images"][0].startswith("data:image/png")
     assert "Task: Chassis. Hold the camera." in seen["user"]
-    assert "- [major] (view 2) The camera faces backwards. Suggestion: Rotate" in text
+    assert "- #1 [major] (view 2) The camera faces backwards. Suggestion: Rotate" in text
     assert "Fix the major issues" in text
     verdict, _, findings = await review_mod.review_part(orch, st.task, b"png", "")
     assert verdict is VisualVerdict.needs_changes and findings[0].view == 2
@@ -112,7 +142,7 @@ async def test_before_finish_reviews_once_and_again_only_after_changes(orch, mon
 
     calls = []
 
-    async def fake_review(o, task, png, checks, script="", forced=None, warnings=None):
+    async def fake_review(o, task, png, checks, script="", forced=None, warnings=None, **kw):
         calls.append(forced)
         return VisualVerdict.needs_changes, "x", [ReviewFinding(
             severity="minor", view=2, issue="Thin gussets.", suggestion="Ribs.")]
@@ -152,7 +182,7 @@ async def test_open_major_findings_wait_for_the_human(orch, monkeypatch):
 
     calls = []
 
-    async def fake_review(o, task, png, checks, script="", forced=None, warnings=None):
+    async def fake_review(o, task, png, checks, script="", forced=None, warnings=None, **kw):
         calls.append(warnings)
         return VisualVerdict.needs_changes, "Backwards.", [ReviewFinding(
             severity="major", view=2, issue="The camera faces backwards.", suggestion="Turn it.")]
@@ -194,10 +224,44 @@ async def test_open_major_findings_wait_for_the_human(orch, monkeypatch):
         orch.resolve_signoff("cam", "accept")
 
 
+async def test_answers_per_pin_tell_the_agent_what_to_do(orch, monkeypatch):
+    from app.models.events import ReviewFinding
+
+    async def fake_review(o, task, png, checks, script="", forced=None, warnings=None, **kw):
+        fake_review.dismissed = kw.get("dismissed")
+        return VisualVerdict.needs_changes, "x", [
+            ReviewFinding(n=1, severity="major", title="Holes cut into the Pi", view=4,
+                          issue="Holes in the board.", suggestion="Remove them."),
+            ReviewFinding(n=2, severity="major", title="Pillars too slender", view=2,
+                          issue="Thin pillars.", suggestion="Make them 8 mm."),
+            ReviewFinding(n=3, severity="major", title="Rim too low", view=3,
+                          issue="Low rim.", suggestion="Raise it.")]
+
+    monkeypatch.setattr(review_mod, "review_part", fake_review)
+    st = WorkerState(Task("cam", "chassis_base", "edit", "Chassis", "", None, "aluminium"))
+    orch.workers["cam"] = st
+    st.passed, st.head_vid = True, "cam@x:v1"
+    await orch.before_finish(st)
+    waiting = asyncio.create_task(orch.before_finish(st))
+    await _until_waiting(st)
+    orch.resolve_signoff("cam", "send_back", "", [
+        {"n": 1, "answer": "fix", "note": ""}, {"n": 2, "answer": "fine", "note": ""},
+        {"n": 3, "answer": "other", "note": "make the rim 10 mm"}])
+    msg = await waiting
+    assert "- #1 Holes cut into the Pi: fix it as the review suggests" in msg
+    assert "- #2 Pillars too slender: it is fine, leave it" in msg
+    assert "- #3 Rim too low: do this instead: make the rim 10 mm" in msg
+    assert st.dismissed == ["#2 Pillars too slender"]
+    assert [f.n for f in st.review_majors] == [1, 3]
+    st.head_vid = "cam@x:v2"
+    await orch.before_finish(st)  # the next review is told what the human dismissed
+    assert fake_review.dismissed == ["#2 Pillars too slender"]
+
+
 async def test_stopping_a_waiting_agent_withdraws_the_sign_off(orch, monkeypatch):
     from app.models.events import ReviewFinding
 
-    async def fake_review(o, task, png, checks, script="", forced=None, warnings=None):
+    async def fake_review(o, task, png, checks, script="", forced=None, warnings=None, **kw):
         return VisualVerdict.needs_changes, "x", [ReviewFinding(
             severity="major", view=2, issue="Floating boss.", suggestion="Remove it.")]
 

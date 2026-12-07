@@ -1,5 +1,5 @@
 /* Generated from contract/schema.json by backend/scripts/export_contract.py.
- * Contract version 0.13.0. Do not edit by hand. */
+ * Contract version 0.14.0. Do not edit by hand. */
 
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -731,13 +731,25 @@ export interface AgentReview {
  * via the `definition` "ReviewFinding".
  */
 export interface ReviewFinding {
+  /**
+   * Its number in the review (the pin's label), from 1
+   */
+  n: number;
   severity: "major" | "minor";
+  /**
+   * A few words for the UI, e.g. 'Holes cut into the Pi'
+   */
+  title: string;
   /**
    * Which view of the sheet (1 = assembly, 2-4 = close-ups)
    */
   view: number;
   issue: string;
   suggestion: string;
+  /**
+   * Where it is on the part (mm, design frame); null if the reviewer gave no position or nothing was there
+   */
+  pin: [number, number, number] | null;
 }
 /**
  * The agent wants to finish, but its last visual review still has major issues: the agent
@@ -794,6 +806,10 @@ export interface AgentSignoffResolved {
   agent_id: string;
   decision: "accept" | "send_back" | "cancel";
   note: string;
+  /**
+   * e.g. '#1 fix', '#2 fine'
+   */
+  answers: string[];
 }
 /**
  * A suggested follow-up change the human can apply (runs ``prompt``) or dismiss.
@@ -1228,16 +1244,38 @@ export interface AgentUndoRequest {
   note?: string;
 }
 /**
+ * One click per finding (DESIGN §6.2). Without ``decision`` it follows from the answers:
+ * all fine = accept, otherwise send back.
+ *
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
  * via the `definition` "AgentSignoffRequest".
  */
 export interface AgentSignoffRequest {
+  answers?: FindingAnswer[];
   /**
    * accept = merge with the open review issues; send_back = keep working
    */
-  decision: "accept" | "send_back";
+  decision?: ("accept" | "send_back") | null;
   /**
-   * What to do (send_back, required), or why it is fine (accept)
+   * Anything else for the agent
+   */
+  note?: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "FindingAnswer".
+ */
+export interface FindingAnswer {
+  /**
+   * The finding's number (its pin)
+   */
+  n: number;
+  /**
+   * fix = do what the review suggests; fine = the review is wrong or it does not matter; other = do what the note says
+   */
+  answer: "fix" | "fine" | "other";
+  /**
+   * Required for other
    */
   note?: string;
 }

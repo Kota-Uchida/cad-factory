@@ -381,7 +381,14 @@ full of local patches.
    needs_changes`, a one-line summary and at most four issues, each `major | minor` with
    the view number and a build123d-level suggestion. It is told to judge only what it sees
    and not to invent problems.
-3. **Feed back**: the agent gets the critique as text, so it works with any provider. It is
+3. **Pin** (`ReviewSheet.locate`): each finding has a short title (at most 6 words) and the
+   point in its view where the issue is. The renderer kept each view's camera and depth
+   buffer, so that point becomes a 3D pin on the part (snapped to the nearest surface of
+   the part within 8 % of the view). The saved image gets numbered pins (red major, amber
+   minor; the model saw the clean one), the viewer shows the same numbers in 3D for the
+   selected agent and for agents waiting for a sign-off, and the agent reads "#1 … near
+   [x, y, z] mm". Human and AI point at the same spots instead of describing them.
+4. **Feed back**: the agent gets the critique as text, so it works with any provider. It is
    told to fix real issues and build again, and that it may ignore a point that contradicts
    its task or the interfaces if it says why: the review sees only pixels, and a hidden
    feature can look missing. The UI gets `agent.review` (sheet URL, verdict, findings,
@@ -394,17 +401,21 @@ patching; delete leftovers before finishing; model carried items (boards, batter
 cameras) as `components`. The run and plan planners give intent and limits rather than exact
 outlines, and name the bought items a part carries.
 
-**Open major issues need the human's sign-off.** When the agent wants to finish and its last
+**Open major issues need the human's sign-off, one click per pin.** When the agent wants to finish and its last
 review still has major findings (it left them, or it has no reviews left), it waits
 (`waiting_human`) and the UI shows a card in "Needs your attention" (`agent.signoff_required`:
-sheet, summary, the open majors, which version was reviewed). The human either **accepts** the
-part as it is (it merges; the open issues and the note go into the checkpoint commit message)
-or **sends it back** with a note (one more review is granted). A message to the waiting agent
+the pinned sheet, the open majors as numbered titles, which version was reviewed). Users do not
+want to read reports or write notes, so each pin gets **Fix** (as the review suggests),
+**Fine** (the review is wrong or it does not matter) or **Other…** (a few words). All Fine =
+merge; otherwise the orchestrator writes the agent's message from the answers ("#1 …: fix it
+as the review suggests"). Points marked Fine are passed to later reviews as dismissed, so they
+are not raised again. **Merge as is** accepts with the points left open (they go into the
+checkpoint commit message). Sending back grants one more review. A message to the waiting agent
 counts as sending it back; Stop withdraws the question. `agent.signoff_resolved` closes it.
 A review never fails a part by itself, because it can be wrong (a feature hidden in one view).
 The card also shows the agent's latest message, so the human sees when the agent says a
-finding cannot be fixed on its side. Send back requires a note (otherwise the agent gets the
-same instruction again and can only repeat itself). The reviewer is told how the gate treats
+finding cannot be fixed on its side. A send-back needs a finding to fix or a note (otherwise the
+agent gets the same instruction again and can only repeat itself). The reviewer is told how the gate treats
 screws (bit + driver, `mounts_on`) so it suggests fixes the agent can make, and that any cut
 in a bought component is a major issue.
 

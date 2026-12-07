@@ -4,7 +4,8 @@ import { useState } from 'react'
 import { signoff } from '../actions/agents'
 import { decide } from '../actions/review'
 import { startRun } from '../actions/runs'
-import type { AgentSignoffRequired, ProposalCreated, ReviewNoted, ReviewRequired } from '../contract'
+import type { AgentSignoffRequest, AgentSignoffRequired, FindingAnswer, ProposalCreated, ReviewNoted, ReviewRequired } from '../contract'
+import { FindingTitle } from './ReviewBox'
 import { dismiss } from '../store/reducer'
 import { useStore } from '../store/store'
 
@@ -37,41 +38,66 @@ function Review({ e }: { e: ReviewRequired }) {
 
 const vLabel = (vid: string | null | undefined) => vid?.split(':').pop() ?? '?'
 
-/** The agent wants to finish, but its last visual review still has major issues. Reviews can be
- * wrong (a part hidden in one view), so the human decides: accept, or send it back with a note. */
+type Answer = FindingAnswer['answer']
+const CHOICES: [Answer, string, string][] = [
+  ['fix', 'Fix', 'Do what the review suggests'],
+  ['fine', 'Fine', 'The review is wrong here, or it does not matter'],
+  ['other', 'Other…', 'Tell the agent what to do instead'],
+]
+
+/** The agent wants to finish, but its last visual review still has major issues. One click per
+ * numbered pin: fix it, it's fine, or something else. Reviews can be wrong, so the human decides. */
 function Signoff({ e }: { e: AgentSignoffRequired }) {
   const [busy, setBusy] = useState(false)
-  const [note, setNote] = useState('')
+  const [answers, setAnswers] = useState<Record<number, { answer: Answer; note: string }>>({})
   const set = useStore((s) => s.set)
   const color = useStore((s) => s.agents[e.agent_id]?.color)
-  const go = async (d: 'accept' | 'send_back') => {
+  const choose = (n: number, answer: Answer) =>
+    setAnswers((a) => ({ ...a, [n]: { answer, note: a[n]?.note ?? '' } }))
+  const complete = e.findings.every((f) => answers[f.n] && (answers[f.n].answer !== 'other' || answers[f.n].note.trim()))
+  const allFine = complete && e.findings.every((f) => answers[f.n].answer === 'fine')
+  const send = async (body: AgentSignoffRequest) => {
     setBusy(true)
-    if (!(await signoff(e, d, note))) setBusy(false)
+    if (!(await signoff(e, body))) setBusy(false)
   }
   return (
     <div className="review" data-testid={`signoff-${e.agent_id}`}>
-      <b className="t">👁 <span style={{ color }}>{e.agent_id}</span> → {e.part}: the visual review still has major issues</b>
-      <img src={e.image_url} alt={`visual review of ${e.part}`} className="mt-1 h-24 w-full cursor-zoom-in rounded object-cover object-top"
+      <b className="t">👁 <span style={{ color }}>{e.agent_id}</span> → {e.part}: your call</b>
+      <img src={e.image_url} alt={`visual review of ${e.part}`} className="mt-1 h-28 w-full cursor-zoom-in rounded object-cover object-top"
         onClick={() => set({ reviewOpen: e.agent_id })} />
-      <div className="mt-0.75">{e.summary}</div>
       {e.reviewed_version_id && e.reviewed_version_id !== e.version_id && (
-        <div className="text-muted">The review saw {vLabel(e.reviewed_version_id)}; the agent has edited since (now {vLabel(e.version_id)}).</div>
+        <div className="text-xs text-muted">reviewed {vLabel(e.reviewed_version_id)} · now {vLabel(e.version_id)}</div>
       )}
-      {e.findings.map((f, i) => (
-        <div key={i} className="cf"><b>view {f.view}</b>: {f.issue} <span className="text-muted">→ {f.suggestion}</span></div>
+      {e.findings.map((f) => (
+        <div key={f.n} className="mt-1.5" data-testid={`signoff-finding-${e.agent_id}-${f.n}`}>
+          <div className="flex text-xs"><FindingTitle f={f} /></div>
+          <div className="mt-0.5 flex gap-1">
+            {CHOICES.map(([value, label, hint]) => (
+              <button key={value} title={hint} disabled={busy} data-testid={`signoff-${value}-${e.agent_id}-${f.n}`}
+                className={answers[f.n]?.answer === value ? 'btn-sm' : 'btn-ghost btn-sm'}
+                onClick={() => choose(f.n, value)}>{label}</button>
+            ))}
+          </div>
+          {answers[f.n]?.answer === 'other' && (
+            <input className="mt-1 w-full text-xs" autoFocus placeholder="What should it do?" value={answers[f.n].note}
+              data-testid={`signoff-other-${e.agent_id}-${f.n}`}
+              onChange={(ev) => setAnswers((a) => ({ ...a, [f.n]: { answer: 'other', note: ev.target.value } }))} />
+          )}
+        </div>
       ))}
       {e.agent_note && (
-        <details className="mt-1" data-testid={`signoff-agent-${e.agent_id}`} open>
-          <summary className="cursor-pointer text-muted">What {e.agent_id} says</summary>
-          <div className="max-h-40 overflow-auto whitespace-pre-wrap text-xs">{e.agent_note}</div>
+        <details className="mt-1.5 text-xs" data-testid={`signoff-agent-${e.agent_id}`}>
+          <summary className="cursor-pointer text-muted">{e.agent_id}'s reply</summary>
+          <div className="max-h-40 overflow-auto whitespace-pre-wrap">{e.agent_note}</div>
         </details>
       )}
-      <textarea value={note} data-testid={`signoff-note-${e.agent_id}`} placeholder="Send back: what should it do differently? (required)  Accept: why it is fine (optional)"
-        onChange={(ev) => setNote(ev.target.value)} />
       <div className="mt-1.5 flex flex-wrap gap-1.5">
-        <button className="btn-sm" disabled={busy || !note.trim()} title={note.trim() ? '' : 'Write what it should do differently first'}
-          data-testid={`signoff-back-${e.agent_id}`} onClick={() => void go('send_back')}>↩ Send back</button>
-        <button className="btn-ghost btn-sm" disabled={busy} data-testid={`signoff-accept-${e.agent_id}`} onClick={() => void go('accept')}>✓ Accept as it is</button>
+        <button className="btn-sm" disabled={busy || !complete} data-testid={`signoff-send-${e.agent_id}`}
+          onClick={() => void send({ answers: e.findings.map((f) => ({ n: f.n, ...answers[f.n] })) })}>
+          {allFine ? '✓ Merge' : '↩ Send to agent'}
+        </button>
+        <button className="btn-ghost btn-sm" disabled={busy} data-testid={`signoff-accept-${e.agent_id}`}
+          title="Merge it with these points left open" onClick={() => void send({ decision: 'accept' })}>Merge as is</button>
       </div>
     </div>
   )
