@@ -47,6 +47,7 @@ class WorkerState:
     focus: Focus | None = None
     attempt: int = 1
     checks: int = 0
+    check_reports: int = 0  # times build_and_check returned engineering findings
     passed: bool = False
     last_failed: bool = False
     # realtime view (contract v0.2): code versions, previews, geometry diffs

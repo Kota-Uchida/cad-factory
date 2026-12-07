@@ -145,3 +145,55 @@ def test_checks_api_and_replay(tmp_path):
                     break
             else:
                 raise AssertionError("checks.report was not replayed")
+
+
+def test_part_checks_on_the_demo_pi5_mount(tmp_path):
+    """The scripted autonomous fix: v2's standoffs are flagged, v3's are not."""
+    import shutil
+
+    from app.agents.demo import mock
+    from app.cad.checks import findings_text, part_checks
+    from app.cad.runner import build_all
+    from app.spec.store import SpecStore
+
+    ws = make_workspace(tmp_path / "ws")
+    spec = SpecStore(ws / "spec").build_spec()
+    found = {}
+    for stage in ("pi5_mount_v2", "pi5_mount_v3"):
+        shutil.copy(mock.PARTS / f"{stage}.py", ws / "parts" / "pi5_mount.py")
+        builds = build_all(ws, ws / "build")
+        geoms = {p: load_geometry(b) for p, b in builds.items()}
+        found[stage] = part_checks("pi5_mount", geoms, spec)
+    assert [f.id for f in found["pi5_mount_v2"]] == ["wall:pi5_mount"]
+    text = findings_text(found["pi5_mount_v2"])
+    assert text.startswith("- [warning] pi5_mount: walls down to 1.9 mm")
+    assert "Suggested fix: Thicken" in text
+    assert found["pi5_mount_v3"] == []
+
+
+async def test_agents_get_findings_then_are_told_to_stop(tmp_path, monkeypatch):
+    from app.agents.orchestrator import Orchestrator, Task, WorkerState
+    from app.agents.orchestrator import worker as worker_mod
+    from app.events import EventBus
+    from app.models.checks import CheckKind, FindingSeverity
+    from app.models.checks import Finding as F
+    from app.vcs.design_repo import DesignRepo
+
+    from .conftest import TEMPLATE
+
+    repo = DesignRepo(tmp_path / "ws")
+    repo.init_from_template(TEMPLATE)
+    o = Orchestrator(Settings(_env_file=None, openai_api_key="", anthropic_api_key="",
+                              auto_checks=True), EventBus(), repo, tmp_path / "build")
+    st = WorkerState(Task("a", "plate", "add", "plate", "", None, "pla_white"))
+    thin = F(id="wall:plate", check=CheckKind.wall_thickness, severity=FindingSeverity.warning,
+             part="plate", title="plate: walls down to 1.0 mm", detail="thin", fix_prompt="Thicken")
+    results = [[thin], [thin], [thin], []]
+    monkeypatch.setattr(worker_mod, "part_checks", lambda part, geoms, spec: results.pop(0))
+    texts = [await o.checks_for_agent(st) for _ in range(4)]
+    assert "Engineering checks (advisory" in texts[0] and "Fix them if you can" in texts[0]
+    assert "Fix them if you can" in texts[1]
+    assert "stop changing the part" in texts[2]
+    assert texts[3] == "\nEngineering checks: no issues."
+    o.settings.auto_checks = False
+    assert await o.checks_for_agent(st) == ""

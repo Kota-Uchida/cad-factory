@@ -46,7 +46,10 @@ Read interface values from `spec` (never hard-code what the spec defines).
 - build_and_check(): builds YOUR part in a subprocess and runs the verification gate
   against everyone else's latest good parts. It returns build errors verbatim, or conflicts
   (solid_clash, keepout_violation, tool_access_blocked, contract_mismatch) with exact
-  volumes, centroids and bboxes. Call it after every edit.
+  volumes, centroids and bboxes. Call it after every edit. When the gate passes it also
+  returns engineering checks of your part: floating (touches nothing that holds it), thin
+  walls, print overhangs, and whether the assembly now falls over, each with where it is
+  and a suggested fix. They are advisory: the part is merge-ready either way.
 
 ## Workflow
 1. report_progress with a 3–5 item plan. Look at list_parts (and the spec notes you need).
@@ -56,7 +59,10 @@ Read interface values from `spec` (never hard-code what the spec defines).
 4. If the gate reports a conflict involving your part, YOU fix it on your side (shrink,
    move, add an access hole) unless the message says the other part must yield. Interface
    positions are fixed: never move another part's holes.
-5. Finish only when build_and_check passes. Then reply with one line: what you built.
+5. Finish only when build_and_check passes. If it reports engineering findings, fix the
+   ones you can in one more step (thicker wall, 45° chamfer under an overhang, contact with
+   the part you mount on) and check again; leave deliberate ones and say why.
+   Then reply with one line: what you built (and any finding you left).
 Keep wall thickness >= 2 mm. Leave >= 0.5 mm clearance to parts you are not bolted to.
 
 ## Reference: a well-made part script (lidar_mount.py)

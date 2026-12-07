@@ -85,15 +85,20 @@ test('the scripted demo, end to end', async ({ page }) => {
     await expect(byId(page, 'plan-btn')).toHaveText(/1\/3/)
   })
 
-  await test.step('engineering checks flag the thin standoffs; Fix turns it into a request', async () => {
-    const wall = byId(page, 'finding-wall:pi5_mount')
-    await expect(wall).toContainText('walls down to 1.9 mm', { timeout: 180_000 })
+  await test.step('engineering checks: the Pi agent fixed its thin walls itself; Fix turns the rest into a request', async () => {
+    // build_and_check told the pi agent its standoffs were 1.9 mm; it thickened them (v3)
+    await byId(page, 'tab-log').click()
+    await expect(byId(page, 'log')).toContainText('checks for pi5_mount: pi5_mount: walls down to 1.9 mm')
+    await byId(page, 'tab-graph').click()
+    const over = byId(page, 'finding-overhang:camera_bracket')
+    await expect(over).toContainText('mm² of overhangs', { timeout: 180_000 })
+    await expect(byId(page, 'finding-wall:pi5_mount')).toHaveCount(0)
     await expect(byId(page, 'checks-mass')).toContainText(/Tips forward on a \d+(\.\d)?° slope/)
     await expect(byId(page, 'cog-marker')).toBeAttached()
-    await wall.click()
-    await expect(wall).toContainText('2.0 mm minimum')
-    await wall.getByTestId('finding-fix').click()
-    await expect(byId(page, 'prompt')).toHaveValue(/^Thicken the thin walls of pi5_mount/)
+    await over.click()
+    await expect(over).toContainText('best print orientation')
+    await over.getByTestId('finding-fix').click()
+    await expect(byId(page, 'prompt')).toHaveValue(/^Make camera_bracket printable without supports/)
     await byId(page, 'prompt').fill('')
   })
 

@@ -17,6 +17,7 @@ unchanged part is free. Limits come from project.md: ``min_wall_mm`` and an opti
 from __future__ import annotations
 
 import math
+import threading
 import time
 from collections import deque
 from dataclasses import dataclass
@@ -48,6 +49,9 @@ class Mesh:
     areas: np.ndarray  # (m,)
 
 
+# OCCT stores a tessellation on the (shared, cached) shape: two threads meshing the same part
+# at once crash, so checks run one at a time (agents check in parallel threads)
+_LOCK = threading.RLock()
 _MESH: dict[str, Mesh] = {}
 _PART: dict[tuple[str, str], object] = {}
 
@@ -264,6 +268,87 @@ def overhangs(g: PartGeometry, max_deg: float) -> dict[str, tuple[float, list[fl
 # ---------------------------------------------------------------------------- report
 
 
+def _limits(project: dict) -> tuple[dict, float]:
+    return {**DEFAULTS, **(project.get("checks") or {})}, float(project.get("min_wall_mm") or 0)
+
+
+def _floating_finding(p: str, g: PartGeometry) -> Finding:
+    return Finding(
+        id=f"floating:{p}", check=CheckKind.floating, severity=FindingSeverity.error, part=p,
+        title=f"{p} is floating",
+        detail="It touches no part that is connected to the ground, so nothing holds it.",
+        location=r3(tuple(g.solid.bounding_box().center())),
+        fix_prompt=f"{p} touches no other part: attach it to the part it should be mounted "
+                   "on (bring it into contact and fasten it).")
+
+
+def _stability_findings(mass: MassProperties, cfg: dict) -> list[Finding]:
+    if mass.tip_angle_deg is None:
+        return []
+    heavy = sorted(mass.parts, key=lambda m: -m.mass_g * (m.cog[2] - mass.ground_z))[:2]
+    names = ", ".join(m.part for m in heavy)
+    limit = float(cfg["min_tip_angle_deg"])
+    if mass.tip_angle_deg <= 0:
+        return [Finding(
+            id="stability", check=CheckKind.stability, severity=FindingSeverity.error,
+            title=f"Falls over {mass.tip_direction}",
+            detail="The centre of gravity is outside the support polygon.",
+            location=mass.cog, value=mass.tip_angle_deg, limit=limit,
+            fix_prompt=f"The assembly falls over {mass.tip_direction}: its centre of gravity "
+                       f"is outside the wheelbase. Move heavy parts ({names}) lower and "
+                       "toward the centre.")]
+    if mass.tip_angle_deg < limit:
+        return [Finding(
+            id="stability", check=CheckKind.stability, severity=FindingSeverity.warning,
+            title=f"Tips over {mass.tip_direction} on a {mass.tip_angle_deg}° slope",
+            detail=f"Limit {limit}°: the centre of gravity is high or near the edge of the "
+                   "support polygon.",
+            location=mass.cog, value=mass.tip_angle_deg, limit=limit,
+            fix_prompt=f"The assembly tips {mass.tip_direction} on a {mass.tip_angle_deg}° "
+                       f"slope (should be at least {limit}°). Lower the centre of gravity: "
+                       f"move heavy parts ({names}) lower or toward the centre.")]
+    return []
+
+
+def _part_findings(p: str, g: PartGeometry, project: dict, notes: dict) -> list[Finding]:
+    """Manufacturing checks of one part: wall thickness, and overhangs if it is printed."""
+    cfg, min_wall = _limits(project)
+    name, mat = material_of(project, notes, p)
+    out = []
+    if min_wall > 0:
+        pts, thick, weight = wall_thickness(g)
+        thin = np.isfinite(thick) & (thick < min_wall - 0.05)
+        if thin.any():
+            i = int(np.argmin(np.where(thin, thick, np.inf)))
+            share = round(100 * weight[thin].sum() / weight.sum(), 1)
+            out.append(Finding(
+                id=f"wall:{p}", check=CheckKind.wall_thickness,
+                severity=FindingSeverity.warning, part=p,
+                title=f"{p}: walls down to {thick[i]:.1f} mm",
+                detail=f"Thinner than the {min_wall} mm minimum on about {share}% of the "
+                       "surface.",
+                location=r3(pts[i]), value=round(float(thick[i]), 2), limit=min_wall,
+                fix_prompt=f"Thicken the thin walls of {p} to at least {min_wall} mm; the "
+                           f"thinnest ({thick[i]:.1f} mm) is near {r3(pts[i])}."))
+    if is_printed(name, mat):
+        per = overhangs(g, float(cfg["max_overhang_deg"]))
+        best = min(per, key=lambda k: (round(per[k][0], 1), k != "+Z"))
+        area, where = per[best]
+        if area > float(cfg["overhang_warn_mm2"]):
+            out.append(Finding(
+                id=f"overhang:{p}", check=CheckKind.overhang,
+                severity=FindingSeverity.warning, part=p,
+                title=f"{p}: {area:.0f} mm² of overhangs",
+                detail=f"Needs supports even in its best print orientation ({best} up); "
+                       f"steeper than {cfg['max_overhang_deg']}° from vertical.",
+                location=r3(where) if where else None, value=round(area, 1),
+                limit=float(cfg["overhang_warn_mm2"]),
+                fix_prompt=f"Make {p} printable without supports when printed with {best} "
+                           f"up: replace the {area:.0f} mm² of overhangs with 45° chamfers "
+                           "or bridges, or split the part."))
+    return out
+
+
 def run_checks(geoms: dict[str, PartGeometry], spec: dict,
                owned: set[str]) -> tuple[list[Finding], MassProperties | None, float]:
     """All checks on the assembly; wall and overhang only for ``owned`` (agent) parts.
@@ -273,80 +358,40 @@ def run_checks(geoms: dict[str, PartGeometry], spec: dict,
     """
     t0 = time.perf_counter()
     project, notes = spec.get("project") or {}, spec.get("parts") or {}
-    cfg = {**DEFAULTS, **(project.get("checks") or {})}
-    min_wall = float(project.get("min_wall_mm") or 0)
-    findings: list[Finding] = []
     if not geoms:
-        return findings, None, 0.0
-
-    floating, ground_z = floating_parts(geoms)
-    for p in floating:
-        bb = geoms[p].solid.bounding_box()
-        findings.append(Finding(
-            id=f"floating:{p}", check=CheckKind.floating, severity=FindingSeverity.error, part=p,
-            title=f"{p} is floating",
-            detail="It touches no part that is connected to the ground, so nothing holds it.",
-            location=r3(tuple(bb.center())),
-            fix_prompt=f"{p} touches no other part: attach it to the part it should be mounted "
-                       "on (bring it into contact and fasten it)."))
-
-    mass = stability(geoms, project, notes, ground_z)
-    if mass.tip_angle_deg is not None:
-        heavy = sorted(mass.parts, key=lambda m: -m.mass_g * (m.cog[2] - ground_z))[:2]
-        names = ", ".join(m.part for m in heavy)
-        limit = float(cfg["min_tip_angle_deg"])
-        if mass.tip_angle_deg <= 0:
-            findings.append(Finding(
-                id="stability", check=CheckKind.stability, severity=FindingSeverity.error,
-                title=f"Falls over {mass.tip_direction}",
-                detail="The centre of gravity is outside the support polygon.",
-                location=mass.cog, value=mass.tip_angle_deg, limit=limit,
-                fix_prompt=f"The assembly falls over {mass.tip_direction}: its centre of gravity "
-                           f"is outside the wheelbase. Move heavy parts ({names}) lower and "
-                           "toward the centre."))
-        elif mass.tip_angle_deg < limit:
-            findings.append(Finding(
-                id="stability", check=CheckKind.stability, severity=FindingSeverity.warning,
-                title=f"Tips over {mass.tip_direction} on a {mass.tip_angle_deg}° slope",
-                detail=f"Limit {limit}°: the centre of gravity is high or near the edge of the "
-                       "support polygon.",
-                location=mass.cog, value=mass.tip_angle_deg, limit=limit,
-                fix_prompt=f"The assembly tips {mass.tip_direction} on a {mass.tip_angle_deg}° "
-                           f"slope (should be at least {limit}°). Lower the centre of gravity: "
-                           f"move heavy parts ({names}) lower or toward the centre."))
-
-    for p in sorted(owned & set(geoms)):
-        g = geoms[p]
-        name, mat = material_of(project, notes, p)
-        if min_wall > 0:
-            pts, thick, weight = wall_thickness(g)
-            thin = np.isfinite(thick) & (thick < min_wall - 0.05)
-            if thin.any():
-                i = int(np.argmin(np.where(thin, thick, np.inf)))
-                share = round(100 * weight[thin].sum() / weight.sum(), 1)
-                findings.append(Finding(
-                    id=f"wall:{p}", check=CheckKind.wall_thickness,
-                    severity=FindingSeverity.warning, part=p,
-                    title=f"{p}: walls down to {thick[i]:.1f} mm",
-                    detail=f"Thinner than the {min_wall} mm minimum on about {share}% of the "
-                           "surface.",
-                    location=r3(pts[i]), value=round(float(thick[i]), 2), limit=min_wall,
-                    fix_prompt=f"Thicken the thin walls of {p} to at least {min_wall} mm; the "
-                               f"thinnest ({thick[i]:.1f} mm) is near {r3(pts[i])}."))
-        if is_printed(name, mat):
-            per = overhangs(g, float(cfg["max_overhang_deg"]))
-            best = min(per, key=lambda k: (round(per[k][0], 1), k != "+Z"))
-            area, where = per[best]
-            if area > float(cfg["overhang_warn_mm2"]):
-                findings.append(Finding(
-                    id=f"overhang:{p}", check=CheckKind.overhang,
-                    severity=FindingSeverity.warning, part=p,
-                    title=f"{p}: {area:.0f} mm² of overhangs",
-                    detail=f"Needs supports even in its best print orientation ({best} up); "
-                           f"steeper than {cfg['max_overhang_deg']}° from vertical.",
-                    location=r3(where) if where else None, value=round(area, 1),
-                    limit=float(cfg["overhang_warn_mm2"]),
-                    fix_prompt=f"Make {p} printable without supports when printed with {best} "
-                               f"up: replace the {area:.0f} mm² of overhangs with 45° chamfers "
-                               "or bridges, or split the part."))
+        return [], None, 0.0
+    with _LOCK:
+        findings, mass = _assembly_checks(geoms, project, notes, owned)
     return findings, mass, (time.perf_counter() - t0) * 1000
+
+
+def _assembly_checks(geoms, project, notes, owned):
+    floating, ground_z = floating_parts(geoms)
+    findings = [_floating_finding(p, geoms[p]) for p in floating]
+    mass = stability(geoms, project, notes, ground_z)
+    findings += _stability_findings(mass, _limits(project)[0])
+    for p in sorted(owned & set(geoms)):
+        findings += _part_findings(p, geoms[p], project, notes)
+    return findings, mass
+
+
+def part_checks(part: str, geoms: dict[str, PartGeometry], spec: dict) -> list[Finding]:
+    """The checks an agent gets for its own part while it works (DESIGN §6.1): is the part
+    floating, its walls and overhangs, and whether the assembly now falls over."""
+    project, notes = spec.get("project") or {}, spec.get("parts") or {}
+    with _LOCK:
+        floating, ground_z = floating_parts(geoms)
+        out = [_floating_finding(part, geoms[part])] if part in floating else []
+        mass = stability(geoms, project, notes, ground_z)
+        out += [f for f in _stability_findings(mass, _limits(project)[0])
+                if f.severity is FindingSeverity.error]
+        return out + _part_findings(part, geoms[part], project, notes)
+
+
+def findings_text(findings: list[Finding]) -> str:
+    """Findings as text for an agent: what, where, and the suggested fix."""
+    return "\n".join(
+        f"- [{f.severity.value}] {f.title}: {f.detail}"
+        + (f" Near {f.location}." if f.location else "")
+        + (f" Suggested fix: {f.fix_prompt}" if f.fix_prompt else "")
+        for f in findings)

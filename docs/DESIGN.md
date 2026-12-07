@@ -324,6 +324,15 @@ the last one to new clients. The UI lists findings in the sidebar, draws a badge
 location, the CoG with a drop line and the support polygon on the ground. **Fix** puts the
 finding's `fix_prompt` into the request box for the human to review and send.
 
+**Agents get the checks too.** When `build_and_check` passes, the worker's result also lists
+the findings for its own part (`part_checks`: floating, walls, overhangs, and the assembly
+falling over), each with its location and suggested fix, and the prompt asks the agent to
+fix what it can in one more step and explain what it leaves. The part is merge-ready either
+way. After three reports the result tells the agent to stop and explain, so it cannot
+loop. Checks run one at a time (a lock): OCCT stores tessellations on the shared shapes, and
+parallel agents meshing the same part crash. In the scripted demo the Pi 5 agent is told
+its standoffs are 1.9 mm and thickens them (`pi5_mount_v3`).
+
 ---
 
 ## 7. Observability model

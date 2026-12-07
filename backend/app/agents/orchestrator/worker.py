@@ -6,7 +6,8 @@ import asyncio
 import difflib
 import logging
 
-from ...cad.runner import PartBuild, build_part
+from ...cad.checks import findings_text, part_checks
+from ...cad.runner import PartBuild, build_part, load_geometry
 from ...cad.verifier import GateResult, verify
 from ...models.events import (
     AgentBuild,
@@ -139,7 +140,38 @@ class WorkerMixin:
         text = f"PASSED: {t.part} builds and the gate passes ({meta})."
         if warnings:
             text += " Warnings: " + "; ".join(c.message for c in warnings)
-        return text
+        return text + await self.checks_for_agent(st)
+
+    MAX_CHECK_REPORTS = 3
+
+    async def checks_for_agent(self, st: WorkerState) -> str:
+        """Engineering checks of the agent's part after it passed the gate (DESIGN §6.1).
+        Advisory: the part is already merge-ready; the agent may improve it. After a few
+        reports the agent is told to stop trying and explain instead, so it cannot loop."""
+        if not self.settings.auto_checks:
+            return ""
+        t = st.task
+        try:
+            builds, spec = dict(self.last_good), self.store.build_spec()
+            findings = await asyncio.to_thread(
+                lambda: part_checks(t.part, {p: load_geometry(b) for p, b in builds.items()},
+                                    spec))
+        except Exception as e:  # noqa: BLE001 — advisory: never fail the agent's check
+            log.warning("engineering checks for %s failed: %s", t.part, e)
+            return ""
+        if not findings:
+            return "\nEngineering checks: no issues."
+        st.check_reports += 1
+        self.log(f"checks for {t.part}: " + "; ".join(f.title for f in findings), t.agent_id)
+        head = ("\nEngineering checks (advisory: the part passes the gate and will be merged "
+                "as is):\n" + findings_text(findings))
+        if st.check_reports >= self.MAX_CHECK_REPORTS:
+            return head + ("\nThese remain after several attempts: stop changing the part for "
+                           "them and say in your final message why they remain.")
+        return head + ("\nFix them if you can without moving interfaces or breaking contact "
+                       "with the parts you mount on, then build_and_check again. If a finding is "
+                       "intended (e.g. a deliberate overhang), leave it and say why in your final "
+                       "message.")
 
     def emit_tool(self, st: WorkerState, call_id: str, tool_name: str, status: str,
                   summary: str, duration_ms: float | None = None) -> None:

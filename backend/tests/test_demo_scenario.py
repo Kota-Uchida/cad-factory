@@ -17,6 +17,7 @@ STATES = [
                         "camera_bracket": "camera_bracket_v1"}),
     ("run 1 done", {"battery_holder": "battery_holder_v2", "pi5_mount": "pi5_mount_v2",
                     "camera_bracket": "camera_bracket_v2"}),
+    ("checks fixed", {"pi5_mount": "pi5_mount_v3"}),
     ("bracket moved back", {"camera_bracket": "camera_bracket_moved"}),
     ("removable cover", {"top_cover": "top_cover_v2"}),
     ("sketched vents", {"pi5_mount": "pi5_mount_vents"}),

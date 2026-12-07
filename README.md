@@ -73,7 +73,8 @@ it read the sketch and stops to ask if a callout is unclear. A request that brea
 (🗺 Plan): stages from the brief to the product, which you revise, confirm and run one by one.
 After every merge, engineering checks (sidebar, and badges in 3D) look for floating parts,
 the centre of gravity and tip-over angle, thin walls and print overhangs; they never block a
-merge, and **Fix** turns a finding into a request. The graph below the viewer shows every code version per
+merge. Agents get the findings for their own part while they work and fix what they can;
+**Fix** turns any remaining finding into a request. The graph below the viewer shows every code version per
 agent; any version can be viewed in 3D, and past runs are in its menu. ⟲ Reset restores a
 checkpoint. Without API keys, `LLM_PROVIDER=mock` plays a scripted demo.
 
