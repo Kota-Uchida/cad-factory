@@ -114,6 +114,10 @@ interface UiState {
   /** full-screen title over the viewer (demo autopilot) */
   titleCard: { text: string; sub: string } | null
   sketch: Sketch | null
+  /** engineering checks: drawn in 3D, the selected finding, a POST /api/checks in flight */
+  checksShow: boolean
+  checksSel: string | null
+  checksRunning: boolean
 }
 
 export interface Store extends State, UiState {
@@ -154,6 +158,9 @@ export const useStore = create<Store>((set) => ({
   timeTravel: null,
   titleCard: null,
   sketch: null,
+  checksShow: true,
+  checksSel: null,
+  checksRunning: false,
   apply: (e) => set((s) => applyEvent(s, e)),
   set: (patch) => set(patch),
   update: (fn) => set(fn),

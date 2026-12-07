@@ -40,7 +40,9 @@ TOOL_SPECS: dict[str, tuple[str, dict]] = {
     "edit_part": ("Replace one exact, unique snippet in YOUR part script.",
                   {"old": {"type": "string"}, "new": {"type": "string"}}),
     "build_and_check": (("Build your part in a subprocess and run the verification gate against "
-                        "all other parts. Call after every edit."), {}),
+                        "all other parts. Call after every edit. When the gate passes it also "
+                        "returns advisory engineering checks of your part (floating, thin walls, "
+                        "print overhangs, tip-over) with suggested fixes."), {}),
 }
 
 

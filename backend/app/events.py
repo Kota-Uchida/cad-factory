@@ -12,7 +12,7 @@ import itertools
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .models.events import AssemblyUpdated, Event, EventBase, GateReport, RunStarted
+from .models.events import AssemblyUpdated, ChecksReport, Event, EventBase, GateReport, RunStarted
 
 QUEUE_SIZE = 1000
 
@@ -25,6 +25,7 @@ class EventBus:
         self._run_history: list[Event] = []
         self.last_assembly: AssemblyUpdated | None = None
         self.last_report: GateReport | None = None
+        self.last_checks: ChecksReport | None = None
 
     def publish(self, event: EventBase) -> Event:
         event = event.model_copy(update={"seq": next(self._seq), "ts": datetime.now(UTC)})
@@ -34,6 +35,8 @@ class EventBus:
             self.last_assembly = event
         if isinstance(event, GateReport):
             self.last_report = event
+        if isinstance(event, ChecksReport):
+            self.last_checks = event
         self._run_history.append(event)
         self._persist(event)
         for queue in list(self._subscribers):
@@ -55,8 +58,11 @@ class EventBus:
             f.write(event.model_dump_json() + "\n")
 
     def snapshot(self) -> list[Event]:
-        """Events a newly connected client needs: current assembly + the current run."""
+        """Events a newly connected client needs: current assembly, the last engineering
+        checks, the current run."""
         events: list[Event] = list(self._run_history)
+        if self.last_checks is not None and self.last_checks not in events:
+            events.insert(0, self.last_checks)
         if self.last_assembly is not None and self.last_assembly not in events:
             events.insert(0, self.last_assembly)
         return events

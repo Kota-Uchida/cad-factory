@@ -23,6 +23,7 @@ Rules worth knowing:
 from __future__ import annotations
 
 import itertools
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -302,31 +303,32 @@ def _candidate_pairs(geoms: dict[str, PartGeometry], use_runout: bool) -> tuple[
 
 
 CONTACT_TOL_MM = 0.05
-
-
-_CONTACT_CACHE: dict[tuple[str, str], bool] = {}
+CONTACT_MAX_TOL_MM = 1.0  # distances are cached up to here, so any tol_mm <= this is free
+_CONTACT_CACHE: dict[tuple[str, str], float] = {}
 
 
 def contact_pairs(geoms: dict[str, PartGeometry], tol_mm: float = CONTACT_TOL_MM,
                   only: set[str] | None = None) -> set[tuple[str, str]]:
     """Pairs of parts whose solids touch (gap <= tol): the 'mates with' graph used to find
     which parts must follow when one changes (e.g. a lid resting on a box). ``only`` limits
-    the search to those parts (template parts never change, so they are skipped). Results are
-    cached per pair of build keys, so repeated calls are cheap."""
+    the search to those parts (template parts never change, so they are skipped). Distances
+    are cached per pair of build keys, so repeated calls (any tol) are cheap."""
+    if tol_mm > CONTACT_MAX_TOL_MM:
+        raise ValueError(f"tol_mm must be <= {CONTACT_MAX_TOL_MM}")
     names = sorted(p for p in geoms if only is None or p in only)
     out = set()
     for a, b in itertools.combinations(names, 2):
         ga, gb = geoms[a], geoms[b]
         key = (ga.key or a, gb.key or b)
         if key not in _CONTACT_CACHE:
-            touching = False
-            if _bboxes_overlap(ga.solid, gb.solid, margin=tol_mm):
+            dist = math.inf
+            if _bboxes_overlap(ga.solid, gb.solid, margin=CONTACT_MAX_TOL_MM):
                 try:
-                    touching = ga.solid.distance_to(gb.solid) <= tol_mm
+                    dist = ga.solid.distance_to(gb.solid)
                 except Exception:  # noqa: BLE001 — a failed distance query = unknown
-                    touching = False
-            _CONTACT_CACHE[key] = touching
-        if _CONTACT_CACHE[key]:
+                    dist = math.inf
+            _CONTACT_CACHE[key] = dist
+        if _CONTACT_CACHE[key] <= tol_mm:
             out.add((a, b))
     return out
 

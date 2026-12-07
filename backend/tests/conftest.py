@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 import textwrap
@@ -12,6 +13,10 @@ import pytest
 from app.config import REPO_DIR
 
 TEMPLATE = REPO_DIR / "workspace_template"
+
+# background engineering checks after every checkpoint cost CPU in every app test; the tests
+# that cover them turn them on explicitly
+os.environ.setdefault("AUTO_CHECKS", "false")
 
 
 def make_workspace(dst: Path) -> Path:

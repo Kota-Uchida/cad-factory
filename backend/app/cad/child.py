@@ -23,7 +23,7 @@ import traceback
 from pathlib import Path
 
 REQUIRED_KEYS = {"solid"}
-OPTIONAL_KEYS = {"ghost", "keepouts", "tool_clearances", "features", "removable"}
+OPTIONAL_KEYS = {"ghost", "keepouts", "tool_clearances", "features", "components", "removable"}
 
 
 def _fail(out_dir: Path, kind: str, message: str, tb: str = "") -> int:
@@ -72,6 +72,12 @@ def main(workspace: Path, part: str, out_dir: Path) -> int:
 
     try:
         solid = shape(result["solid"], "solid")
+        # bought components (boards, batteries, motors) are part of the physical solid for the
+        # gate and the viewer; the manufacturing checks skip them (DESIGN §6.1)
+        components = [shape(c, f"components[{i}]")
+                      for i, c in enumerate(result.get("components") or [])]
+        if components:
+            solid = solid.fuse(*components)
         named: dict[str, Shape] = {"solid": solid}
         if result.get("ghost") is not None:
             named["ghost"] = shape(result["ghost"], "ghost")
@@ -79,6 +85,8 @@ def main(workspace: Path, part: str, out_dir: Path) -> int:
             named[f"keepout_{i}"] = shape(k, f"keepouts[{i}]")
         for i, c in enumerate(result.get("tool_clearances") or []):
             named[f"tool_clearance_{i}"] = shape(c, f"tool_clearances[{i}]")
+        for i, c in enumerate(components):
+            named[f"component_{i}"] = c
         for name, f in (result.get("features") or {}).items():
             named[f"feature_{name}"] = shape(f, f"features[{name!r}]")
     except TypeError as e:

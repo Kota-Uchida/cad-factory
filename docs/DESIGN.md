@@ -147,8 +147,13 @@ def build(spec: dict) -> dict:
         "keepouts": list[Part],              # volumes others must not enter
         "tool_clearances": list[Part],       # e.g. screwdriver access cylinders
         "features": dict[str, Part],         # optional named sub-volumes for highlighting
+        "components": list[Part],            # bought parts carried (board, battery, motor)
     }
 ```
+
+`components` are fused into the solid, so they count for clashes, contacts and the viewer,
+but the manufacturing checks (§6.1: walls, overhangs) skip them. A Raspberry Pi board is
+1.6 mm thick; it is not a thin printed wall.
 
 Parts are built **in assembly coordinates** (no per-part placement transforms) to keep
 clash reports and highlights trivially aligned.
@@ -272,7 +277,7 @@ contract `Conflict` model, ready for a `gate.report` event. Checks, in order:
 | Solid ∩ keep-out (spec `keepouts/` boxes + part-returned keep-outs; owner exempt) | OCCT | `keepout_violation` (hard = error, soft = warning) |
 | Clearance below `default_clearance_mm` on non-mated pairs | runout (P1) | `clearance` (warning) |
 | Tool clearance ∩ any solid | OCCT | `tool_access_blocked` (other part = error, own part = warning) |
-| Wall thickness < `min_wall_mm` | runout `wall` (P2) | `thin_wall` (warning) |
+| Wall thickness < `min_wall_mm` | runout `wall` (P2) | `thin_wall` (warning); advisory version in §6.1 |
 | Interface conformance: owner has a hole at each contract position; a dependent does not cover it | OCCT probe cylinder (0.4 × thread Ø) | `contract_mismatch` |
 
 Contact is never a clash, only overlap volume is, so parts on a mating plane pass without
@@ -291,6 +296,42 @@ the UI as `gate.report`.
 set of 2–3 concrete options (e.g. "Ø8 access hole in side_cover" vs "move holes −10 mm in X"),
 each with the spec diff it would apply and its expected side effects. The human picks one;
 the orchestrator applies it as a spec change (§5.3).
+
+### 6.1 Engineering checks (advisory, decided 2026-12-07)
+
+The gate answers "do the parts fit together?". Engineering checks answer "is this a good
+product?": they look at the merged assembly and **never block a merge**. They run in the
+background after every checkpoint (also at startup and after a reset; `AUTO_CHECKS`), so
+`run.finished` is not delayed, and on demand with `POST /api/checks`. Code:
+`app/cad/checks.py` (numpy on tessellated meshes, memoised per build cache key, so an
+unchanged part costs nothing) and `app/agents/orchestrator/checks.py`.
+
+| Check | How | Finding |
+|---|---|---|
+| Floating parts | contact graph (gap ≤ 0.3 mm, so a wheel on its axle counts) from the parts whose lowest point is on the ground | error per part |
+| Stability | mass per part = volume × material density (`project.md`); CoG; support polygon = convex hull of mesh vertices within 0.5 mm of the ground; tip angle per hull edge = atan(distance to edge / CoG height), the smallest wins, with its direction (X forward, Y left) | error if the CoG is outside, warning below `min_tip_angle_deg` |
+| Wall thickness | ~1200 area-weighted surface samples of each agent-owned part; a ray into the solid (Möller–Trumbore) measures the wall | warning below `min_wall_mm`, at the thinnest point, with the share of the surface |
+| Overhangs | for printed materials (`pla`, `petg`, …, or `process: fdm/sla/sls`): downward faces steeper than `max_overhang_deg`, not on the build plate, in each of six orientations; the best one is reported | warning above `overhang_warn_mm2` |
+
+Template parts are only used for floating and stability (they are not ours to change).
+Limits: `min_wall_mm` and an optional `checks:` block in `project.md`
+(`min_tip_angle_deg` 15, `max_overhang_deg` 45, `overhang_warn_mm2` 50).
+
+Each `Finding` has `check, severity, part, title, detail, location, value, limit,
+fix_prompt`. The report (`ChecksResult`: findings, `MassProperties` with the support
+polygon and tip angle, the commit it checked) arrives as `checks.report`; the bus replays
+the last one to new clients. The UI lists findings in the sidebar, draws a badge at each
+location, the CoG with a drop line and the support polygon on the ground. **Fix** puts the
+finding's `fix_prompt` into the request box for the human to review and send.
+
+**Agents get the checks too.** When `build_and_check` passes, the worker's result also lists
+the findings for its own part (`part_checks`: floating, walls, overhangs, and the assembly
+falling over), each with its location and suggested fix, and the prompt asks the agent to
+fix what it can in one more step and explain what it leaves. The part is merge-ready either
+way. After three reports the result tells the agent to stop and explain, so it cannot
+loop. Checks run one at a time (a lock): OCCT stores tessellations on the shared shapes, and
+parallel agents meshing the same part crash. In the scripted demo the Pi 5 agent is told
+its standoffs are 1.9 mm and thickens them (`pi5_mount_v3`).
 
 ---
 
@@ -327,7 +368,7 @@ process; `run_id` is null outside a run). Event types (contract v0.1, `app/model
 `run.started`, `run.finished`, `agent.update`, `agent.interrupted`, `gate.report`,
 `assembly.updated` (the merged assembly changed: initial load, merge, revert — replaces the
 viewer's base layer), `spec.changed`, `checkpoint.created`, `intent.parsed` (§8),
-`brief.updated` (§5.4), `plan.updated` (§5.5), `log` (raw
+`brief.updated` (§5.4), `plan.updated` (§5.5), `checks.report` (§6.1), `log` (raw
 trajectory line, for the expandable log). `proposal.created` / `proposal.resolved` belong to
 M7 and are not in the contract yet. The backend always sends every field (nulls included).
 

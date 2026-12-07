@@ -85,6 +85,23 @@ test('the scripted demo, end to end', async ({ page }) => {
     await expect(byId(page, 'plan-btn')).toHaveText(/1\/3/)
   })
 
+  await test.step('engineering checks: the Pi agent fixed its thin walls itself; Fix turns the rest into a request', async () => {
+    // build_and_check told the pi agent its standoffs were 1.9 mm; it thickened them (v3)
+    await byId(page, 'tab-log').click()
+    await expect(byId(page, 'log')).toContainText('checks for pi5_mount: pi5_mount: walls down to 1.9 mm')
+    await byId(page, 'tab-graph').click()
+    const over = byId(page, 'finding-overhang:camera_bracket')
+    await expect(over).toContainText('mm² of overhangs', { timeout: 180_000 })
+    await expect(byId(page, 'finding-wall:pi5_mount')).toHaveCount(0)
+    await expect(byId(page, 'checks-mass')).toContainText(/Tips forward on a \d+(\.\d)?° slope/)
+    await expect(byId(page, 'cog-marker')).toBeAttached()
+    await over.click()
+    await expect(over).toContainText('best print orientation')
+    await over.getByTestId('finding-fix').click()
+    await expect(byId(page, 'prompt')).toHaveValue(/^Make camera_bracket printable without supports/)
+    await byId(page, 'prompt').fill('')
+  })
+
   await test.step('the graph shows every version; time travel shows an old one in 3D', async () => {
     await expect(page.getByTestId('grow-version').first()).toBeVisible()
     expect(await page.getByTestId('grow-version').count()).toBeGreaterThanOrEqual(6)

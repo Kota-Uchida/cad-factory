@@ -57,7 +57,10 @@ COVER_PROMPT = ("Add a removable top cover over the battery holder with a finger
 
 @dataclass
 class Act:
-    """One scripted worker step: think | progress | write | check | linger | say."""
+    """One scripted worker step: think | progress | write | check | linger | say | fix_checks.
+
+    ``fix_checks`` runs its ``stage`` (write + check) only if the last build_and_check
+    returned engineering findings: the scripted version of an agent fixing them by itself."""
 
     kind: str
     text: str = ""
@@ -111,6 +114,8 @@ PI5 = ScriptedTask(
      Act("progress", "Standoffs on the Pi 5 pattern",
          plan=_plan(("Base plate", "done"), ("Pi 5 standoffs 58 × 49", "active"))),
      Act("write", stage="pi5_mount_v2"), Act("check"),
+     Act("fix_checks", "The checks say the standoff walls are 1.9 mm, under the 2 mm minimum: "
+                       "thickening the standoffs to 6.4 mm.", stage="pi5_mount_v3"),
      Act("say", "Raspberry Pi 5 mount with standoffs; screws stay reachable beside the board.")])
 
 CAMERA = ScriptedTask(
@@ -332,9 +337,11 @@ async def run_mock_worker(orch: Orchestrator, st: WorkerState) -> None:
         return
     n = 0
 
+    last = ""  # the last build_and_check result
+
     async def run(acts: list[Act]) -> bool:
         """Run acts; return True if a human message switched the script."""
-        nonlocal n
+        nonlocal n, last
         for act in acts:
             if await handle_inbox():
                 return True
@@ -350,7 +357,14 @@ async def run_mock_worker(orch: Orchestrator, st: WorkerState) -> None:
                 await _write(orch, st, act.stage)
                 await asyncio.sleep(_pace(orch, 0.4))
             elif act.kind == "check":
-                await _tool(orch, st, "build_and_check", {})
+                last = await _tool(orch, st, "build_and_check", {})
+                await asyncio.sleep(_pace(orch, 0.4))
+            elif act.kind == "fix_checks":
+                if "Engineering checks (advisory" not in last:
+                    continue
+                await _think(orch, st, act.text, n)
+                await _write(orch, st, act.stage)
+                last = await _tool(orch, st, "build_and_check", {})
                 await asyncio.sleep(_pace(orch, 0.4))
             elif act.kind == "linger":  # still working; a message ends the wait
                 end = time.monotonic() + _pace(orch, act.seconds)

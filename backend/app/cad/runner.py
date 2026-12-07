@@ -55,6 +55,7 @@ class PartGeometry:
     keepouts: list[Shape] = field(default_factory=list)
     tool_clearances: list[Shape] = field(default_factory=list)
     features: dict[str, Shape] = field(default_factory=dict)
+    components: list[Shape] = field(default_factory=list)  # bought parts fused into the solid
     key: str = ""  # the build's cache key: identical key = identical geometry
 
 
@@ -91,6 +92,9 @@ def spec_fingerprint(workspace: Path, part: str) -> str:
     return json.dumps(relevant, sort_keys=True, default=str)
 
 
+HARNESS = Path(__file__).with_name("child.py")
+
+
 def cache_key(workspace: Path, part: str) -> str:
     h = hashlib.sha256()
     files = [workspace / "parts" / f"{part}.py", *sorted((workspace / "lib").glob("*.py"))]
@@ -100,6 +104,7 @@ def cache_key(workspace: Path, part: str) -> str:
         h.update(f.read_bytes() if f.exists() else b"<missing>")
         h.update(b"\0")
     h.update(spec_fingerprint(workspace, part).encode())
+    h.update(HARNESS.read_bytes())  # a change to how parts are built invalidates every build
     return h.hexdigest()[:16]
 
 
@@ -182,6 +187,8 @@ def load_geometry(build: PartBuild) -> PartGeometry:
         geom.keepouts.append(import_brep(str(f)))
     for f in sorted(d.glob("tool_clearance_*.brep"), key=lambda p: int(p.stem.split("_")[-1])):
         geom.tool_clearances.append(import_brep(str(f)))
+    for f in sorted(d.glob("component_*.brep"), key=lambda p: int(p.stem.split("_")[-1])):
+        geom.components.append(import_brep(str(f)))
     for f in sorted(d.glob("feature_*.brep")):
         geom.features[f.stem.removeprefix("feature_")] = import_brep(str(f))
     if len(_GEOMETRY_CACHE) > 256:

@@ -63,6 +63,10 @@ Two developers working in parallel: **BE** owns `backend/` and `workspace_templa
 - Development plan (DESIGN §5.5, 2026-12-07): a plan agent turns the confirmed brief into
   stages (`spec/plan.md`); each stage runs as a normal run, and its progress is committed
   with the run's checkpoint.
+- Engineering checks (DESIGN §6.1, 2026-12-07): floating parts, stability (CoG, tip angle),
+  wall thickness and print overhangs run after every merge; they are advisory and never
+  block a merge. Agents get their part's findings from `build_and_check` and fix what they
+  can. Bought parts (boards, batteries) go in a part's `components`, not its solid.
 - Node 22 is required for the frontend (Ubuntu's Node 18 is too old for Vite); use nvm.
 
 ## Reference projects (READMEs checked 2026-12-05)

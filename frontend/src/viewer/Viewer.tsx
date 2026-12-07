@@ -6,6 +6,7 @@ import { ACESFilmicToneMapping } from 'three'
 import { useStore } from '../store/store'
 import { Assembly } from './Assembly'
 import { DemoBridge } from './DemoBridge'
+import { ChecksScene } from './ChecksOverlay'
 import { DesignFrame } from './DesignFrame'
 import { StudioEnvironment } from './Environment'
 import { GlbOverlays, IntentRegions, WorldOverlays } from './Overlays'
@@ -40,6 +41,7 @@ export function Viewer() {
       </DesignFrame>
       <WorldOverlays />
       <IntentRegions />
+      <ChecksScene />
       <ChatAnchors />
       <DemoBridge />
       <SketchBridge />

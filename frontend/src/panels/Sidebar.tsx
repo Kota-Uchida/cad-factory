@@ -2,6 +2,7 @@ import { selectAgent } from '../actions/agents'
 import { insertText } from '../actions/runs'
 import { useStore } from '../store/store'
 import { AgentCards } from './AgentCards'
+import { ChecksCard } from './ChecksCard'
 import { Attention } from './Attention'
 import { IntentCard } from './IntentCard'
 import { PlanCard } from './PlanCard'
@@ -49,6 +50,7 @@ export function Sidebar() {
       <PlanCard />
       <Attention />
       <AgentCards />
+      <ChecksCard />
       <PartsAndSessions />
     </aside>
   )

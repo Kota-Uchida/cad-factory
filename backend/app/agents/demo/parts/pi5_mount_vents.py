@@ -1,4 +1,4 @@
-"""pi5_mount with vents: v2 plus two rows of vent slots in the plate beside the board (the
+"""pi5_mount with vents: v3 plus two rows of vent slots in the plate beside the board (the
 scripted sketch step: "Cut vent slots here")."""
 
 from build123d import Cylinder, Pos
@@ -28,11 +28,11 @@ def build(spec):
             plate -= slot((CX - 8, side * y, z + T / 2), 30, 3.5, T + 1)
     bx = CX + 3.5                                  # holes are 3.5 mm from the board's edge
     for dx, dy in PI_HOLES:
-        plate += Pos(bx + dx, dy, top + STANDOFF_H / 2) * Cylinder(3.0, STANDOFF_H)
+        plate += Pos(bx + dx, dy, top + STANDOFF_H / 2) * Cylinder(3.2, STANDOFF_H)
         plate -= Pos(bx + dx, dy, top + STANDOFF_H / 2) * Cylinder(1.1, STANDOFF_H + 1)
     bz = top + STANDOFF_H
     board = box_minmax((bx - 32.5, -BOARD[1] / 2, bz), (bx + 52.5, BOARD[1] / 2, bz + BOARD[2]))
     board += box_minmax((bx + 30, -24, bz + BOARD[2]), (bx + 52.5, 24, bz + 15))  # USB / LAN
     board += box_minmax((bx - 25, -8, bz + BOARD[2]), (bx - 5, 8, bz + 4))         # SoC
     ghost = box_minmax((CX - 48, -56, z), (CX + 48, 56, z + 28))
-    return {"solid": plate + board, "ghost": ghost, "tool_clearances": clearances}
+    return {"solid": plate, "components": [board], "ghost": ghost, "tool_clearances": clearances}
