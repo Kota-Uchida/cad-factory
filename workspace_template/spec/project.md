@@ -29,5 +29,7 @@ Global rules every part follows:
 - Walls are at least `min_wall_mm` thick.
 - Keep `default_clearance_mm` between parts that are not mated through an interface.
 - Every part note names a `material` from `materials` (default: `default_material`).
-- Every screw leaves a straight driver-access cylinder (`driver_clearance`) along its
-  `access_dir`; other parts must not block it.
+- Every screw leaves a straight driver-access space along its `access_dir`: a slim bit
+  (a little narrower than the head) for the first 15 mm above the head, then the full
+  `driver_clearance` diameter. Nothing may block it: not other parts, and not the part's own
+  walls (a counterbore that fits the head is fine).

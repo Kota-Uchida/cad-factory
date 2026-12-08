@@ -17,6 +17,7 @@ TEMPLATE = REPO_DIR / "workspace_template"
 # background engineering checks after every checkpoint cost CPU in every app test; the tests
 # that cover them turn them on explicitly
 os.environ.setdefault("AUTO_CHECKS", "false")
+os.environ.setdefault("VISUAL_REVIEW", "false")
 
 
 def make_workspace(dst: Path) -> Path:

@@ -111,11 +111,15 @@ async def run_openai_worker(orch: Orchestrator, st: WorkerState, task_prompt: st
         text = (r.output_text or "").strip()
         if text:
             orch.log(text, t.agent_id)
+            st.last_text = text  # shown with a sign-off request
         if not calls:
             await orch.review_messages(st)
             msgs = orch.take_inbox(st)
             if not msgs:  # done, unless the human said something in the meantime
-                break
+                note = await orch.before_finish(st)  # automatic visual review (DESIGN §6.2)
+                if not note:
+                    break
+                msgs = [{"role": "user", "content": note}]
             r = await _stream_turn(orch, st, turn, input=msgs, previous_response_id=r.id,
                                    **kwargs)
             st.conversation = r.id

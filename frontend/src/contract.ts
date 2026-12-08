@@ -1,5 +1,5 @@
 /* Generated from contract/schema.json by backend/scripts/export_contract.py.
- * Contract version 0.11.0. Do not edit by hand. */
+ * Contract version 0.14.0. Do not edit by hand. */
 
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -20,6 +20,9 @@ export type Event =
   | AgentCode
   | AgentDiff
   | AgentBuild
+  | AgentReview
+  | AgentSignoffRequired
+  | AgentSignoffResolved
   | ProposalCreated
   | AgentMessage
   | ReviewRequired
@@ -96,6 +99,11 @@ export type ToolStatus = "started" | "ok" | "error";
  * via the `definition` "CodeStatus".
  */
 export type CodeStatus = "typing" | "saved";
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "VisualVerdict".
+ */
+export type VisualVerdict = "looks_good" | "needs_changes";
 export type StageStatus = "todo" | "done" | "failed";
 /**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
@@ -127,6 +135,7 @@ export interface CadFactoryContract {
   assembly_state: AssemblyState;
   agent_message_request: AgentMessageRequest;
   agent_undo_request: AgentUndoRequest;
+  agent_signoff_request: AgentSignoffRequest;
   agent_control_response: AgentControlResponse;
   run_history: RunHistory;
   brief_state: BriefState;
@@ -685,6 +694,124 @@ export interface AgentBuild {
   ghost_url: string | null;
 }
 /**
+ * A vision model looked at the agent's part in its assembly (DESIGN §6.2); the agent got
+ * the same critique as text.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentReview".
+ */
+export interface AgentReview {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "agent.review";
+  agent_id: string;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  version_id: string | null;
+  /**
+   * PNG: 4 views, the part in the agent's colour
+   */
+  image_url: string;
+  verdict: VisualVerdict;
+  summary: string;
+  findings: ReviewFinding[];
+  /**
+   * 1 for the agent's first review in this run, then 2, ...
+   */
+  round: number;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "ReviewFinding".
+ */
+export interface ReviewFinding {
+  /**
+   * Its number in the review (the pin's label), from 1
+   */
+  n: number;
+  severity: "major" | "minor";
+  /**
+   * A few words for the UI, e.g. 'Holes cut into the Pi'
+   */
+  title: string;
+  /**
+   * Which view of the sheet (1 = assembly, 2-4 = close-ups)
+   */
+  view: number;
+  issue: string;
+  suggestion: string;
+  /**
+   * Where it is on the part (mm, design frame); null if the reviewer gave no position or nothing was there
+   */
+  pin: [number, number, number] | null;
+}
+/**
+ * The agent wants to finish, but its last visual review still has major issues: the agent
+ * waits (status waiting_human) until the human accepts the part or sends it back.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentSignoffRequired".
+ */
+export interface AgentSignoffRequired {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "agent.signoff_required";
+  agent_id: string;
+  /**
+   * snake_case part ID without double underscores (DESIGN §7.5)
+   */
+  part: string;
+  version_id: string | null;
+  /**
+   * The version the review looked at (older if the agent edited since)
+   */
+  reviewed_version_id: string | null;
+  /**
+   * URL path served by the backend, e.g. /assets/...
+   */
+  image_url: string;
+  summary: string;
+  /**
+   * The open major findings
+   */
+  findings: ReviewFinding[];
+  round: number;
+  /**
+   * The agent's latest message: what it did and why it left the findings open
+   */
+  agent_note: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentSignoffResolved".
+ */
+export interface AgentSignoffResolved {
+  /**
+   * Monotonic per server process; replayed events keep theirs
+   */
+  seq: number;
+  ts: string;
+  run_id: string | null;
+  type: "agent.signoff_resolved";
+  agent_id: string;
+  decision: "accept" | "send_back" | "cancel";
+  note: string;
+  /**
+   * e.g. '#1 fix', '#2 fine'
+   */
+  answers: string[];
+}
+/**
  * A suggested follow-up change the human can apply (runs ``prompt``) or dismiss.
  *
  * Raised when a change affects other parts: a part that touched an edited part no longer
@@ -1117,12 +1244,48 @@ export interface AgentUndoRequest {
   note?: string;
 }
 /**
+ * One click per finding (DESIGN §6.2). Without ``decision`` it follows from the answers:
+ * all fine = accept, otherwise send back.
+ *
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "AgentSignoffRequest".
+ */
+export interface AgentSignoffRequest {
+  answers?: FindingAnswer[];
+  /**
+   * accept = merge with the open review issues; send_back = keep working
+   */
+  decision?: ("accept" | "send_back") | null;
+  /**
+   * Anything else for the agent
+   */
+  note?: string;
+}
+/**
+ * This interface was referenced by `CadFactoryContract`'s JSON-Schema
+ * via the `definition` "FindingAnswer".
+ */
+export interface FindingAnswer {
+  /**
+   * The finding's number (its pin)
+   */
+  n: number;
+  /**
+   * fix = do what the review suggests; fine = the review is wrong or it does not matter; other = do what the note says
+   */
+  answer: "fix" | "fine" | "other";
+  /**
+   * Required for other
+   */
+  note?: string;
+}
+/**
  * This interface was referenced by `CadFactoryContract`'s JSON-Schema
  * via the `definition` "AgentControlResponse".
  */
 export interface AgentControlResponse {
   agent_id: string;
-  action: "message" | "undo" | "stop" | "continue";
+  action: "message" | "undo" | "stop" | "continue" | "signoff";
   detail: string;
   /**
    * Set when a follow-up run was started

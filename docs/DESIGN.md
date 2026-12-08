@@ -100,7 +100,7 @@ workspace/
 │   ├── interfaces/<id>.md        # one note per interface contract
 │   └── keepouts/<id>.md          # declared keep-out volumes
 ├── lib/
-│   ├── fasteners.py              # screw + head + driver-access cylinder helpers
+│   ├── fasteners.py              # screw + head + driver-access (bit + driver) helpers
 │   └── spec_loader.py            # parses spec/ into a dict for build(spec)
 ├── parts/<part>.py               # one build123d script per part
 ├── assembly.py                   # composes parts, places them, emits metadata
@@ -133,7 +133,8 @@ Changed in rev 3: holes moved from x=55 to x=60 at user request.
 
 `project.md` frontmatter holds: units (mm), coordinate system
 (`Z-up, X-forward, Y-left, origin = chassis bottom centre`), `min_wall_mm: 2.0`,
-`default_clearance_mm: 0.5`, `driver_clearance` defaults per thread size.
+`default_clearance_mm: 0.5`, `driver_clearance` defaults per thread size (`diameter`,
+`length`, optional `bit_length`, default 15 mm).
 
 ### 4.2 Part script contract
 
@@ -146,6 +147,8 @@ def build(spec: dict) -> dict:
         "ghost": Part | Compound | None,     # coarse goal shape (boxes/cylinders)
         "keepouts": list[Part],              # volumes others must not enter
         "tool_clearances": list[Part],       # e.g. screwdriver access cylinders
+        # optional: "components" (bought parts), "removable" (cover/lid),
+        # "mounts_on": [part ids it is screwed onto] (assembly order, §6)
         "features": dict[str, Part],         # optional named sub-volumes for highlighting
         "components": list[Part],            # bought parts carried (board, battery, motor)
     }
@@ -276,7 +279,7 @@ contract `Conflict` model, ready for a `gate.report` event. Checks, in order:
 | Pairwise solid overlap > 0.01 mm³ | OCCT boolean (fallback) / runout | `solid_clash` |
 | Solid ∩ keep-out (spec `keepouts/` boxes + part-returned keep-outs; owner exempt) | OCCT | `keepout_violation` (hard = error, soft = warning) |
 | Clearance below `default_clearance_mm` on non-mated pairs | runout (P1) | `clearance` (warning) |
-| Tool clearance ∩ any solid | OCCT | `tool_access_blocked` (other part = error, own part = warning) |
+| Tool clearance ∩ any solid | OCCT | `tool_access_blocked` (error, also for the part's own walls; its own `components`, removable parts and parts fitted later are ignored) |
 | Wall thickness < `min_wall_mm` | runout `wall` (P2) | `thin_wall` (warning); advisory version in §6.1 |
 | Interface conformance: owner has a hole at each contract position; a dependent does not cover it | OCCT probe cylinder (0.4 × thread Ø) | `contract_mismatch` |
 
@@ -284,6 +287,22 @@ Contact is never a clash, only overlap volume is, so parts on a mating plane pas
 special-casing. Broad phase uses bounding-box overlap to skip far pairs. With
 `RUNOUT_ENABLED`, runout picks the colliding pairs on meshes (penetration > 0.1 mm) and OCCT
 computes the exact volume, centroid and clash mesh for those only, so the report is identical.
+The tool clearance from `lib/fasteners.py` is the space a real screwdriver needs: a slim bit
+(head Ø − 0.5 mm) for `bit_length` above the head, then the full `driver_clearance` diameter.
+A counterbore that fits the head therefore passes, but a part's own wall beside its screw
+fails (a real run merged a battery cage whose side walls hid its floor screws, when this was
+only a warning). `lib/` is framework code that agents cannot edit, so `DesignRepo.ensure()`
+copies it from the template into existing workspaces (and after a reset to an old
+checkpoint) and commits the update.
+
+**Assembly order.** Screws are driven in order: a part screwed onto another is fitted after
+it, so it may cover that part's screws. A part declares this with `"mounts_on": [...]` in its
+`build()` result; it counts only when the two parts touch (gap ≤ 1 mm) and applies
+transitively (a cover on the tray on the plate). Such a covered screw is a gate *note*
+("remove pi_tray to service it"), given to the agent, not a conflict. Before this, a real
+agent had to cut holes into its bought Pi model to clear the plate's deck screws under it,
+and the visual review rightly rejected that every round: the two checks contradicted each
+other. Agents that block a part's screws are told about `mounts_on` in the gate message.
 `clearance` and `thin_wall` are not implemented (P1/P2). The same module provides
 `neighbour_pairs(geoms, margin)` for the ghost-first proximity pass (§5.2.3).
 
@@ -333,6 +352,78 @@ loop. Checks run one at a time (a lock): OCCT stores tessellations on the shared
 parallel agents meshing the same part crash. In the scripted demo the Pi 5 agent is told
 its standoffs are 1.9 mm and thickens them (`pi5_mount_v3`).
 
+### 6.2 Visual review: does it make sense and look natural? (decided 2026-12-07)
+
+Numbers cannot tell whether a camera faces the right way or a bracket looks like an
+afterthought. Agents therefore get a **visual review** of their own part, at most two per
+agent per run. The worker tool `visual_review()` asks for one. **Finishing triggers it**: when
+an agent stops with a passing part that was not reviewed, or that changed after a review that
+found issues, the orchestrator runs the review (`before_finish`). If there are findings, it
+sends them to the agent as one more message, and the agent continues. This was added after
+a real run in which the agent skipped the optional review "to save effort" and left a part
+full of local patches.
+
+1. **Render** (`app/cad/render.py`): a numpy rasteriser over the meshes the engineering
+   checks already make. It uses orthographic views, a depth buffer, Lambert shading and outlines
+   at silhouettes, part borders and creases, with 1.5× supersampling. No GPU, X server or
+   new dependency, so it is identical locally, in CI and in Docker (VTK needs a display).
+   `review_sheet` is one 1024 × 768 PNG with four numbered views: (1) the whole assembly,
+   (2-4) front-right, back-left and top close-ups of the part. The part is in its agent's
+   colour and everything else is grey. About 3.5 s for the demo rover.
+2. **Judge** (`app/vision/review.py`): the vision model gets the sheet, the task, the brief,
+   the assembly summary, the part's engineering findings, **the part's script** (its
+   docstring lists each feature and its purpose) and **the gate failures the agent met** (so
+   it can tell a forced feature from a pointless one). It looks first for unnecessary or
+   unnatural features: leftovers, stubs, duplicate bosses, holes broken out of an edge,
+   notches and D-cuts that patch a conflict locally. When it finds a pile of local patches,
+   it proposes a simpler layout instead. Bought components carried by the part are drawn
+   dark. It answers `looks_good |
+   needs_changes`, a one-line summary and at most four issues, each `major | minor` with
+   the view number and a build123d-level suggestion. It is told to judge only what it sees
+   and not to invent problems.
+3. **Pin** (`ReviewSheet.locate`): each finding has a short title (at most 6 words) and the
+   point in its view where the issue is. The renderer kept each view's camera and depth
+   buffer, so that point becomes a 3D pin on the part (snapped to the nearest surface of
+   the part within 8 % of the view). The saved image gets numbered pins (red major, amber
+   minor; the model saw the clean one), the viewer shows the same numbers in 3D for the
+   selected agent and for agents waiting for a sign-off, and the agent reads "#1 … near
+   [x, y, z] mm". Human and AI point at the same spots instead of describing them.
+4. **Feed back**: the agent gets the critique as text, so it works with any provider. It is
+   told to fix real issues and build again, and that it may ignore a point that contradicts
+   its task or the interfaces if it says why: the review sees only pixels, and a hidden
+   feature can look missing. The UI gets `agent.review` (sheet URL, verdict, findings,
+   round). The agent card shows the verdict and a thumbnail, and clicking it opens the sheet
+   with the critique.
+
+The worker prompt has matching **design rules**: every feature needs a stated purpose; prefer
+the simplest form; after two gate failures in the same area, change the layout instead of
+patching; delete leftovers before finishing; model carried items (boards, batteries,
+cameras) as `components`. The run and plan planners give intent and limits rather than exact
+outlines, and name the bought items a part carries.
+
+**Open major issues need the human's sign-off, one click per pin.** When the agent wants to finish and its last
+review still has major findings (it left them, or it has no reviews left), it waits
+(`waiting_human`) and the UI shows a card in "Needs your attention" (`agent.signoff_required`:
+the pinned sheet, the open majors as numbered titles, which version was reviewed). Users do not
+want to read reports or write notes, so each pin gets **Fix** (as the review suggests),
+**Fine** (the review is wrong or it does not matter) or **Other…** (a few words). All Fine =
+merge; otherwise the orchestrator writes the agent's message from the answers ("#1 …: fix it
+as the review suggests"). Points marked Fine are passed to later reviews as dismissed, so they
+are not raised again. **Merge as is** accepts with the points left open (they go into the
+checkpoint commit message). Sending back grants one more review. A message to the waiting agent
+counts as sending it back; Stop withdraws the question. `agent.signoff_resolved` closes it.
+A review never fails a part by itself, because it can be wrong (a feature hidden in one view).
+The card also shows the agent's latest message, so the human sees when the agent says a
+finding cannot be fixed on its side. A send-back needs a finding to fix or a note (otherwise the
+agent gets the same instruction again and can only repeat itself). The reviewer is told how the gate treats
+screws (bit + driver, `mounts_on`) so it suggests fixes the agent can make, and that any cut
+in a bought component is a major issue.
+
+Otherwise advisory like §6.1: the gate decides merging. With Claude Opus a review takes about 30 s.
+In a trial it called a backwards-facing camera a major issue. The scripted demo reviews
+the Pi 5 mount and the camera bracket (a minor note on the gussets, which the agent leaves
+and explains). Setting: `VISUAL_REVIEW` (off in the tests).
+
 ---
 
 ## 7. Observability model
@@ -368,7 +459,8 @@ process; `run_id` is null outside a run). Event types (contract v0.1, `app/model
 `run.started`, `run.finished`, `agent.update`, `agent.interrupted`, `gate.report`,
 `assembly.updated` (the merged assembly changed: initial load, merge, revert — replaces the
 viewer's base layer), `spec.changed`, `checkpoint.created`, `intent.parsed` (§8),
-`brief.updated` (§5.4), `plan.updated` (§5.5), `checks.report` (§6.1), `log` (raw
+`brief.updated` (§5.4), `plan.updated` (§5.5), `checks.report` (§6.1), `agent.review`,
+`agent.signoff_required` / `agent.signoff_resolved` (§6.2), `log` (raw
 trajectory line, for the expandable log). `proposal.created` / `proposal.resolved` belong to
 M7 and are not in the contract yet. The backend always sends every field (nulls included).
 
@@ -537,10 +629,8 @@ notes** to those drawings. Annotations can **add new parts and edit existing one
 
 What the deterministic gate can and cannot judge here: it enforces geometry rules (no
 clash, keep-outs, contracts, tool access), but not whether the result matches the user's
-intent. That is the vision QA below, which only produces warnings.
-
-The vision model is also used for **vision QA** after merge: render 6 views, compare against the
-original annotated image + IntentSpec, report mismatches as warnings.
+intent. The visual review (§6.2) covers part of that: the agent's rendered part is judged
+against its task and the brief. Comparing the result with the original sketch is not done yet.
 
 ---
 
@@ -631,7 +721,7 @@ removed in contract 0.8.0.)
 | Slow builds stall the UI | Per-part build cache keyed by file hash + spec rev; build parts in subprocesses in parallel. |
 | runout on machines without CUDA | runout is opt-in and runs on CPU; OCCT is the default gate (§12.2). |
 | Frontend and backend drift apart | Shared contract with generated types (§7.4); a test fails when the generated files are stale. |
-| Headless rendering in WSL (PNG thumbnails, vision QA) | Prefer agentcad / offscreen rendering; fall back to rendering in the browser and uploading the PNG. |
+| Headless rendering in WSL (PNG thumbnails, vision QA) | Resolved (2026-12-07): our own numpy rasteriser (`app/cad/render.py`, §6.2). VTK needs an X server; agentcad renders one STEP without per-part colours. |
 | Vision model returns wrong 3D placement | Placement comes from raycast hits; the model only labels intent. |
 | LLM latency in a live demo | Mock mode as a fallback; pre-warmed demo run recorded as a checkpoint. |
 | Repo accidentally placed on `/mnt/c` | Backend refuses to start if the workspace path is under `/mnt/`. |

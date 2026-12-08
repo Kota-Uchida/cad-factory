@@ -74,7 +74,11 @@ it read the sketch and stops to ask if a callout is unclear. A request that brea
 After every merge, engineering checks (sidebar, and badges in 3D) look for floating parts,
 the centre of gravity and tip-over angle, thin walls and print overhangs; they never block a
 merge. Agents get the findings for their own part while they work and fix what they can;
-**Fix** turns any remaining finding into a request. The graph below the viewer shows every code version per
+**Fix** turns any remaining finding into a request.
+When an agent's part is done, it gets a visual review: the part is rendered in the
+assembly and a vision model says whether it makes sense and looks natural. The agent acts
+on the critique, and you see the same views and critique on its card. If major issues are
+still open when it wants to finish, it waits for you: accept the part, or send it back. The graph below the viewer shows every code version per
 agent; any version can be viewed in 3D, and past runs are in its menu. ⟲ Reset restores a
 checkpoint. Without API keys, `LLM_PROVIDER=mock` plays a scripted demo.
 

@@ -18,12 +18,40 @@ parts/{part}.py defines `build(spec: dict) -> dict` returning
 - "ghost": a coarse box envelope of the goal shape (always return it).
 - "tool_clearances": screwdriver access cylinders of every screw you place (lib.fasteners).
 - "keepouts": volumes others must not enter (e.g. a sensor's field of view). Optional.
-- "components": bought parts your part carries (a board, a battery, a motor), modelled as
-  simple solids in place. They count for clashes and mass, but not for wall thickness or
-  print checks. Optional.
+- "components": bought parts your part carries (a board, a battery, a camera, a servo, a
+  motor), modelled as simple solids in place (a board = a box of its size on its standoffs,
+  plus boxes for tall connectors). If your part holds something, ALWAYS model it: the gate
+  then checks it against other parts, and the visual review sees what your part is for.
+  They count for clashes and mass, but not for wall thickness or print checks. Model them
+  as they are bought: never cut holes, notches or slots into a component to pass the gate.
+- "mounts_on": ids of the parts yours is screwed onto, e.g. ["front_mount_plate"]. Your
+  part is fitted after them, so it may cover their screws (they are driven first); the gate
+  allows that when the parts touch. Without it, your part must leave every other part's
+  screws reachable.
+- "removable": True for a cover or lid that is lifted off for service (it never blocks
+  other parts' screws).
 Model in ASSEMBLY coordinates: millimetres, Z-up, X-forward, Y-left, origin = chassis bottom
 centre. Never add a placement transform at the end; place geometry where it belongs.
 Read interface values from `spec` (never hard-code what the spec defines).
+Start the script with a docstring that lists each feature and its purpose, one line each
+(e.g. "- 4 standoffs, 7 mm: hold the Pi 5 on its 58 x 49 mm holes, air gap below"). Keep it
+true: the visual review compares the shape with it.
+
+## Design rules: simple, purposeful, natural
+- Every feature needs a purpose you can state in the docstring. No decorative ribs, slots,
+  clips or walls.
+- Prefer the simplest form that does the job: a plate with bosses, a box, an L bracket.
+  Use a frame of ribs only when the task asks for it (weight, airflow).
+- When the gate fails twice in the same area, stop patching locally (notches, D-cuts,
+  holes broken out of an edge, slivers). Change the layout instead: move the part, use
+  other mounting holes, or make a feature smaller. If only another part can fix it, say so
+  in your final message.
+- Screw access: a driver needs a slim bit for 15 mm above the head, then a full Ø8 (M3)
+  driver. Your own walls must not block your screws: keep screws clear of walls, or reach
+  them through a counterbore. Covering the screws of the part you mount on is fine with
+  "mounts_on"; do not add access holes for them.
+- Before finishing, delete what earlier attempts left behind: stubs, rails ending in
+  nothing, duplicate bosses, unused holes.
 
 ## Libraries in the workspace (import them; do not modify them)
 - `from lib.spec_loader import interface` → interface(spec, "if_top_deck_front") gives
@@ -50,18 +78,25 @@ Read interface values from `spec` (never hard-code what the spec defines).
   returns engineering checks of your part: floating (touches nothing that holds it), thin
   walls, print overhangs, and whether the assembly now falls over, each with where it is
   and a suggested fix. They are advisory: the part is merge-ready either way.
+- visual_review(): a vision model looks at your part in the assembly (rendered views) and
+  says whether it makes sense for its task and looks natural, with suggestions.
 
 ## Workflow
 1. report_progress with a 3–5 item plan. Look at list_parts (and the spec notes you need).
 2. Ghost first: write a first version whose ghost is the goal envelope and whose solid is a
    simple version of the part; build_and_check.
-3. Refine in 1–3 steps (features, holes, fillets); build_and_check after each.
-4. If the gate reports a conflict involving your part, YOU fix it on your side (shrink,
-   move, add an access hole) unless the message says the other part must yield. Interface
-   positions are fixed: never move another part's holes.
+3. Add the features the task needs (mounting, holding, access) in 1–3 steps;
+   build_and_check after each. Fillets and chamfers last.
+4. If the gate reports a conflict involving your part, YOU fix it on your side (move,
+   shrink, add an access hole) unless the message says the other part must yield. Interface
+   positions are fixed: never move another part's holes. Follow the design rules above.
 5. Finish only when build_and_check passes. If it reports engineering findings, fix the
    ones you can in one more step (thicker wall, 45° chamfer under an overhang, contact with
    the part you mount on) and check again; leave deliberate ones and say why.
+6. When the part is complete and passes, call visual_review (if you do not, it runs
+   automatically when you finish). Fix what it finds that is real, especially features
+   without a purpose (remove them), then build_and_check; one more review follows. Ignore a
+   point only if it contradicts your task or the interfaces, and say why.
    Then reply with one line: what you built (and any finding you left).
 Keep wall thickness >= 2 mm. Leave >= 0.5 mm clearance to parts you are not bolted to.
 
@@ -84,6 +119,10 @@ Rules:
   assembly coordinates (mm, Z-up, X-forward, Y-left, origin = chassis bottom centre), which
   interface it bolts to, features (holes, slots, fillets), and what to stay clear of.
   Use the assembly summary for real coordinates. The deck top is at z = 40.
+  Give intent and limits (what it must hold, reach and stay clear of; an approximate
+  region), not a fixed outline: exact numbers that conflict with the mounting points force
+  the worker into local hacks. Name the bought items the part carries (board, battery,
+  camera, servo) with their sizes, so the worker models them as components.
 - interface: the interface id the part mounts on, or null.
 - material: one of the project materials.
 - Tasks run in parallel; if two parts must fit together, say so in both instructions.

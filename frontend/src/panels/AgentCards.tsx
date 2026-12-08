@@ -4,6 +4,7 @@ import { continueAgent, intervene, registerIntervene, selectAgent, sendToSelecte
 import type { AgentUpdate } from '../contract'
 import { isActive } from '../store/reducer'
 import { useStore } from '../store/store'
+import { ReviewBox } from './ReviewBox'
 
 function Intervene() {
   const selected = useStore((s) => s.selected)
@@ -59,6 +60,7 @@ function Card({ a }: { a: AgentUpdate }) {
   const selected = useStore((s) => s.selected === a.agent_id)
   const thought = useStore((s) => s.thoughts[a.agent_id])
   const tools = useStore((s) => s.tools[a.agent_id])
+  const review = useStore((s) => s.reviews[a.agent_id])
   const hasSession = useStore((s) => a.agent_id in s.sessions)
   const set = useStore((s) => s.set)
   const done = a.plan.filter((p) => p.state === 'done').length
@@ -95,6 +97,7 @@ function Card({ a }: { a: AgentUpdate }) {
           </span>
         ))}
       </div>
+      {review && <ReviewBox r={review} />}
       <div className="mt-1.5 flex gap-1.25">
         {working ? <>
           <button className="btn-ghost btn-sm" title="Message" onClick={act(() => selectAgent(a.agent_id, true))}>💬</button>

@@ -13,6 +13,9 @@ from ...models.events import (
     AgentBuild,
     AgentCode,
     AgentDiff,
+    AgentReview,
+    AgentSignoffRequired,
+    AgentSignoffResolved,
     AgentStatus,
     AgentThought,
     AgentTool,
@@ -125,24 +128,190 @@ class WorkerMixin:
             if c0.bbox:
                 st.focus = Focus(bbox=c0.bbox, label=f"[{t.agent_id}] {c0.type.value}")
             self.agent_update(st)
+            st.gate_failures += [f"{c.type.value}: {c.message}" for c in errors]
             lines = [f"GATE FAILED for {t.part} ({meta}). Fix these on your side:"]
             for c in errors:
                 lines.append(f"- {c.type.value}: {c.message}; centroid={c.centroid}; "
                              f"bbox={c.bbox.min if c.bbox else None}.."
                              f"{c.bbox.max if c.bbox else None}; "
                              f"suggested yielder={c.suggested_yielder}")
+                if c.type.value == "tool_access_blocked" and c.part_a == t.part != c.part_b:
+                    lines.append(
+                        f"  If {t.part} is fastened onto {c.part_b} (fitted after it, so its "
+                        f"screws are driven first), return \"mounts_on\": [\"{c.part_b}\"] from "
+                        "build(): the gate then allows covering them (the parts must touch). "
+                        "Never cut holes into bought components to clear a driver.")
+            lines += [f"- note: {n}" for n in result.notes if t.part in n]
             return "\n".join(lines)
 
         self.last_good[t.part] = b
         st.passed, st.last_failed = True, False
         warnings = [c for c in mine if c.severity is Severity.warning]
+        st.gate_warnings = [f"{c.type.value}: {c.message}" for c in warnings]
         self.agent_update(st)
         text = f"PASSED: {t.part} builds and the gate passes ({meta})."
+        if notes := [n for n in result.notes if t.part in n]:
+            text += "\nGate notes: " + "; ".join(notes)
         if warnings:
-            text += " Warnings: " + "; ".join(c.message for c in warnings)
+            text += ("\nGATE WARNINGS for your part: they do not block the merge, but each is a "
+                     "real problem. Fix them unless your task explains them (then say why in "
+                     "your final message):\n" + "\n".join(
+                         f"- {c.type.value}: {c.message}; centroid={c.centroid}"
+                         for c in warnings))
         return text + await self.checks_for_agent(st)
 
     MAX_CHECK_REPORTS = 3
+    MAX_REVIEWS = 2
+
+    def review_limit(self, st: WorkerState) -> int:
+        return self.MAX_REVIEWS + st.extra_reviews
+
+    async def before_finish(self, st: WorkerState) -> str | None:
+        """The agent is about to finish. Returns one more message for it, or None = finish.
+
+        - Its part was not looked at, or changed after a review that found issues: review it
+          now (agents skip optional reviews to save effort) and return the critique.
+        - The last review still has major issues (the agent left them, or has no reviews
+          left): wait for the human, who accepts the part as it is or sends it back
+          (DESIGN §6.2). Reviews can be wrong, so this never fails the agent by itself."""
+        if (not self.settings.visual_review or st.stop_requested or not st.passed
+                or st.last_failed):
+            return None
+        changed = st.reviewed_vid != st.head_vid
+        if st.reviews < self.review_limit(st) and (
+                not st.reviews or (changed and st.review_findings)):
+            try:
+                text = await self.visual_review(st)
+            except Exception as e:  # noqa: BLE001 — advisory: never block finishing
+                log.warning("automatic visual review of %s failed: %s", st.task.part, e)
+                return None
+            if not st.review_findings:
+                return None
+            return ("Before you finish, the orchestrator had your part looked at (automatic "
+                    "visual review of your last passing build):\n" + text)
+        if not st.review_majors or st.last_review is None:
+            return None
+        return await self.signoff(st)
+
+    async def signoff(self, st: WorkerState) -> str | None:
+        """Wait for the human to accept the part with its open major review findings, or to
+        send it back with a note (one more review is granted)."""
+        t, r = st.task, st.last_review
+        st.signoff = asyncio.get_running_loop().create_future()
+        prev = st.status
+        n = len(st.review_majors)
+        st.status = AgentStatus.waiting_human
+        st.step = f"Waiting for you: the visual review still has {n} major issue(s)"
+        self.agent_update(st)
+        self.emit(AgentSignoffRequired, agent_id=t.agent_id, part=t.part,
+                  version_id=st.head_vid, reviewed_version_id=st.reviewed_vid,
+                  image_url=r.image_url, summary=r.summary, findings=st.review_majors,
+                  round=r.round, agent_note=st.last_text[-3000:])
+        self.log(f"{t.part}: the visual review still has {n} major issue(s) — accept the part "
+                 "or send it back", t.agent_id, "warning")
+        try:
+            decision, note, answers = await st.signoff
+        except asyncio.CancelledError:  # the agent was stopped: withdraw the question
+            self.emit(AgentSignoffResolved, agent_id=t.agent_id, decision="cancel")
+            raise
+        finally:
+            st.signoff = None
+        self.emit(AgentSignoffResolved, agent_id=t.agent_id, decision=decision, note=note,
+                  answers=[f"#{a['n']} {a['answer']}" for a in answers])
+        st.status = prev
+        by_n = {f.n: f for f in st.review_majors}
+        answered = {a["n"]: a for a in answers if a["n"] in by_n}
+        fine = [by_n[n] for n, a in answered.items() if a["answer"] == "fine"]
+        st.dismissed += [f"#{f.n} {f.title or f.issue}" for f in fine]
+        st.review_majors = [f for f in st.review_majors if f not in fine]
+        if decision == "accept":
+            st.accepted_issues += [f.issue for f in st.review_majors] + ([note] if note else [])
+            st.review_majors = []
+            st.step = "Accepted by you"
+            self.agent_update(st)
+            return None
+        st.extra_reviews += 1
+        st.step = "Sent back by you"
+        self.agent_update(st)
+        lines = ["The human answered the open points of your last visual review:"]
+        for n, a in sorted(answered.items()):
+            f = by_n[n]
+            what = {"fix": "fix it as the review suggests",
+                    "fine": "it is fine, leave it (the review was wrong here)",
+                    "other": f"do this instead: {a['note']}"}[a["answer"]]
+            lines.append(f"- #{n} {f.title or f.issue}: {what}")
+        if note:
+            lines.append(f"Their note: {note}")
+        lines.append("Do that, run build_and_check, then finish: you get one more review.")
+        msgs = [m["content"] for m in self.take_inbox(st)]
+        return "\n\n".join(msgs + ["\n".join(lines)])
+
+    def resolve_signoff(self, agent_id: str, decision: str, note: str = "",
+                        answers: list[dict] | None = None) -> str:
+        st = self.workers.get(agent_id)
+        if st is None:
+            raise KeyError(agent_id)
+        if st.signoff is None or st.signoff.done():
+            raise RuntimeError(f"{agent_id} is not waiting for a sign-off")
+        st.signoff.set_result((decision, note.strip(), answers or []))
+        return "accepted: it merges with the open issues" if decision == "accept" else \
+            "sent back: the agent continues"
+
+    async def visual_review(self, st: WorkerState) -> str:
+        """Render the agent's last passing build in its assembly and have a vision model judge
+        whether it makes sense and looks natural (DESIGN §6.2). The agent gets the critique;
+        the UI gets the image and the critique (agent.review)."""
+        from ...cad.render import review_sheet
+        from ...vision.review import review_part, review_text
+
+        t = st.task
+        if not self.settings.visual_review:
+            return "Visual review is turned off on this server (VISUAL_REVIEW=false)."
+        if not st.passed or st.last_failed or t.part not in self.last_good:
+            return ("ERROR: no passing build to look at: run build_and_check until it passes, "
+                    "then ask for the visual review.")
+        if st.reviews >= self.review_limit(st):
+            return (f"You had {st.reviews} visual reviews in this run: finish now, and "
+                    "mention any issue you left in your final message.")
+        st.reviews += 1
+        st.step = "Looking at the part in the assembly (visual review)"
+        self.agent_update(st)
+        builds, spec = dict(self.last_good), self.store.build_spec()
+
+        def sheet():
+            geoms = {p: load_geometry(b) for p, b in builds.items()}
+            return (review_sheet(geoms, t.part, t.color),
+                    findings_text(part_checks(t.part, geoms, spec)))
+
+        rs, checks = await asyncio.to_thread(sheet)
+        st.reviewed_vid = st.head_vid
+        script = (self.ws / "parts" / f"{t.part}.py").read_text(encoding="utf-8") \
+            if (self.ws / "parts" / f"{t.part}.py").exists() else ""
+        verdict, summary, findings = await review_part(
+            self, t, rs.png, checks, script=script, forced=st.gate_failures,
+            warnings=st.gate_warnings, locate=rs.locate, dismissed=st.dismissed)
+        # the model saw the clean sheet; the human and the agent card get numbered pins on it
+        png = await asyncio.to_thread(
+            rs.annotate, [(f.n, f.severity, f.pin) for f in findings if f.pin])
+        out = self.build_root / "_review" / (self.run_id or "x") / f"{t.agent_id}_{st.reviews}.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(png)
+        st.review_findings = len(findings)
+        st.review_majors = [f for f in findings if f.severity == "major"]
+        st.last_review = self.emit(AgentReview, agent_id=t.agent_id, part=t.part, version_id=st.head_vid,
+                  image_url=self.url(out) or "", verdict=verdict, summary=summary,
+                  findings=findings, round=st.reviews)
+        self.log(f"visual review of {t.part}: {verdict.value} — {summary}", t.agent_id)
+        text = review_text(verdict, summary, findings)
+        if not findings:
+            return text + "\nNothing to change: finish."
+        if st.reviews >= self.review_limit(st):
+            return text + ("\nThis was your last review: fix the major issues (then "
+                           "build_and_check). If major issues are left when you finish, the "
+                           "human decides whether the part is accepted.")
+        return text + ("\nFix the major issues (and minor ones that are cheap), build_and_check, "
+                       "then you may ask for one more review. Ignore a point only if it "
+                       "contradicts your task or the interfaces, and say why.")
 
     async def checks_for_agent(self, st: WorkerState) -> str:
         """Engineering checks of the agent's part after it passed the gate (DESIGN §6.1).

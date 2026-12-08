@@ -205,3 +205,42 @@ async def test_structured_calls_keep_a_session(orch, monkeypatch):
     assert kw["model"] == "claude-opus-5-5" and kw["system"] == "S"
     assert kw["output_config"]["format"] == {"type": "json_schema", "schema": {"type": "object"}}
     assert [m["role"] for m in kw["messages"]] == ["user", "assistant", "user"]
+
+
+async def test_finishing_without_a_review_gets_one_and_the_agent_continues(orch, monkeypatch):
+    """Agents skip optional reviews to save effort: finishing triggers it (DESIGN §6.2)."""
+    from app.models.events import ReviewFinding, VisualVerdict
+    from app.vision import review as review_mod
+
+    seen = {}
+
+    async def fake_review(o, task, png, checks, script="", forced=None, warnings=None, **kw):
+        seen.update(script=script, forced=forced)
+        return VisualVerdict.needs_changes, "A cube.", [ReviewFinding(
+            severity="major", view=2, issue="A stub ends in nothing.", suggestion="Remove it.")]
+
+    monkeypatch.setattr(review_mod, "review_part", fake_review)
+    orch.settings.visual_review = True
+    fake = use(monkeypatch, [
+        turn(tools=[("t1", "write_part", {"content": PART})]),
+        turn(tools=[("t2", "build_and_check", {})]),
+        turn(text="Done: the plate is in place."),
+        turn(text="Nothing to remove: the cube has no stub."),
+    ])
+    st = worker(orch)
+    orch.workers[st.task.agent_id] = st
+    running = asyncio.create_task(orch.run_worker(st, []))
+    # the agent dismissed a major finding without changing the part: the human decides
+    async with asyncio.timeout(120):  # the build is slow when the suite runs in parallel
+        while st.signoff is None:
+            await asyncio.sleep(0.02)
+    orch.resolve_signoff(st.task.agent_id, "accept", "there is no stub")
+    await running
+    await settle()
+    assert st.accepted_issues == ["A stub ends in nothing.", "there is no stub"]
+    assert len(fake.calls) == 4  # the review's message made the agent take one more turn
+    note = fake.calls[3]["messages"][-1]["content"][0]["text"]
+    assert note.startswith("Before you finish, the orchestrator had your part looked at")
+    assert "- #1 [major] (view 2) A stub ends in nothing." in note
+    assert seen["script"] == PART and seen["forced"] == []
+    assert st.reviews == 1 and st.passed  # unchanged since the review: no second one

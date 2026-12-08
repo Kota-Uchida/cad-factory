@@ -266,7 +266,8 @@
             "message",
             "undo",
             "stop",
-            "continue"
+            "continue",
+            "signoff"
           ],
           "type": "string"
         },
@@ -592,6 +593,92 @@
       "title": "AgentMessageRequest",
       "type": "object"
     },
+    "AgentReview": {
+      "additionalProperties": false,
+      "description": "A vision model looked at the agent's part in its assembly (DESIGN §6.2); the agent got\nthe same critique as text.",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "agent.review",
+          "default": "agent.review",
+          "type": "string"
+        },
+        "agent_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "part": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "version_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "image_url": {
+          "description": "PNG: 4 views, the part in the agent's colour",
+          "type": "string"
+        },
+        "verdict": {
+          "$ref": "#/$defs/VisualVerdict"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/ReviewFinding"
+          },
+          "type": "array"
+        },
+        "round": {
+          "description": "1 for the agent's first review in this run, then 2, ...",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "agent_id",
+        "part",
+        "version_id",
+        "image_url",
+        "verdict",
+        "summary",
+        "findings",
+        "round"
+      ],
+      "title": "AgentReview",
+      "type": "object"
+    },
     "AgentSessionInfo": {
       "additionalProperties": false,
       "properties": {
@@ -631,6 +718,206 @@
         "agents"
       ],
       "title": "AgentSessionList",
+      "type": "object"
+    },
+    "AgentSignoffRequest": {
+      "additionalProperties": false,
+      "description": "One click per finding (DESIGN §6.2). Without ``decision`` it follows from the answers:\nall fine = accept, otherwise send back.",
+      "properties": {
+        "answers": {
+          "items": {
+            "$ref": "#/$defs/FindingAnswer"
+          },
+          "type": "array"
+        },
+        "decision": {
+          "anyOf": [
+            {
+              "enum": [
+                "accept",
+                "send_back"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "accept = merge with the open review issues; send_back = keep working"
+        },
+        "note": {
+          "default": "",
+          "description": "Anything else for the agent",
+          "type": "string"
+        }
+      },
+      "title": "AgentSignoffRequest",
+      "type": "object"
+    },
+    "AgentSignoffRequired": {
+      "additionalProperties": false,
+      "description": "The agent wants to finish, but its last visual review still has major issues: the agent\nwaits (status waiting_human) until the human accepts the part or sends it back.",
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "agent.signoff_required",
+          "default": "agent.signoff_required",
+          "type": "string"
+        },
+        "agent_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "part": {
+          "description": "snake_case part ID without double underscores (DESIGN §7.5)",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "version_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "reviewed_version_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The version the review looked at (older if the agent edited since)"
+        },
+        "image_url": {
+          "description": "URL path served by the backend, e.g. /assets/...",
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "findings": {
+          "description": "The open major findings",
+          "items": {
+            "$ref": "#/$defs/ReviewFinding"
+          },
+          "type": "array"
+        },
+        "round": {
+          "type": "integer"
+        },
+        "agent_note": {
+          "default": "",
+          "description": "The agent's latest message: what it did and why it left the findings open",
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "agent_id",
+        "part",
+        "version_id",
+        "reviewed_version_id",
+        "image_url",
+        "summary",
+        "findings",
+        "round",
+        "agent_note"
+      ],
+      "title": "AgentSignoffRequired",
+      "type": "object"
+    },
+    "AgentSignoffResolved": {
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "description": "Monotonic per server process; replayed events keep theirs",
+          "type": "integer"
+        },
+        "ts": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "type": {
+          "const": "agent.signoff_resolved",
+          "default": "agent.signoff_resolved",
+          "type": "string"
+        },
+        "agent_id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        "decision": {
+          "enum": [
+            "accept",
+            "send_back",
+            "cancel"
+          ],
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "type": "string"
+        },
+        "answers": {
+          "description": "e.g. '#1 fix', '#2 fine'",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "seq",
+        "ts",
+        "run_id",
+        "type",
+        "agent_id",
+        "decision",
+        "note",
+        "answers"
+      ],
+      "title": "AgentSignoffResolved",
       "type": "object"
     },
     "AgentStatus": {
@@ -2219,6 +2506,35 @@
       "title": "Finding",
       "type": "object"
     },
+    "FindingAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "n": {
+          "description": "The finding's number (its pin)",
+          "type": "integer"
+        },
+        "answer": {
+          "description": "fix = do what the review suggests; fine = the review is wrong or it does not matter; other = do what the note says",
+          "enum": [
+            "fix",
+            "fine",
+            "other"
+          ],
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "description": "Required for other",
+          "type": "string"
+        }
+      },
+      "required": [
+        "n",
+        "answer"
+      ],
+      "title": "FindingAnswer",
+      "type": "object"
+    },
     "FindingSeverity": {
       "enum": [
         "error",
@@ -3347,6 +3663,67 @@
       "title": "ReviewDecisionRequest",
       "type": "object"
     },
+    "ReviewFinding": {
+      "additionalProperties": false,
+      "properties": {
+        "n": {
+          "default": 1,
+          "description": "Its number in the review (the pin's label), from 1",
+          "type": "integer"
+        },
+        "severity": {
+          "enum": [
+            "major",
+            "minor"
+          ],
+          "type": "string"
+        },
+        "title": {
+          "default": "",
+          "description": "A few words for the UI, e.g. 'Holes cut into the Pi'",
+          "type": "string"
+        },
+        "view": {
+          "description": "Which view of the sheet (1 = assembly, 2-4 = close-ups)",
+          "type": "integer"
+        },
+        "issue": {
+          "type": "string"
+        },
+        "suggestion": {
+          "type": "string"
+        },
+        "pin": {
+          "anyOf": [
+            {
+              "description": "[x, y, z] in mm",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where it is on the part (mm, design frame); null if the reviewer gave no position or nothing was there"
+        }
+      },
+      "required": [
+        "n",
+        "severity",
+        "title",
+        "view",
+        "issue",
+        "suggestion",
+        "pin"
+      ],
+      "title": "ReviewFinding",
+      "type": "object"
+    },
     "ReviewNoted": {
       "additionalProperties": false,
       "description": "Non-blocking review result: a tension with a guideline; the run proceeds.",
@@ -3951,6 +4328,14 @@
       "title": "Viewport",
       "type": "object"
     },
+    "VisualVerdict": {
+      "enum": [
+        "looks_good",
+        "needs_changes"
+      ],
+      "title": "VisualVerdict",
+      "type": "string"
+    },
     "Event": {
       "title": "Event",
       "discriminator": {
@@ -3960,6 +4345,9 @@
           "agent.diff": "#/$defs/AgentDiff",
           "agent.interrupted": "#/$defs/AgentInterrupted",
           "agent.message": "#/$defs/AgentMessage",
+          "agent.review": "#/$defs/AgentReview",
+          "agent.signoff_required": "#/$defs/AgentSignoffRequired",
+          "agent.signoff_resolved": "#/$defs/AgentSignoffResolved",
           "agent.thought": "#/$defs/AgentThought",
           "agent.tool": "#/$defs/AgentTool",
           "agent.update": "#/$defs/AgentUpdate",
@@ -4025,6 +4413,15 @@
           "$ref": "#/$defs/AgentBuild"
         },
         {
+          "$ref": "#/$defs/AgentReview"
+        },
+        {
+          "$ref": "#/$defs/AgentSignoffRequired"
+        },
+        {
+          "$ref": "#/$defs/AgentSignoffResolved"
+        },
+        {
           "$ref": "#/$defs/ProposalCreated"
         },
         {
@@ -4070,6 +4467,9 @@
     },
     "agent_undo_request": {
       "$ref": "#/$defs/AgentUndoRequest"
+    },
+    "agent_signoff_request": {
+      "$ref": "#/$defs/AgentSignoffRequest"
     },
     "agent_control_response": {
       "$ref": "#/$defs/AgentControlResponse"
@@ -4153,6 +4553,7 @@
     "assembly_state",
     "agent_message_request",
     "agent_undo_request",
+    "agent_signoff_request",
     "agent_control_response",
     "run_history",
     "brief_state",
@@ -4182,5 +4583,5 @@
   "title": "CadFactoryContract",
   "type": "object",
   "$comment": "Generated by backend/scripts/export_contract.py. Do not edit.",
-  "x-contract-version": "0.11.0"
+  "x-contract-version": "0.14.0"
 }

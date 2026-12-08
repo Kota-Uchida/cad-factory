@@ -48,6 +48,18 @@ class WorkerState:
     attempt: int = 1
     checks: int = 0
     check_reports: int = 0  # times build_and_check returned engineering findings
+    reviews: int = 0  # visual reviews of this agent's part in this run
+    reviewed_vid: str | None = None  # the version the last review looked at
+    review_findings: int = 0  # issues the last review reported
+    gate_failures: list[str] = field(default_factory=list)  # what forced odd shapes (review)
+    gate_warnings: list[str] = field(default_factory=list)  # of the last passing build
+    last_text: str = ""  # the agent's latest message (its explanation at a sign-off)
+    last_review: Any = None  # the last AgentReview event (for the sign-off card)
+    review_majors: list = field(default_factory=list)  # major findings of the last review
+    extra_reviews: int = 0  # granted by the human (send back)
+    signoff: asyncio.Future | None = None  # waiting for the human's accept / send back
+    accepted_issues: list[str] = field(default_factory=list)  # majors the human accepted
+    dismissed: list[str] = field(default_factory=list)  # findings the human called wrong
     passed: bool = False
     last_failed: bool = False
     # realtime view (contract v0.2): code versions, previews, geometry diffs

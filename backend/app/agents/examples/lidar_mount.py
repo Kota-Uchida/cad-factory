@@ -1,8 +1,13 @@
-"""lidar_mount: base plate on if_top_deck_front, standoffs, sensor plate, LiDAR dummy.
+"""lidar_mount: holds a 2D LiDAR above the front deck, clear of the deck screws.
 
-Screws go into the interface holes from above; the sensor plate has Ø10 access holes over
-them so the driver can reach the screws after assembly (DFA). A cable-clip flange points to
-the left (+Y) for routing.
+Features (each with its purpose):
+- base plate 60 x 70 x 5 on if_top_deck_front: the mounting face; M3 screws from above
+  into the interface holes
+- four pillars, 25 mm: lift the sensor above the bumper so its scan plane is free
+- sensor plate 56 x 70 x 5: carries the LiDAR; Ø10 holes over the deck screws so a
+  driver reaches them after assembly (DFA)
+- cable flange with one slot, towards +Y: routes and ties the LiDAR cable to the left
+- LiDAR dummy (component, bought): what the part carries
 """
 
 from build123d import Axis, Cylinder, Pos
@@ -59,7 +64,11 @@ def build(spec: dict) -> dict:
         head -= Pos(CENTER_X, 0, s0 + 18) * (Cylinder(20, 5) - Cylinder(17.5, 5))
         sensor += head
         sensor += box_minmax((CENTER_X - 21 - 6, -6, s0 + 2), (CENTER_X - 19, 6, s0 + 9))
-        part += sensor
+        components = [sensor]  # bought: drawn dark, skipped by wall / print checks
+    else:
+        components = []
 
     ghost = box_minmax((CENTER_X - 30, -35, z0), (CENTER_X + 30, 35, z0 + 72))
-    return {"solid": part, "ghost": ghost, "tool_clearances": clearances}
+    # screwed onto the chassis deck: fitted after it, so it may cover the deck's own screws
+    return {"solid": part, "ghost": ghost, "tool_clearances": clearances,
+            "components": components, "mounts_on": ["chassis_base"]}

@@ -67,6 +67,17 @@ Two developers working in parallel: **BE** owns `backend/` and `workspace_templa
   wall thickness and print overhangs run after every merge; they are advisory and never
   block a merge. Agents get their part's findings from `build_and_check` and fix what they
   can. Bought parts (boards, batteries) go in a part's `components`, not its solid.
+- Visual review (DESIGN §6.2, 2026-12-07): when an agent's part is done (its own call, or
+  automatically when it finishes), `app/cad/render.py` renders it headlessly (numpy, no
+  GPU/X) and a vision model critiques it against the task, brief and script, looking first
+  for unnecessary features. Findings are short titles pinned in 3D (`ReviewSheet.locate`).
+  At most two per agent per run (the human can grant more). Open major findings at finish
+  wait for the human: Fix / Fine / Other per pin, or merge as is. Keep UI text short. Workers follow
+  design rules (every feature has a purpose, no local patching, model carried items as
+  components).
+- Screw access (DESIGN §6): the driver space is a slim bit then the full driver; a part's own
+  walls blocking it are a gate error. A part may cover the screws of a part it is screwed onto
+  (`"mounts_on"` in build(), parts must touch). `lib/` is synced from `workspace_template/`.
 - Node 22 is required for the frontend (Ubuntu's Node 18 is too old for Vite); use nvm.
 
 ## Reference projects (READMEs checked 2026-12-05)

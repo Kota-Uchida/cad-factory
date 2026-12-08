@@ -1,6 +1,6 @@
 /** Talking to one agent: message / undo / stop while it works, continue after it finished. */
 import { getJSON, postJSON } from '../api/client'
-import type { AgentControlResponse, AgentSessionList } from '../contract'
+import type { AgentControlResponse, AgentSessionList, AgentSignoffRequest, AgentSignoffRequired } from '../contract'
 import { isActive, runAccepted } from '../store/reducer'
 import { useStore } from '../store/store'
 import { errorText, logUi } from './log'
@@ -43,6 +43,19 @@ export async function intervene(action: Action) {
     if (action !== 'stop') set({ ivText: '' })
   } catch (err) {
     logUi(`✋ ${action} ${a.agent_id} failed: ${errorText(err)}`, 'error')
+  }
+}
+
+/** Answer an agent whose visual review still has major issues (DESIGN §6.2). */
+export async function signoff(e: AgentSignoffRequired, body: AgentSignoffRequest) {
+  try {
+    const runId = e.run_id ?? useStore.getState().run?.run_id
+    const res = await postJSON<AgentControlResponse>(`/api/runs/${runId}/agents/${e.agent_id}/signoff`, body)
+    logUi(`👁 → ${e.agent_id}: ${res.detail}`)
+    return true
+  } catch (err) {
+    logUi(`👁 sign-off for ${e.agent_id} failed: ${errorText(err)}`, 'error')
+    return false
   }
 }
 

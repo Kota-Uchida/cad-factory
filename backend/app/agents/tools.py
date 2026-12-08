@@ -43,6 +43,10 @@ TOOL_SPECS: dict[str, tuple[str, dict]] = {
                         "all other parts. Call after every edit. When the gate passes it also "
                         "returns advisory engineering checks of your part (floating, thin walls, "
                         "print overhangs, tip-over) with suggested fixes."), {}),
+    "visual_review": (("Have a vision model look at your last passing build in the assembly "
+                       "(an overview and three close-ups) and say whether it makes sense for "
+                       "its task and looks natural, with concrete suggestions. Call it when "
+                       "your part is complete and passes; at most twice per run."), {}),
 }
 
 
@@ -112,6 +116,8 @@ async def call_tool(orch: Orchestrator, st: WorkerState, name: str, args: dict) 
         return f"saved parts/{t.part}.py ({own.stat().st_size} bytes)"
     if name == "build_and_check":
         return await orch.check(st)
+    if name == "visual_review":
+        return await orch.visual_review(st)
     return f"ERROR: unknown tool {name}"
 
 

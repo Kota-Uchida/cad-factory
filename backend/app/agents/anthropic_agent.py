@@ -146,6 +146,7 @@ async def run_anthropic_worker(orch: Orchestrator, st: WorkerState, task_prompt:
         messages.append({"role": "assistant", "content": r.content})
         if text := _text(r.content):
             orch.log(text, t.agent_id)
+            st.last_text = text  # shown with a sign-off request
         if r.stop_reason == "refusal":
             orch.log("Claude declined to continue this task", t.agent_id, "warning")
             break
@@ -164,7 +165,10 @@ async def run_anthropic_worker(orch: Orchestrator, st: WorkerState, task_prompt:
         await orch.review_messages(st)
         inbox = [{"type": "text", "text": m["content"]} for m in orch.take_inbox(st)]
         if not results and not inbox:
-            break  # done, unless the human said something in the meantime
+            note = await orch.before_finish(st)  # automatic visual review (DESIGN §6.2)
+            if not note:
+                break  # done, unless the human said something in the meantime
+            inbox = [{"type": "text", "text": note}]
         _append_user(messages, results + inbox)  # tool results first, then human messages
     orch.log(f"finished: {turn} turns, {tokens_in} in / {tokens_out} out tokens "
              f"({orch.settings.claude_worker_model})", t.agent_id)

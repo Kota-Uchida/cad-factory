@@ -267,3 +267,89 @@ def test_bookkeeping_spec_changes_do_not_invalidate_builds(workspace):
     assert cache_key(workspace, "chassis_base") == before
     store.write("if_top_deck_front", {"geometry.holes[0].x": 85})
     assert cache_key(workspace, "chassis_base") != before
+
+
+# The plate of LIDAR_PLATE with something of its own next to / above its two screws (y = ±25).
+OWN_SCREW_PART = """
+    from build123d import Box, Cylinder, Pos
+    from lib.fasteners import screw
+    from lib.spec_loader import interface
+
+    T = 8.0
+
+    def build(spec):
+        itf = interface(spec, "if_top_deck_front")
+        z = itf["geometry"]["plane_z_mm"]
+        plate = Pos(60, 0, z + T / 2) * Box(60, 70, T)
+        clearances, extra = [], {{}}
+        for h in itf["geometry"]["holes"]:
+            sink = {sink}  # head this far below the top face, in a counterbore
+            s = screw(spec, h["thread"], (h["x"], h["y"], z + T - sink - 3.0), h["access_dir"])
+            plate -= s.clearance_hole(depth=T - sink - 3.0)
+            if sink:
+                plate -= Pos(h["x"], h["y"], z + T - (sink + 3.0) / 2) * Cylinder(3.25, sink + 3.0)
+            clearances.append(s.driver_access)
+        {extra}
+        return {{"solid": plate, "tool_clearances": clearances, **extra}}
+"""
+
+
+@pytest.mark.parametrize(("name", "sink", "extra", "blocked"), [
+    # a side wall 1.5 mm beside the screw axis: the driver cannot get in (the battery cage)
+    ("own_wall", 0.0, ('plate += Pos(60, 28.5, z + T + 12.5) * Box(60, 3, 25)\n        '
+                      'plate += Pos(60, -28.5, z + T + 12.5) * Box(60, 3, 25)'), 2),
+    # head sunk 5 mm in a Ø6.5 counterbore: the slim bit fits (the old Ø8 cylinder did not)
+    ("own_counterbore", 5.0, "", 0),
+    # a board carried above the screws goes in after the part is screwed down
+    ("own_component", 0.0, 'extra["components"] = [Pos(60, 0, z + T + 6) * Box(56, 70, 2)]', 0),
+])
+def test_a_part_must_not_block_its_own_screws(workspace, tmp_path, name, sink, extra, blocked):
+    add_part(workspace, name, OWN_SCREW_PART.format(sink=sink, extra=extra),
+             LIDAR_NOTE.replace("lidar_plate", name))
+    SpecStore(workspace / "spec").write("if_top_deck_front", {"dependents": [name]})
+    result, builds = _verify(workspace, tmp_path)
+    assert builds[name].ok, builds[name].error
+    own = [c for c in result.conflicts if c.type == ConflictType.tool_access_blocked]
+    assert len(own) == blocked, [c.message for c in result.conflicts]
+    for c in own:
+        assert c.severity == Severity.error and c.part_a == c.part_b == name
+        assert "its own screw" in c.message
+    assert result.passed == (blocked == 0)
+
+
+# A tray resting on LIDAR_PLATE (top at z = 45) over both plate screws.
+TRAY = """
+    from build123d import Box, Pos
+    def build(spec):
+        out = {{"solid": Pos(60, 0, 45 + {gap} + 5) * Box(50, 70, 10)}}
+        if {mounts!r}:
+            out["mounts_on"] = {mounts!r}
+        return out
+"""
+
+
+@pytest.mark.parametrize(("gap", "mounts", "hood", "blocked", "note"), [
+    (0.0, [], False, 2, None),  # no declaration: it must leave the plate's screws reachable
+    (0.0, ["lidar_plate"], False, 0, "tray covers lidar_plate screw #0: allowed"),
+    (3.0, ["lidar_plate"], False, 2, "tray: mounts_on lidar_plate ignored (they do not touch)"),
+    # a hood on the tray is fitted after the plate too (transitively)
+    (0.0, ["lidar_plate"], True, 0, "hood covers lidar_plate screw #0: allowed"),
+])
+def test_parts_fitted_later_may_cover_the_screws_they_mount_on(
+        workspace, tmp_path, gap, mounts, hood, blocked, note):
+    add_part(workspace, "lidar_plate", LIDAR_PLATE, LIDAR_NOTE)
+    SpecStore(workspace / "spec").write("if_top_deck_front", {"dependents": ["lidar_plate"]})
+    add_part(workspace, "tray", TRAY.format(gap=gap, mounts=mounts))
+    if hood:
+        add_part(workspace, "hood", """
+            from build123d import Box, Pos
+            def build(spec):
+                return {"solid": Pos(60, 0, 55 + 10) * Box(50, 70, 20), "mounts_on": ["tray"]}
+        """)
+    result, builds = _verify(workspace, tmp_path)
+    assert all(b.ok for b in builds.values()), [b.error for b in builds.values()]
+    tool = [c for c in result.conflicts if c.type == ConflictType.tool_access_blocked]
+    assert len(tool) == blocked, [c.message for c in result.conflicts]
+    assert result.passed == (blocked == 0)
+    if note:
+        assert any(n.startswith(note) for n in result.notes), result.notes

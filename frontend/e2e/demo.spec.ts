@@ -102,6 +102,20 @@ test('the scripted demo, end to end', async ({ page }) => {
     await byId(page, 'prompt').fill('')
   })
 
+  await test.step('visual review: the agents looked at their parts; the review opens full size', async () => {
+    const cam = byId(page, 'review-camera')
+    await expect(cam).toContainText('looks good')
+    await expect(cam).toContainText('gussets')
+    await expect(byId(page, 'review-pi')).toContainText('looks good')
+    await byId(page, 'review-img-camera').click()
+    await expect(byId(page, 'review-lightbox')).toContainText('triangular ribs')
+    await page.keyboard.press('Escape')
+    await expect(byId(page, 'review-lightbox')).toHaveCount(0)
+    // the selected agent's findings are numbered pins on its part in 3D
+    await byId(page, 'agent-camera').locator('b').first().click()
+    await expect(byId(page, 'pin-camera-1')).toBeVisible()
+  })
+
   await test.step('the graph shows every version; time travel shows an old one in 3D', async () => {
     await expect(page.getByTestId('grow-version').first()).toBeVisible()
     expect(await page.getByTestId('grow-version').count()).toBeGreaterThanOrEqual(6)

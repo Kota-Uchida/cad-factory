@@ -23,7 +23,8 @@ import traceback
 from pathlib import Path
 
 REQUIRED_KEYS = {"solid"}
-OPTIONAL_KEYS = {"ghost", "keepouts", "tool_clearances", "features", "components", "removable"}
+OPTIONAL_KEYS = {"ghost", "keepouts", "tool_clearances", "features", "components", "removable",
+                 "mounts_on"}
 
 
 def _fail(out_dir: Path, kind: str, message: str, tb: str = "") -> int:
@@ -92,6 +93,11 @@ def main(workspace: Path, part: str, out_dir: Path) -> int:
     except TypeError as e:
         return _fail(out_dir, "contract", str(e))
 
+    mounts_on = result.get("mounts_on") or []
+    if isinstance(mounts_on, str):
+        mounts_on = [mounts_on]
+    if not isinstance(mounts_on, (list, tuple)) or not all(isinstance(m, str) for m in mounts_on):
+        return _fail(out_dir, "contract", "mounts_on must be a list of part ids")
     if not solid.solids():
         return _fail(out_dir, "invalid", "solid contains no solids (empty result)")
     if not solid.is_valid:
@@ -126,6 +132,8 @@ def main(workspace: Path, part: str, out_dir: Path) -> int:
         "material": material_name if material else None,
         "n_solids": len(solid.solids()),
         "removable": bool(result.get("removable", False)),
+        # parts this one is fastened onto: it is fitted after them (assembly order)
+        "mounts_on": sorted({m for m in mounts_on if m != part}),
         "files": sorted(f"{n}.brep" for n in named),
         "build_s": round(time.perf_counter() - t0, 3),
     }

@@ -301,6 +301,63 @@ class AgentDiff(EventBase):
     version_id: str | None = None
 
 
+class VisualVerdict(StrEnum):
+    looks_good = "looks_good"
+    needs_changes = "needs_changes"
+
+
+class ReviewFinding(Model):
+    n: int = Field(1, description="Its number in the review (the pin's label), from 1")
+    severity: Literal["major", "minor"]
+    title: str = Field("", description="A few words for the UI, e.g. 'Holes cut into the Pi'")
+    view: int = Field(description="Which view of the sheet (1 = assembly, 2-4 = close-ups)")
+    issue: str
+    suggestion: str
+    pin: Vec3 | None = Field(None, description="Where it is on the part (mm, design frame); "
+                             "null if the reviewer gave no position or nothing was there")
+
+
+class AgentReview(EventBase):
+    """A vision model looked at the agent's part in its assembly (DESIGN §6.2); the agent got
+    the same critique as text."""
+
+    type: Literal["agent.review"] = "agent.review"
+    agent_id: AgentId
+    part: PartId
+    version_id: str | None = None
+    image_url: AssetUrl = Field(description="PNG: 4 views, the part in the agent's colour")
+    verdict: VisualVerdict
+    summary: str
+    findings: list[ReviewFinding]
+    round: int = Field(description="1 for the agent's first review in this run, then 2, ...")
+
+
+class AgentSignoffRequired(EventBase):
+    """The agent wants to finish, but its last visual review still has major issues: the agent
+    waits (status waiting_human) until the human accepts the part or sends it back."""
+
+    type: Literal["agent.signoff_required"] = "agent.signoff_required"
+    agent_id: AgentId
+    part: PartId
+    version_id: str | None = None
+    reviewed_version_id: str | None = Field(
+        None, description="The version the review looked at (older if the agent edited since)")
+    image_url: AssetUrl
+    summary: str
+    findings: list[ReviewFinding] = Field(description="The open major findings")
+    round: int
+    agent_note: str = Field("", description="The agent's latest message: what it did and why "
+                            "it left the findings open")
+
+
+class AgentSignoffResolved(EventBase):
+    type: Literal["agent.signoff_resolved"] = "agent.signoff_resolved"
+    agent_id: AgentId
+    decision: Literal["accept", "send_back", "cancel"]
+    note: str = ""
+    answers: list[str] = Field(default_factory=list, description="e.g. '#1 fix', '#2 fine'")
+
+
 class AgentMessage(EventBase):
     """The human intervened in a running agent: a message, an undo of its last edit, or a stop."""
 
@@ -412,6 +469,9 @@ Event = Annotated[
     | AgentCode
     | AgentDiff
     | AgentBuild
+    | AgentReview
+    | AgentSignoffRequired
+    | AgentSignoffResolved
     | ProposalCreated
     | AgentMessage
     | ReviewRequired

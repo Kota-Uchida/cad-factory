@@ -1,4 +1,4 @@
-"""Screw helpers: hole cutters plus the driver-access cylinder the gate checks.
+"""Screw helpers: hole cutters plus the driver-access space (bit + driver) the gate checks.
 
 All functions work in assembly coordinates (mm, Z-up). ``access_dir`` is the direction the
 screwdriver comes from (e.g. ``(0, 0, 1)`` = from above).
@@ -25,6 +25,7 @@ THREADS = {
     "M4": (4.5, 3.3, 7.0, 4.0),
 }
 DEFAULT_DRIVER = {"diameter": 8.0, "length": 60.0}
+BIT_LENGTH = 15.0  # mm of slim bit above the head before the driver widens to "diameter"
 
 
 def _along(direction: Vector, start: Vector, length: float, diameter: float) -> Part:
@@ -50,6 +51,7 @@ class Screw:
     access_dir: tuple[float, float, float]
     driver_diameter: float
     driver_length: float
+    bit_length: float = BIT_LENGTH
 
     @property
     def _dir(self) -> Vector:
@@ -75,10 +77,17 @@ class Screw:
 
     @property
     def driver_access(self) -> Part:
-        """Straight cylinder above the head that must stay free for the screwdriver."""
-        head_h = THREADS[self.thread][3]
-        return _along(self._dir, self._head + self._dir * head_h, self.driver_length,
-                      self.driver_diameter)
+        """The space a screwdriver needs above the head, which must stay free (also of this
+        part's own walls): a slim bit (a little narrower than the head, so a counterbore that
+        fits the head fits the bit) for ``bit_length``, then the full driver diameter."""
+        _, _, head_d, head_h = THREADS[self.thread]
+        top = self._head + self._dir * head_h
+        bit_len = min(self.bit_length, self.driver_length)
+        bit = _along(self._dir, top, bit_len, head_d - 0.5)
+        if bit_len >= self.driver_length:
+            return bit
+        return bit + _along(self._dir, top + self._dir * bit_len,
+                            self.driver_length - bit_len, self.driver_diameter)
 
 
 def screw(spec: dict, thread: str, head_point, access_dir=(0, 0, 1)) -> Screw:
@@ -86,4 +95,4 @@ def screw(spec: dict, thread: str, head_point, access_dir=(0, 0, 1)) -> Screw:
         raise KeyError(f"unknown thread {thread!r}; known: {', '.join(THREADS)}")
     driver = spec.get("project", {}).get("driver_clearance", {}).get(thread, DEFAULT_DRIVER)
     return Screw(thread, tuple(head_point), tuple(access_dir), float(driver["diameter"]),
-                 float(driver["length"]))
+                 float(driver["length"]), float(driver.get("bit_length", BIT_LENGTH)))
