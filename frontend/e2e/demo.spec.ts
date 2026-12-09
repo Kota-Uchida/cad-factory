@@ -1,7 +1,7 @@
 /** The scripted demo through the UI: pick, a development plan whose first stage builds the
- * rover, talk to an agent mid-run, graph and time travel, a sketch on the view, a design
- * review that pauses the run, reset. Runs against LLM_PROVIDER=mock. One test, so the rover
- * is built only once. */
+ * rover (a gate rejection, a sign-off on the visual review), talk to an agent mid-run, graph
+ * and time travel, a sketch on the view, a design review that pauses the run, reset. Runs
+ * against LLM_PROVIDER=mock. One test, so the rover is built only once. */
 import { expect, type Page, test } from '@playwright/test'
 import '../src/cadDemo'
 
@@ -72,6 +72,13 @@ test('the scripted demo, end to end', async ({ page }) => {
     await byId(page, 'chat-text').fill(MOVE_ASK)
     await byId(page, 'chat-text').press('Enter')
     await expect(byId(page, 'chat')).toHaveCount(0)
+    // the moved bracket's review has two major points: the run waits for one click per pin
+    await expect(byId(page, 'signoff-camera')).toContainText('Thin gussets look tacked on', { timeout: 300_000 })
+    await expect(byId(page, 'pin-camera-1')).toBeVisible()
+    await byId(page, 'signoff-fix-camera-1').click()
+    await byId(page, 'signoff-fine-camera-2').click()
+    await byId(page, 'signoff-send-camera').click()
+    await expect(byId(page, 'signoff-camera')).toHaveCount(0)
     await expect(byId(page, 'status')).toHaveText(/succeeded: 3\/3 parts merged/, { timeout: 300_000 })
     await expect(parts(page)).toHaveText(
       ['battery_holder', 'camera_bracket', 'chassis_base', 'pi5_mount', 'wheel_hubs', 'wheels'])
@@ -103,17 +110,18 @@ test('the scripted demo, end to end', async ({ page }) => {
   })
 
   await test.step('visual review: the agents looked at their parts; the review opens full size', async () => {
+    // the camera agent fixed #1 (ribs) as asked; the second review is clean
     const cam = byId(page, 'review-camera')
     await expect(cam).toContainText('looks good')
-    await expect(cam).toContainText('gussets')
     await expect(byId(page, 'review-pi')).toContainText('looks good')
     await byId(page, 'review-img-camera').click()
     await expect(byId(page, 'review-lightbox')).toContainText('triangular ribs')
     await page.keyboard.press('Escape')
     await expect(byId(page, 'review-lightbox')).toHaveCount(0)
-    // the selected agent's findings are numbered pins on its part in 3D
-    await byId(page, 'agent-camera').locator('b').first().click()
-    await expect(byId(page, 'pin-camera-1')).toBeVisible()
+    // the battery agent's first try clashed with the deck; the gate rejected it
+    await byId(page, 'tab-log').click()
+    await expect(byId(page, 'log')).toContainText('sinks 3 mm into the deck plate')
+    await byId(page, 'tab-graph').click()
   })
 
   await test.step('the graph shows every version; time travel shows an old one in 3D', async () => {

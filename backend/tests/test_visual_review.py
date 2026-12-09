@@ -76,11 +76,15 @@ async def test_findings_get_short_titles_numbers_and_pins(orch):
         seen.append((view, x, y))
         return [1.0, 2.0, 3.0]
 
-    _, _, (f,) = await review_mod.review_part(orch, st.task, b"png", "", locate=locate)
+    _, _, (f, g) = await review_mod.review_part(orch, st.task, b"png", "", locate=locate)
     assert (f.n, f.title, f.pin) == (1, "Thin gussets look tacked on", [1.0, 2.0, 3.0])
-    assert seen == [(2, 0.5, 0.5)]
-    assert "#1 [minor] (view 2, near [1, 2, 3] mm)" in review_mod.review_text(
-        VisualVerdict.looks_good, "x", [f])
+    assert (g.n, g.title) == (2, "No exit for the camera cable")
+    assert seen == [(2, 0.5, 0.5), (3, 0.5, 0.4)]
+    assert "#1 [major] (view 2, near [1, 2, 3] mm)" in review_mod.review_text(
+        VisualVerdict.needs_changes, "x", [f])
+    # the scripted review is clean once the bracket has ribs
+    _, _, none = await review_mod.review_part(orch, st.task, b"png", "", script="_rib(", locate=locate)
+    assert none == []
 
 
 @pytest.fixture
