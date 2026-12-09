@@ -99,6 +99,8 @@ npm run typecheck && npm run lint && npm test
 npm run build && npx playwright install chromium && npm run e2e   # the scripted demo through the UI
 ```
 
+The demo video recorder (Playwright, `npm run video`) is kept on the `demo-script` branch.
+
 ## Security
 CadFactory runs part scripts written by an LLM. Builds get no API keys, run with resource
 limits and an audit hook that blocks network access, other programs and writes outside
