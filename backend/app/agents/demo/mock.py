@@ -58,7 +58,7 @@ COVER_PROMPT = ("Add a removable top cover over the battery holder with a finger
 @dataclass
 class Act:
     """One scripted worker step: think | progress | write | check | linger | say | fix_checks |
-    review (visual_review) | signoff (wait for the human if the last review has major issues).
+    review (visual_review).
 
     ``fix_checks`` runs its ``stage`` (write + check) only if the last build_and_check
     returned engineering findings: the scripted version of an agent fixing them by itself."""
@@ -80,7 +80,6 @@ class ScriptedTask:
     material: str
     script: list[Act]
     on_message: list[tuple[list[str], list[Act]]] = field(default_factory=list)
-    on_signoff: list[tuple[list[str], list[Act]]] = field(default_factory=list)
 
 
 def _plan(*items):
@@ -96,10 +95,6 @@ BATTERY = ScriptedTask(
      Act("progress", "Floor plate on the rear deck holes",
          plan=_plan(("Floor on rear deck holes", "active"), ("Walls, open top", "pending"),
                     ("Strap slots + cable notch", "pending"))),
-     Act("write", stage="battery_holder_v0"), Act("check"),
-     Act("linger", seconds=3.0),  # keep the red clash on screen for a moment
-     Act("think", "The gate rejected it: the floor sinks 3 mm into the deck plate. Raising it "
-                  "to sit on the deck."),
      Act("write", stage="battery_holder_v1"), Act("check"),
      Act("think", "The floor sits flush on z = 40. Now the walls, leaving the top fully open."),
      Act("progress", "Walls with an open top, strap slots, cable notch",
@@ -155,20 +150,10 @@ CAMERA = ScriptedTask(
         Act("think", "Re-checking the field of view from the new position…"),
         Act("linger", seconds=4.0),  # keep the moved (blue) bracket on screen for a moment
         Act("review"),
-        Act("think", "The review has two major points: the plate gussets and the camera cable. "
-                     "Asking you before I finish."),
-        Act("signoff"),
-        Act("say", "Moved the camera bracket 25 mm back; it still bolts to the deck grid.")])],
-    on_signoff=[(["Thin gussets look tacked on: fix"], [
-        Act("think", "Replacing the plate gussets with triangular ribs from the base to the "
-                     "upright; the cable stays as it is, as you said."),
-        Act("progress", "Triangular ribs instead of plate gussets",
-            plan=_plan(("Base plate", "done"), ("Upright + camera", "done"),
-                       ("Move 25 mm back", "done"), ("Ribs from the review", "active"))),
-        Act("write", stage="camera_bracket_ribs"), Act("check"),
-        Act("review"),
-        Act("say", "Moved the camera bracket 25 mm back and gave it triangular ribs, as the "
-                   "review suggested.")])])
+        Act("think", "The review suggests triangular ribs instead of plate gussets: a minor "
+                     "styling point; leaving it so the bracket stays as checked."),
+        Act("say", "Moved the camera bracket 25 mm back; it still bolts to the deck grid. "
+                   "Left: the review's minor note on the gussets.")])])
 
 COVER = ScriptedTask(
     "cover", "top_cover", "Removable top cover",
@@ -259,15 +244,6 @@ DEV_PLAN = {
 }
 
 
-async def brief_chat(orch: Orchestrator, message: str) -> dict:
-    """Scripted brief chat: the rover brief from the first description, whatever it says."""
-    await asyncio.sleep(_pace(orch, 1.5))
-    return {"reply": "Here is a brief from your description. The quick battery swap is your "
-                     "key goal, so it is a critical principle: every change is checked "
-                     "against it.",
-            "questions": [], "draft": BRIEF, "ready": True, "changes": []}
-
-
 async def plan_chat(orch: Orchestrator, message: str) -> dict:
     """Scripted plan agent: the same three-stage plan whatever is asked."""
     await asyncio.sleep(_pace(orch, 1.0))
@@ -342,7 +318,6 @@ async def _think(orch: Orchestrator, st: WorkerState, text: str, n: int) -> None
         await asyncio.sleep(_pace(orch, 0.07))
     orch.emit_thought(st, tid, "message", text, True)
     orch.log(text, st.task.agent_id)
-    st.last_text = text  # shown on the sign-off card as the agent's reply
 
 
 async def _tool(orch: Orchestrator, st: WorkerState, name: str, args: dict) -> str:
@@ -406,15 +381,6 @@ async def run_mock_worker(orch: Orchestrator, st: WorkerState) -> None:
                     if st.inbox or st.unreviewed:
                         break
                     await asyncio.sleep(0.2)
-            elif act.kind == "signoff":
-                if not st.review_majors:
-                    continue
-                reply = await orch.signoff(st)  # None: accepted as it is
-                if reply:
-                    for keys, branch in spec.on_signoff:
-                        if all(k in reply for k in keys):
-                            await run(branch)
-                            return True
             elif act.kind == "say":
                 await _think(orch, st, act.text, n)
         return False
