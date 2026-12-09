@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/Kota-Uchida/cad-factory/actions/workflows/ci.yml/badge.svg)](https://github.com/Kota-Uchida/cad-factory/actions/workflows/ci.yml)
 
+![CadFactory: AI agents design a rover in 3D](thumbnail.png)
+
 Multi-agent "Software Factory" for 3D CAD: several AI agents design parts of a robot
 enclosure in parallel, a verification gate keeps them from breaking each other's work, and
 a web UI shows in 3D what every agent is doing.
