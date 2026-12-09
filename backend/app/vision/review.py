@@ -131,18 +131,29 @@ def user_text(orch: Orchestrator, task: Task, checks: str, script: str = "",
 # the scripted demo: a note for the camera bracket, the rest looks right
 MOCK = {
     "camera_bracket": {
-        "verdict": "looks_good",
+        "verdict": "needs_changes",
         "summary": "An L bracket with a forward-facing camera at the front edge of the deck.",
-        "findings": [{"severity": "minor", "title": "Thin gussets look tacked on",
-                      "view": 2, "x": 0.5, "y": 0.5,
-                      "issue": "The gussets are thin plates flush with the upright's sides; they "
-                               "read as an afterthought.",
-                      "suggestion": "Make them triangular ribs with a soft fillet where they "
-                                    "meet the base."}]},
+        "findings": [
+            {"severity": "major", "title": "Thin gussets look tacked on",
+             "view": 2, "x": 0.5, "y": 0.5,
+             "issue": "The gussets are thin plates flush with the upright's sides; they read as "
+                      "an afterthought.",
+             "suggestion": "Make them triangular ribs from the base to the upright."},
+            {"severity": "major", "title": "No exit for the camera cable",
+             "view": 3, "x": 0.5, "y": 0.4,
+             "issue": "The ribbon cable has no slot or guide behind the camera board.",
+             "suggestion": "Add a cable slot in the upright behind the board."}]},
 }
+# after the human's answers: the ribbed bracket (the cable point was marked fine)
+MOCK_FIXED = {"camera_bracket": {
+    "verdict": "looks_good",
+    "summary": "An L bracket with triangular ribs; the camera faces forward over the bumper.",
+    "findings": []}}
 
 
-def mock_review(part: str) -> dict:
+def mock_review(part: str, script: str = "") -> dict:
+    if "_rib(" in script and part in MOCK_FIXED:
+        return MOCK_FIXED[part]
     return MOCK.get(part, {"verdict": "looks_good",
                            "summary": f"{part} looks plausible for its task.", "findings": []})
 
@@ -169,7 +180,7 @@ async def review_part(orch: Orchestrator, task: Task, sheet_png: bytes, checks: 
                       ) -> tuple[VisualVerdict, str, list[ReviewFinding]]:
     """``locate(view, x, y)`` turns a finding's point into a 3D pin (ReviewSheet.locate)."""
     if uses_mock(orch):
-        data = mock_review(task.part)
+        data = mock_review(task.part, script)
     else:
         from ..agents import llm
 

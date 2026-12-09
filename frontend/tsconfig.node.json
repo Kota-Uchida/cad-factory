@@ -19,6 +19,8 @@
     "eslint.config.js",
     "e2e",
     "playwright.config.ts",
+    "playwright.video.config.ts",
+    "video",
     "src/cadDemo.ts"
   ]
 }
