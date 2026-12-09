@@ -2,5 +2,3 @@ node_modules/
 dist/
 test-results/
 playwright-report/
-video/out/
-video/test-results/

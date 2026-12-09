@@ -163,14 +163,3 @@ def test_root_serves_the_built_ui_or_explains_how_to_build_it(ws_dir, tmp_path, 
     assert c.get("/").text == "<div id=root></div>"
     assert c.get("/static/app.js").status_code == 200
     assert c.get("/api/health").json()["status"] == "ok"  # the API still wins
-
-
-def test_the_mock_drafts_the_demo_brief(tmp_path):
-    app = create_app(Settings(**NO_KEYS, workspace_dir=str(tmp_path / "ws"), llm_provider="mock",
-                              mock_speed=100))
-    with TestClient(app) as c:
-        resp = c.post("/api/brief/chat", json={"message": "a small rover", "restart": True})
-        assert resp.status_code == 200
-        body = resp.json()
-        assert body["ready"] and body["draft"]["principles"][0]["severity"] == "critical"
-        assert c.post("/api/brief/confirm", json={"brief": body["draft"]}).json()["exists"]

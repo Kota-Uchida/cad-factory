@@ -99,8 +99,7 @@ npm run typecheck && npm run lint && npm test
 npm run build && npx playwright install chromium && npm run e2e   # the scripted demo through the UI
 ```
 
-To record the demo video (1920×1080, scripted mock agents, needs ffmpeg): `cd frontend && npm run video`.
-It writes `frontend/video/out/cadfactory-demo.mp4`; the storyboard is in `frontend/video/demo.video.ts`.
+The demo video recorder (Playwright, `npm run video`) is kept on the `demo-script` branch.
 
 ## Security
 CadFactory runs part scripts written by an LLM. Builds get no API keys, run with resource

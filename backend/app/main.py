@@ -254,10 +254,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/brief/chat", response_model=BriefChatResponse, responses=errors)
     async def brief_chat(req: BriefChatRequest) -> BriefChatResponse:
         """Onboarding / editing chat: the AI asks questions and drafts the brief."""
-        if settings.llm_provider == "mock":  # the scripted demo drafts the rover brief
-            from .agents.demo import mock
-
-            return BriefChatResponse(**await mock.brief_chat(orch, req.message))
         if settings.llm_provider not in REAL_PROVIDERS:
             raise HTTPException(501, "the brief chat needs a real LLM (openai or anthropic)")
         from .agents.brief import interview

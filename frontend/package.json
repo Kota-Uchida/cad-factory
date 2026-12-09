@@ -13,8 +13,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "preview": "vite preview",
-    "e2e": "playwright test",
-    "video": "bash video/make.sh"
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",
