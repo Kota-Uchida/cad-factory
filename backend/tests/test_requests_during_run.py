@@ -106,3 +106,30 @@ async def test_finished_agent_is_woken_and_a_failed_rework_keeps_the_result(orch
     assert (orch.ws / "parts" / "plate.py").read_text() == "# 1"
     gates["base"].set()
     await run
+
+
+async def test_a_part_cited_without_a_reference_still_reaches_its_agent(orch, monkeypatch):  # noqa: F811
+    """Ctrl+click on a part that has not passed the gate yet: the server cannot pick it, so
+    the UI sends no reference, only the [ref part] tag. The planner has nothing to add; the
+    message must still go to the part's agent instead of being dropped."""
+    gates = {}
+    st, _ = _setup(orch, monkeypatch, gates)
+
+    async def nothing(text, running=None):
+        return "nothing new", []
+
+    monkeypatch.setattr(orch, "plan", nothing)
+    run = asyncio.create_task(orch._execute([st]))
+    assert orch.submit("r1", "[plate plate] That plate should sit farther back.", [])
+    await _until(lambda: st.inbox)
+    assert "farther back" in st.inbox[0]
+    gates.setdefault("plate", asyncio.Event()).set()
+    await run
+
+
+def test_cited_parts():
+    from app.agents.orchestrator.runs import cited_parts
+
+    assert cited_parts("[f3a1 camera_bracket › face] move it") == {"camera_bracket"}
+    assert cited_parts("1=[a b] 2=[camera_bracket camera_bracket] x") == {"b", "camera_bracket"}
+    assert cited_parts("no tags [here]") == set()
