@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 
 from ...cad.verifier import GateResult, verify
 from ...models.events import (
@@ -25,6 +26,17 @@ from .state import PALETTE, Task, WorkerState
 
 log = logging.getLogger(__name__)
 
+
+
+# "[f3a1 camera_bracket › face]" or "[camera_bracket camera_bracket]": the part after the ref id
+_CITED = re.compile(r"\[\S+ ([a-z0-9_]+)")
+
+
+def cited_parts(prompt: str) -> set[str]:
+    """Parts the prompt cites as [ref_id part ...]. A part that has not passed the gate yet
+    cannot be picked on the server, so the UI sends no reference for it: the tag in the text
+    is then the only sign of which part (and agent) the request is about."""
+    return set(_CITED.findall(prompt))
 
 class RunMixin:
     async def run(self, run_id: str, prompt: str, references: list | None = None,
@@ -134,7 +146,7 @@ class RunMixin:
                 self.log(f"Not modelled: stopped at the design review: {prompt}")
                 return
             # the planner always decides: a picked feature may only say where a new part goes
-            picked = sorted({r.part for r in references} & set(by_part))
+            picked = sorted(({r.part for r in references} | cited_parts(prompt)) & set(by_part))
             geometry = self.references_text()
             planner_follow_ups = list(self.follow_ups)
             summary, tasks = await self.plan(text, running=by_part)
